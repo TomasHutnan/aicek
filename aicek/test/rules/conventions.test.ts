@@ -5,9 +5,9 @@ import { z } from "zod";
 import { afterAll, describe, expect, it } from "vitest";
 import { configSchema } from "../../src/config/schema.js";
 import { buildReport, DEFAULT_REGISTRY, KIND, type Registry } from "../../src/engine.js";
-import { NotCheckedError } from "../../src/errors.js";
+import { NotCheckedError, ToolError } from "../../src/errors.js";
 import { extractFacts } from "../../src/facts/index.js";
-import { installedVersion } from "../../src/rules/conventions/common.js";
+import { installedVersion, runAnalyser, ruleFilePath } from "../../src/rules/conventions/common.js";
 import { astGrep } from "../../src/rules/conventions/ast-grep.js";
 import { depCruise } from "../../src/rules/conventions/dependency-cruiser.js";
 import { emptyFacts, type RuleContext } from "../../src/types.js";
@@ -144,6 +144,23 @@ describe("ast-grep output validation", () => {
     const mod = await import("../../src/rules/conventions/ast-grep.js");
     const bad = JSON.stringify({ text: "x", file: "src/a.ts", range: { start: { line: 0, column: null }, end: { line: 0, column: 1 } } });
     expect(() => mod.parseMatches(bad)).toThrow(NotCheckedError);
+  });
+});
+
+describe("analyser process failures", () => {
+  it("a timeout is not checked; a binary that can't start stays a ToolError", async () => {
+    const dir = tempDir("aicek-run-");
+    await expect(runAnalyser("k", "sleep", ["5"], { cwd: dir, timeoutMs: 100 })).rejects.toThrow(NotCheckedError);
+    await expect(runAnalyser("k", "aicek-no-such-binary", [], { cwd: dir })).rejects.toBeInstanceOf(ToolError);
+    await expect(runAnalyser("k", "aicek-no-such-binary", [], { cwd: dir })).rejects.not.toBeInstanceOf(NotCheckedError);
+  });
+
+  it("ruleFilePath returns the resolved real path", () => {
+    const dir = tempDir("aicek-real-");
+    writeFiles(dir, { "rules/real.yml": "x\n" });
+    symlinkSync(join(dir, "rules", "real.yml"), join(dir, "rules", "link.yml"));
+    const r = ruleFilePath(dir, "rules/link.yml");
+    expect("path" in r && r.path.endsWith("rules/real.yml")).toBe(true);
   });
 });
 

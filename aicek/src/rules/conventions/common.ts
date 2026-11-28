@@ -6,7 +6,8 @@ import picomatch from "picomatch";
 import { z } from "zod";
 import { severitySchema } from "../../config/schema.js";
 import { canonicalRepoPath } from "../../config/protected.js";
-import { ConfigError } from "../../errors.js";
+import { ConfigError, NotCheckedError, ToolError } from "../../errors.js";
+import { run } from "../../util/exec.js";
 import type { AicekConfig } from "../../config/schema.js";
 import type { FunctionFact } from "../../types.js";
 
@@ -51,15 +52,16 @@ export function ruleFilePath(dir: string, rule: string): { path: string } | { pr
   const path = join(dir, rel);
   if (!existsSync(path)) return { problem: `rule file ${rel} not found in the snapshot` };
   // A dependency-cruiser config is executed JS: it must be a regular file whose real path stays inside the snapshot.
+  let real: string;
   try {
     const root = realpathSync(dir);
-    const real = realpathSync(path);
+    real = realpathSync(path);
     if (real !== root && !real.startsWith(root + sep)) return { problem: `rule file ${rel} resolves outside the snapshot (symlink); not run` };
     if (!statSync(real).isFile()) return { problem: `rule file ${rel} is not a regular file` };
   } catch {
     return { problem: `rule file ${rel} cannot be resolved in the snapshot` };
   }
-  return { path };
+  return { path: real };
 }
 
 /** Files a convention applies to: (source − exclude) ∪ tests, the same set facts are extracted from. */
@@ -109,3 +111,13 @@ export function stderrSummary(stderr: string): string {
   return lines.slice(0, 2).join(" ");
 }
 
+
+/** Runs a child; a timeout becomes NotCheckedError, any other ToolError (can't start) propagates (exit 2). */
+export async function runAnalyser(name: string, ...args: Parameters<typeof run>): Promise<Awaited<ReturnType<typeof run>>> {
+  try {
+    return await run(...args);
+  } catch (e) {
+    if (e instanceof ToolError && e.timedOut) throw new NotCheckedError(`${name}: ${e.message}`);
+    throw e;
+  }
+}

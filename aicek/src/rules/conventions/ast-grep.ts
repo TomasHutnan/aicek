@@ -12,12 +12,11 @@
  * Limits are declared, not guessed: a missing/invalid rule file, a failed run or unparseable output makes
  * the engine report one `notChecked` entry (NotCheckedError) instead of a verdict-changing error.
  */
-import { run } from "../../util/exec.js";
 import { NotCheckedError } from "../../errors.js";
 import { fingerprintAll } from "../../report/assemble.js";
 import type { Finding, FixEdit, RuleContext, RuleKind } from "../../types.js";
 import {
-  AICEK_ROOT, conventionRuleConfigSchema, enclosingSymbol, normText, ruleFilePath, scanRoots, scopeMatcher, stderrSummary,
+  runAnalyser, AICEK_ROOT, conventionRuleConfigSchema, enclosingSymbol, normText, ruleFilePath, scanRoots, scopeMatcher, stderrSummary,
   type ConventionRuleConfig,
 } from "./common.js";
 
@@ -79,7 +78,7 @@ export const astGrep: RuleKind<ConventionRuleConfig> = {
     if ("problem" in rf) throw new NotCheckedError(`${name}: ${rf.problem}`);
     const roots = scanRoots(ctx.config, ctx.headDir);
     if (roots.length === 0) return [];
-    const r = await run(AST_GREP_BIN, ["scan", "--rule", rf.path, "--json=stream", ...roots], {
+    const r = await runAnalyser(name, AST_GREP_BIN, ["scan", "--rule", rf.path, "--json=stream", ...roots], {
       cwd: ctx.headDir,
       binRoots: [AICEK_ROOT],
       timeoutMs: TIMEOUT_MS,

@@ -17,8 +17,7 @@ import { ts } from "ts-morph";
 import { NotCheckedError } from "../../errors.js";
 import { fingerprintAll } from "../../report/assemble.js";
 import type { Finding, Facts, RuleContext, RuleKind } from "../../types.js";
-import { run } from "../../util/exec.js";
-import { AICEK_ROOT, conventionRuleConfigSchema, ruleFilePath, scanRoots, scopeMatcher, stderrSummary, type ConventionRuleConfig } from "./common.js";
+import { runAnalyser, AICEK_ROOT, conventionRuleConfigSchema, ruleFilePath, scanRoots, scopeMatcher, stderrSummary, type ConventionRuleConfig } from "./common.js";
 
 export const DEPCRUISE_BIN = "depcruise";
 const TIMEOUT_MS = 180_000;
@@ -89,7 +88,7 @@ export const depCruise: RuleKind<ConventionRuleConfig> = {
     if ("problem" in rf) throw new NotCheckedError(`${name}: ${rf.problem}`);
     const roots = scanRoots(ctx.config, ctx.headDir);
     if (roots.length === 0) return [];
-    const r = await run(DEPCRUISE_BIN, ["--config", rf.path, "--output-type", "json", "--no-cache", ...roots], {
+    const r = await runAnalyser(name, DEPCRUISE_BIN, ["--config", rf.path, "--output-type", "json", "--no-cache", ...roots], {
       cwd: ctx.headDir,
       binRoots: [AICEK_ROOT],
       timeoutMs: TIMEOUT_MS,
