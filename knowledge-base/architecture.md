@@ -66,7 +66,7 @@ Conventions: paths are repo-relative with `/`; lines and columns are 1-based and
 
 ```ts
 type Severity = "blocker" | "high" | "medium" | "low" | "info";   // SEVERITY_ORDER, highest first
-type PolicyCheckCode = "CHG-002" | "DUP-001" | "CHG-003";
+type PolicyCheckCode = "CHG-002" | "DUP-001" | "DUP-002" | "CHG-003";
 const EXIT = { PASS: 0, FAIL: 1, ERROR: 2 } as const;
 
 // Source

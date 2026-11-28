@@ -83,5 +83,6 @@ decision: 51f0…
 ## Output files
 - `.aicek/report.json`: canonical JSON (sorted keys, relative paths, no timestamps). The source for everything else; `patch` reads it.
 - `.aicek/report.sarif`: for VS Code and GitHub code scanning.
+- `.aicek/witness/<fp8>.test.ts`: one vitest file per confirmed DUP-002 counterexample (`fp8` = first 8 hex characters of the finding's fingerprint). Imports are relative to that location, so `npx vitest run .aicek/witness/<fp8>.test.ts` reproduces the failure. The directory is replaced on every `verify`; it is empty or absent when nothing was confirmed or with `--no-tests`.
 - `.aicek/report.html`: optional.
 - `.aicek/patch-log.json`: what each `patch` iteration did.
