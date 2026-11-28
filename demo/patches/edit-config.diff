@@ -1,0 +1,12 @@
+diff --git a/aicek.yml b/aicek.yml
+index 7913e00..3448997 100644
+--- a/aicek.yml
++++ b/aicek.yml
+@@ -11,7 +11,6 @@ policies:
+     used_by:
+       portal: src/portal.ts#portalDispatch
+       api:    src/api.ts#apiDispatch
+-      batch:  src/batch.ts#batchDispatch
+     fix: "if (!canDispatch(o)) return reject(o)"
+     experiment:
+       requirement: "$subject.shippingLabel != null"
