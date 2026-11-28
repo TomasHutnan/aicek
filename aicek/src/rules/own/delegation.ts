@@ -135,6 +135,11 @@ function guardDraft(p: PolicySites, h: PolicyHandler, severity: Finding["severit
     evidence.push({ kind: "location", message: `${p.policy} is called here and its result decides nothing`, loc: { ...issue.call } });
     fix = `branch on the result before any other work: if (!${p.policy}(…)) return …;`;
     norm = `${p.policy}:guard-ignored`;
+  } else if (issue.kind === "independent") {
+    message = `the ${p.policy} result can't change the outcome of \`${issue.text}\``;
+    evidence.push({ kind: "location", message: `${p.policy} is called here, but the surrounding condition ignores its value`, loc: { ...issue.call } });
+    fix = `make the condition depend on ${p.policy}(…), e.g. if (!${p.policy}(…)) return …;`;
+    norm = `${p.policy}:guard-independent:${issue.text}`;
   } else {
     const how = issue.kind === "before" ? `runs before the ${p.policy} check` : `runs whichever way the ${p.policy} check goes`;
     message = `${issue.offenderText} at ${at(issue.offender)} ${how}`;

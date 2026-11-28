@@ -16,7 +16,8 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { Node, Project, SyntaxKind, ts, type CallExpression, type SourceFile } from "ts-morph";
 import { isFunctionNode } from "../../facts/ast.js";
-import type { CallFact, Loc } from "../../types.js";
+import { ATOM_CAP, atomsOf, evaluate } from "../../facts/conditions.js";
+import type { CallFact, CondNode, Loc } from "../../types.js";
 
 /** What the guard check needs from PolicySites (structural, so policy.ts can import this module). */
 export interface GuardInput {
@@ -29,6 +30,7 @@ type PolicySites = GuardInput;
 
 export type GuardIssue =
   | { kind: "ignored"; call: Loc }
+  | { kind: "independent"; call: Loc; text: string }
   | { kind: "before" | "regardless"; call: Loc; offender: Loc; offenderText: string; subject: string };
 
 export type FrameResult =
@@ -86,12 +88,130 @@ interface Guard {
   kind: "if" | "expr" | "return";
   yes: Node | undefined;
   no: Node | undefined;
+  /** The whole condition / returned expression the verdict sits in, and where the verdict node starts. */
+  test?: Node;
+  markStart?: number;
 }
 
 /** What a use of a boolean value does. `negated` is folded into the branches already. */
-type Use = { t: "guard"; g: Guard } | { t: "ignored" } | { t: "alias"; decl: Node; negated: boolean };
+type Use =
+  | { t: "guard"; g: Guard }
+  | { t: "ignored" }
+  | { t: "independent"; text: string }
+  | { t: "alias"; decl: Node; negated: boolean };
 
+const POLICY = "\u00a7P";
+const lit = (n: Node): boolean | undefined => {
+  if (Node.isTrueLiteral(n)) return true;
+  if (Node.isFalseLiteral(n) || Node.isNullLiteral(n)) return false;
+  if (Node.isNumericLiteral(n)) return n.getLiteralValue() !== 0;
+  if (Node.isStringLiteral(n) || Node.isNoSubstitutionTemplateLiteral(n)) return n.getLiteralText() !== "";
+  if (Node.isObjectLiteralExpression(n) || Node.isArrayLiteralExpression(n)) return true;
+  if (Node.isIdentifier(n) && n.getText() === "undefined") return false;
+  return undefined;
+};
+
+/** The condition as a boolean tree: the verdict node is one atom, literals are constants, other leaves independent atoms. */
+function buildTree(n: Node, mark: Node): CondNode {
+  if (n === mark) return { op: "atom", atom: POLICY };
+  if (Node.isParenthesizedExpression(n)) return buildTree(n.getExpression(), mark);
+  if (Node.isAsExpression(n) || Node.isNonNullExpression(n) || Node.isAwaitExpression(n) || Node.isTypeAssertion(n) || Node.isSatisfiesExpression(n)) {
+    return buildTree(n.getExpression(), mark);
+  }
+  if (Node.isPrefixUnaryExpression(n) && n.getOperatorToken() === SyntaxKind.ExclamationToken) return { op: "not", arg: buildTree(n.getOperand(), mark) };
+  if (Node.isBinaryExpression(n)) {
+    const k = n.getOperatorToken().getKind();
+    const l = n.getLeft();
+    const r = n.getRight();
+    if (k === SyntaxKind.AmpersandAmpersandToken) return { op: "and", args: [buildTree(l, mark), buildTree(r, mark)] };
+    if (k === SyntaxKind.BarBarToken) return { op: "or", args: [buildTree(l, mark), buildTree(r, mark)] };
+    if (k === SyntaxKind.CommaToken) return buildTree(r, mark);
+    if (k === SyntaxKind.QuestionQuestionToken) {
+      if (within(mark, r)) return unknown("verdict on the right of ??");
+      return buildTree(l, mark);
+    }
+  }
+  const v = lit(n);
+  if (v !== undefined) return { op: "const", value: v };
+  return { op: "atom", atom: compact(n) };
+}
+
+/** Does flipping only the verdict atom change the result? `dir`: increasing (verdict true -> true) or decreasing. */
+function dependence(t: CondNode): "none" | "inc" | "dec" {
+  const atoms = atomsOf(t);
+  if (atoms.length > ATOM_CAP) return unknown(`more than ${ATOM_CAP} atoms in the condition`);
+  const others = atoms.filter((a) => a !== POLICY);
+  let inc = false;
+  let dec = false;
+  for (let m = 0; m < 1 << others.length; m++) {
+    const env = new Map<string, boolean>(others.map((a, i) => [a, (m & (1 << i)) !== 0] as const));
+    const f1 = evaluate(t, new Map(env).set(POLICY, true));
+    const f0 = evaluate(t, new Map(env).set(POLICY, false));
+    if (f1 && !f0) inc = true;
+    if (!f1 && f0) dec = true;
+  }
+  if (inc && dec) return unknown("condition is not monotone in the verdict");
+  return inc ? "inc" : dec ? "dec" : "none";
+}
+
+/** Verdict inside a compound condition (`&&`, `||`, `??`, comma, `!`) that is an if/ternary test, returned or stored. */
 function classifyUse(start: Node, negated0: boolean): Use {
+  let cur = start;
+  for (;;) {
+    const p = cur.getParent();
+    if (!p) break;
+    if (Node.isVoidExpression(p)) return { t: "ignored" };
+    if (Node.isBinaryExpression(p)) {
+      const k = p.getOperatorToken().getKind();
+      if (k === SyntaxKind.CommaToken) {
+        if (p.getLeft() === cur) return { t: "ignored" };
+        cur = p;
+        continue;
+      }
+      if (k === SyntaxKind.AmpersandAmpersandToken || k === SyntaxKind.BarBarToken || k === SyntaxKind.QuestionQuestionToken) {
+        cur = p;
+        continue;
+      }
+      break;
+    }
+    if (
+      Node.isParenthesizedExpression(p) || Node.isAsExpression(p) || Node.isNonNullExpression(p) || Node.isAwaitExpression(p) ||
+      Node.isTypeAssertion(p) || Node.isSatisfiesExpression(p) ||
+      (Node.isPrefixUnaryExpression(p) && p.getOperatorToken() === SyntaxKind.ExclamationToken)
+    ) {
+      cur = p;
+      continue;
+    }
+    break;
+  }
+  const par = cur.getParent();
+  const decides =
+    par !== undefined &&
+    ((Node.isIfStatement(par) && par.getExpression() === cur) ||
+      (Node.isConditionalExpression(par) && par.getCondition() === cur) ||
+      Node.isReturnStatement(par) ||
+      (isFunctionNode(par) && (par as Node & { getBody(): Node }).getBody() === cur) ||
+      (Node.isVariableDeclaration(par) && par.getInitializer() === cur));
+  if (!decides || !par) return legacyClassifyUse(start, negated0);
+  const dep = dependence(buildTree(cur, start));
+  if (dep === "none") return { t: "independent", text: compact(cur) };
+  const negated = negated0 !== (dep === "dec");
+  const markStart = start.getStart();
+  const pick = (yes: Node | undefined, no: Node | undefined): { yes: Node | undefined; no: Node | undefined } =>
+    negated ? { yes: no, no: yes } : { yes, no };
+  if (Node.isIfStatement(par)) return { t: "guard", g: { node: par, kind: "if", test: cur, markStart, ...pick(par.getThenStatement(), par.getElseStatement()) } };
+  if (Node.isConditionalExpression(par)) return { t: "guard", g: { node: par, kind: "expr", test: cur, markStart, ...pick(par.getWhenTrue(), par.getWhenFalse()) } };
+  if (Node.isVariableDeclaration(par)) {
+    const list = par.getParent();
+    if (Node.isVariableDeclarationList(list) && (list.getFlags() & ts.NodeFlags.Const) !== 0 && Node.isIdentifier(par.getNameNode())) {
+      return { t: "alias", decl: par, negated };
+    }
+    return unknown("result stored in a non-const or destructured variable");
+  }
+  return { t: "guard", g: { node: Node.isReturnStatement(par) ? par : cur, kind: "return", yes: undefined, no: undefined, test: cur, markStart } };
+}
+
+function legacyClassifyUse(start: Node, negated0: boolean): Use {
   let cur = start;
   let negated = negated0;
   for (;;) {
@@ -122,6 +242,7 @@ function classifyUse(start: Node, negated0: boolean): Use {
   }
   if (Node.isBinaryExpression(p) && p.getLeft() === cur) {
     const op = p.getOperatorToken().getKind();
+    if (lit(p.getRight()) !== undefined) return { t: "ignored" };
     if (op === SyntaxKind.AmpersandAmpersandToken) return { t: "guard", g: { node: p, kind: "expr", ...pick(p.getRight(), undefined) } };
     if (op === SyntaxKind.BarBarToken) return { t: "guard", g: { node: p, kind: "expr", ...pick(undefined, p.getRight()) } };
     return unknown("result used in an unsupported expression");
@@ -273,6 +394,7 @@ function checkGuard(
   let unclear = false;
   if (g.kind === "if" && (terminates(g.yes) === "unknown" || terminates(g.no) === "unknown")) unclear = true;
   for (const o of calls) {
+    if (g.test && g.markStart !== undefined && within(o.node, g.test) && o.node.getStart() < g.markStart) return issue("before", o);
     if (within(o.node, g.yes) || within(o.node, g.no) || within(o.node, g.node)) continue;
     const oTop = statementOf(o.node, body);
     if (!oTop) continue;
@@ -314,6 +436,7 @@ function evalCall(
 
   const use = classifyUse(c, false);
   if (use.t === "ignored") return { ok: false, issue: { kind: "ignored", call: callLoc } };
+  if (use.t === "independent") return { ok: false, issue: { kind: "independent", call: callLoc, text: use.text } };
   if (use.t === "guard") {
     const issue = checkGuard(use.g, body, subject, file, callLoc, isPolicyCall);
     return issue ? { ok: false, issue } : { ok: true };
@@ -335,6 +458,7 @@ function evalCall(
   });
   let guard: Guard | undefined;
   let hardUnknown: string | undefined;
+  let indep: string | undefined;
   for (const r of refs) {
     if (r.getFirstAncestor((a) => isFunctionNode(a)) !== c.getFirstAncestor((a) => isFunctionNode(a))) {
       hardUnknown ??= `alias ${name} is used in a callback`;
@@ -346,6 +470,7 @@ function evalCall(
         guard = u.g;
         break;
       }
+      if (u.t === "independent") indep ??= u.text;
       if (u.t === "alias") hardUnknown ??= `alias ${name} is aliased again`;
     } catch (e) {
       if (!(e instanceof Unknown)) throw e;
@@ -357,6 +482,7 @@ function evalCall(
     return issue ? { ok: false, issue } : { ok: true };
   }
   if (hardUnknown) return unknown(hardUnknown);
+  if (indep !== undefined) return { ok: false, issue: { kind: "independent", call: callLoc, text: indep } };
   return { ok: false, issue: { kind: "ignored", call: callLoc } };
 }
 

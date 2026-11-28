@@ -111,3 +111,40 @@ describe("CHG-002 guard check: declared limits", () => {
     });
   }
 });
+
+describe("CHG-002 guard check: verdict must change the outcome", () => {
+  const indep = (body: string, text: string) => {
+    const r = run(body);
+    expect(r.chg.map((f) => f.message)).toEqual([`the canDispatch result can't change the outcome of \`${text}\``]);
+  };
+  it("flags `|| true` in an if", () => indep(`  if (canDispatch(o) || true) return dispatch(o);\n  return reject(o);`, "canDispatch(o) || true"));
+  it("flags `|| true` in a return", () => indep(`  return canDispatch(o) || true ? dispatch(o) : reject(o);`, "canDispatch(o) || true"));
+  it("flags `false &&`", () => indep(`  if (false && canDispatch(o)) return reject(o);\n  return dispatch(o);`, "false && canDispatch(o)"));
+  it("flags a truthy literal after ||", () => indep(`  if (canDispatch(o) || "yes") return dispatch(o);\n  return reject(o);`, 'canDispatch(o) || "yes"'));
+  it("flags `x || !x` style via an alias", () => indep(`  const ok = canDispatch(o) || true;\n  return ok ? dispatch(o) : reject(o);`, "canDispatch(o) || true"));
+  it("flags `void canDispatch(o)` and the comma operator as ignored", () => {
+    expect(msgs(run(`  void canDispatch(o);\n  return dispatch(o);`))).toEqual(["8: handler calls canDispatch but ignores the result"]);
+    expect(msgs(run(`  if ((canDispatch(o), true)) return dispatch(o);\n  return reject(o);`))).toEqual(["8: handler calls canDispatch but ignores the result"]);
+  });
+  it("accepts conditions that depend on the verdict", () => {
+    for (const body of [
+      `  if (o.id && canDispatch(o)) return dispatch(o);\n  return reject(o);`,
+      `  if (!canDispatch(o) || o.hold) return reject(o);\n  return dispatch(o);`,
+      `  return (canDispatch(o) ?? false) ? dispatch(o) : reject(o);`,
+    ]) {
+      const r = run(body);
+      expect(msgs(r)).toEqual([]);
+      expect(r.notChecked).toEqual([]);
+    }
+  });
+  it("never passes `x ?? canDispatch(o)` or an optional call as a plain pass", () => {
+    const r = run(`  if (o.id ?? canDispatch(o)) return dispatch(o);\n  return reject(o);`);
+    expect(r.notChecked).toHaveLength(1);
+    expect(msgs(r)).toEqual([]);
+    const q = run(`  if (canDispatch?.(o) || true) return dispatch(o);\n  return reject(o);`);
+    expect(q.chg.length + q.notChecked.length).toBeGreaterThan(0);
+  });
+  it("flags a subject call in the test before the verdict", () => {
+    expect(msgs(run(`  if (audit(o) || !canDispatch(o)) return reject(o);\n  return dispatch(o);`)).join()).toContain("audit(o)");
+  });
+});
