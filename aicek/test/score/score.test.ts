@@ -204,6 +204,13 @@ describe("scoreFindings", () => {
     expect(scoreFindings(scoreDetail(input({ headFns: [...baseFns, at], coverageHead: lcov })).head, opts)).toEqual([]);
   });
 
+  it("decides on the rounded CRAP that the message shows", () => {
+    const base = scoreDetail(input({})).head[0]!;
+    expect(scoreFindings([{ ...base, crap: 30.00004 }], opts)).toEqual([]);
+    const [f] = scoreFindings([{ ...base, crap: 30.00006 }], opts);
+    expect(f!.message).toBe("CRAP 30.0001 is over the limit 30");
+  });
+
   it("COV-001 INFO per scored function without coverage, with the run notes as evidence", () => {
     const fs = scoreFindings(scoreDetail(input({ coverageHead: null })).head, opts);
     expect(fs.map((f) => [f.rule, f.severity, f.symbol])).toEqual([

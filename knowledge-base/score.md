@@ -41,7 +41,7 @@ The formula name and weights live in `aicek.yml` and are printed in every report
 - **LCOV hash** = sha256 over the canonical *parsed* LCOV (repo-relative paths, records sorted, TN/summary lines dropped), so the temp directory and record order don't change it.
 - **Diff-mode domain:** only functions in files of the diff; changed = new, deleted (scored on base only) or `bodyHash` differs. A renamed file maps `old#f` to `new#f`, so a pure rename scores 0.
 - **Rounding:** base and head rounded to 4 decimals, `delta = round(head − base)`; sums run in function-id order.
-- **CHG-005** fires when CRAP > `crap.max` (equal does not), on scored head functions, at the function's name line. Fingerprint = rule + function id + bodyHash.
+- **CHG-005** fires when CRAP, rounded to 4 decimals as printed, is > `crap.max` (equal does not), on scored head functions, at the function's name line. Fingerprint = rule + function id + bodyHash.
 - **Entropy term:** not computed yet, so it is 0 whatever `w_entropy` says.
 
 ## Candidate metrics (beyond the MVP formula)

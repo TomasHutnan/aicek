@@ -188,14 +188,15 @@ export function scoreFindingOptions(config: Pick<AicekConfig, "metrics">, covera
 }
 
 /**
- * CHG-005 for each scored head function with CRAP > max, and an INFO COV-001 for each scored head
+ * CHG-005 for each scored head function with CRAP (rounded to 4 decimals) > max, and an INFO COV-001 for each scored head
  * function whose coverage is missing (counted as 0 %). Fingerprint = rule + function id + bodyHash,
  * ordinal 0: stable under line moves and reformatting, never the line. Unsorted; the report sorts.
  */
 export function scoreFindings(head: readonly FunctionScore[], opts: ScoreFindingOptions): Finding[] {
   const out: Finding[] = [];
   for (const f of head) {
-    if (f.crap > opts.max) {
+    // Decide on the rounded value the message shows, so "CRAP 30 is over the limit 30" can't happen.
+    if (roundScore(f.crap) > opts.max) {
       out.push({
         rule: CRAP_RULE,
         severity: opts.severity,
