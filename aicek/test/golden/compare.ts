@@ -82,7 +82,7 @@ export const reportSchema = z.strictObject({
   }),
   coverage: z.strictObject({ base: lcov.optional(), head: lcov }),
   verdict: z.enum(["PASS", "FAIL"]),
-  score: z.strictObject({ base: z.number(), head: z.number(), delta: z.number(), formula: z.string() }),
+  score: z.strictObject({ base: z.number(), head: z.number(), delta: z.number(), formula: z.string(), coverage: z.enum(["measured", "not-measured"]) }),
   findings: z.array(finding),
   probes: z.array(probeResult),
   notChecked: z.array(z.strictObject({ site: z.string(), reason: z.string() })),

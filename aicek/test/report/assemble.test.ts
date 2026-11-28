@@ -83,7 +83,7 @@ describe("only_new", () => {
 });
 
 describe("verdict", () => {
-  const score = { base: 0, head: 10, delta: 10, formula: "crap_dup_sites" };
+  const score = { base: 0, head: 10, delta: 10, formula: "crap_dup_sites", coverage: "measured" as const };
   it("fails on the fail_on severity or higher; info never fails", () => {
     expect(computeVerdict([f("high", "a", 1, "R", fp("1"))], score, GATE)).toBe("PASS");
     expect(computeVerdict([f("high", "a", 1, "R", fp("1"))], score, { ...GATE, failOn: "high" })).toBe("FAIL");

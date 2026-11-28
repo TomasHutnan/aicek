@@ -86,11 +86,11 @@ export function chg002(file: string, symbol: string, fp: string): Finding {
 }
 
 export const partialA = (): PartialReport =>
-  base("patch-a", { base: 0, head: 4, delta: 4, formula: "crap_dup_sites" }, structuredClone(probeA), []);
+  base("patch-a", { base: 0, head: 4, delta: 4, formula: "crap_dup_sites", coverage: "measured" as const }, structuredClone(probeA), []);
 
 /** Findings deliberately out of order: finalizeReport must sort them. */
 export const partialB = (): PartialReport =>
-  base("patch-b", { base: 0, head: 36, delta: 36, formula: "crap_dup_sites" }, structuredClone(probeB), [
+  base("patch-b", { base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "measured" as const }, structuredClone(probeB), [
     chg002("src/batch.ts", "batchDispatch", FP_BATCH),
     chg002("src/api.ts", "apiDispatch", FP_API),
   ]);

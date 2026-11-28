@@ -3,7 +3,9 @@ import { main, parseCli, parseRange } from "../src/cli.js";
 
 describe("verify parsing", () => {
   it("parses the three forms", () => {
-    expect(parseCli(["verify"])).toMatchObject({ cmd: "verify", target: { mode: "tree" }, probe: true, selfCheck: false });
+    expect(parseCli(["verify"])).toMatchObject({ cmd: "verify", target: { mode: "tree" }, probe: true, tests: true, selfCheck: false });
+    expect(parseCli(["verify", "--no-tests"])).toMatchObject({ tests: false, probe: true });
+    expect(parseCli(["perturb", "a..b", "--no-tests"])).toMatchObject({ cmd: "perturb", tests: false });
     expect(parseCli(["verify", "main..HEAD"])).toMatchObject({ target: { mode: "diff", base: "main", head: "HEAD" } });
     expect(parseCli(["verify", "at", "abc123"])).toMatchObject({ target: { mode: "at", commit: "abc123" } });
   });

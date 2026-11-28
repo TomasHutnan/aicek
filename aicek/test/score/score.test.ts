@@ -59,10 +59,28 @@ const input = (over: Partial<ScoreInput>): ScoreInput => ({
   ...over,
 });
 
+describe("coverage not measured (score.md)", () => {
+  it("every function counts cov = 100 %: CRAP = complexity, no COV-001, even with no LCOV", () => {
+    const d = scoreDetail({ ...input({ coverageHead: null }), coverageMeasured: false });
+    expect(d.score.coverage).toBe("not-measured");
+    expect(d.head.map((f) => [f.coverage, f.coverageSource, f.crap, f.crap === f.complexity])).toEqual([
+      [100, "not-measured", 2, true],
+      [100, "not-measured", 2, true],
+    ]);
+    expect(d.score.head).toBe(4);
+    expect(scoreFindings(d.head, { max: 30, severity: "medium" })).toEqual([]);
+  });
+
+  it("ignores LCOV data that is passed in", () => {
+    const d = scoreDetail({ ...input({ headFns: headB, coverageHead: lcovB }), coverageMeasured: false });
+    expect(d.head.every((f) => f.coverage === 100 && f.crap === f.complexity)).toBe(true);
+  });
+});
+
 describe("the demo numbers (score.md)", () => {
   it("Patch A: 0 → 4", () => {
     const d = scoreDetail(input({}));
-    expect(d.score).toEqual({ base: 0, head: 4, delta: 4, formula: "crap_dup_sites" });
+    expect(d.score).toEqual({ base: 0, head: 4, delta: 4, formula: "crap_dup_sites", coverage: "measured" });
     expect(d.head.map((f) => [f.id, f.complexity, f.coverage, f.crap, f.dup, f.sites, f.risk])).toEqual([
       ["src/api.ts#apiDispatch", 2, 100, 2, 0, 1, 2],
       ["src/batch.ts#batchDispatch", 2, 100, 2, 0, 1, 2],
@@ -72,7 +90,7 @@ describe("the demo numbers (score.md)", () => {
   it("Patch B: 0 → 36", () => {
     const dupSites = new Map([["src/api.ts#apiDispatch", 3], ["src/batch.ts#batchDispatch", 3]]);
     const d = scoreDetail(input({ headFns: headB, coverageHead: lcovB, dupSites }));
-    expect(d.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites" });
+    expect(d.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "measured" });
     expect(d.head.map((f) => [f.crap, f.dup, f.sites, f.risk])).toEqual([[3, 1, 3, 18], [3, 1, 3, 18]]);
   });
 
@@ -98,13 +116,13 @@ describe("scored functions", () => {
   it("a changed function counts on both sides; delta is the difference", () => {
     const head = baseFns.map((f) => (f.name === "portalDispatch" ? { ...f, complexity: 4, bodyHash: "h-portal-2" } : f));
     const s = computeScore(input({ headFns: head, diff: [{ path: "src/portal.ts", status: "modified" }], coverageHead: lcovBase }));
-    expect(s).toEqual({ base: 2, head: 4, delta: 2, formula: "crap_dup_sites" });
+    expect(s).toEqual({ base: 2, head: 4, delta: 2, formula: "crap_dup_sites", coverage: "measured" });
   });
 
   it("a function deleted at head counts on base only", () => {
     const head = baseFns.filter((f) => f.name !== "portalDispatch");
     const s = computeScore(input({ headFns: head, diff: [{ path: "src/portal.ts", status: "deleted" }], coverageHead: null }));
-    expect(s).toEqual({ base: 2, head: 0, delta: -2, formula: "crap_dup_sites" });
+    expect(s).toEqual({ base: 2, head: 0, delta: -2, formula: "crap_dup_sites", coverage: "measured" });
   });
 
   it("a function removed from a modified file counts on base only", () => {
@@ -150,7 +168,7 @@ describe("scored functions", () => {
       expect(d.base).toEqual([]);
       expect(d.head).toHaveLength(headA.length);
       // canDispatch 2 + dispatch 1 + reject 1 + portal 2 + api 2 + batch 2
-      expect(d.score).toEqual({ base: 0, head: 10, delta: 10, formula: "crap_dup_sites" });
+      expect(d.score).toEqual({ base: 0, head: 10, delta: 10, formula: "crap_dup_sites", coverage: "measured" });
     }
   });
 
@@ -162,7 +180,7 @@ describe("scored functions", () => {
       coverageHead: lcovBase,
       dupSitesBase: new Map([["src/portal.ts#portalDispatch", 2]]),
     }));
-    expect(s).toEqual({ base: 8, head: 2, delta: -6, formula: "crap_dup_sites" });
+    expect(s).toEqual({ base: 8, head: 2, delta: -6, formula: "crap_dup_sites", coverage: "measured" });
   });
 });
 

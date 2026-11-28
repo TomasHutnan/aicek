@@ -3,6 +3,7 @@
  * compared with the goldens. What this build can't produce yet is masked by the switches in demo.ts.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertMatchesGolden, checkConsistency } from "../golden/compare.js";
@@ -113,5 +114,52 @@ describe("verify flags", () => {
     expect(r.stdout).toContain("portal PASS, api FAIL, batch FAIL");
     const bad = runCli(demo, ["probe", "main..patch-b", "--site", "src/nope.ts:1"]);
     expect(bad.code).toBe(2);
+  }, TIMEOUT);
+
+  it("--no-tests: coverage not measured, probe skipped, static blockers still fail patch-b", () => {
+    const r = runCli(demo, ["--no-color", "verify", "main..patch-b", "--no-tests"]);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("score 36  (base 0, +36) \u00b7 coverage not measured");
+    const { report } = readReport(demo);
+    expect(report.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
+    expect(report.probes).toEqual([]);
+    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-tests)" });
+    expect(report.findings.filter((f) => f.rule === "COV-001")).toEqual([]);
+    expect(report.findings.some((f) => f.rule === "CHG-002" && f.severity === "blocker")).toBe(true);
+    expect(report.coverage.head.lcovHash).toBeNull();
+  }, TIMEOUT);
+
+  it("a configured coverage command: --no-tests never runs it; a failing run keeps 0 % + COV-001; no metrics.coverage is not measured", () => {
+    const git = (...a: string[]): string => execFileSync("git", a, { cwd: demo.repo, encoding: "utf8" });
+    const marker = `${demo.tmp}/coverage-ran`;
+    const cfg = `${demo.repo}/aicek.yml`;
+    git("checkout", "-q", "-B", "nocov", "patch-b");
+    const original = readFileSync(cfg, "utf8");
+    const withCmd = original.replace(/command: "\.\/node_modules\/\.bin\/vitest[^"]*"/, `command: "touch ${marker}"`);
+    expect(withCmd).not.toBe(original);
+    writeFileSync(cfg, withCmd);
+    git("-c", "commit.gpgsign=false", "commit", "-qam", "touch-only coverage command");
+
+    const skipped = runCli(demo, ["verify", "main..nocov", "--no-tests", "--approve-head"]);
+    expect(existsSync(marker)).toBe(false);
+    expect(readReport(demo).report.score.coverage).toBe("not-measured");
+    expect(skipped.code).toBe(1);
+
+    runCli(demo, ["verify", "main..nocov", "--no-probe", "--approve-head"]);
+    expect(existsSync(marker)).toBe(true);
+    const failed = readReport(demo).report;
+    expect(failed.score.coverage).toBe("measured");
+    expect(failed.score.head).toBe(144);   // two handlers: comp 3 at 0 % = CRAP 12, x (1 + dup) x 3 sites = 72 each
+    expect(failed.findings.filter((f) => f.rule === "COV-001").length).toBeGreaterThan(0);
+
+    // metrics.coverage removed: not measured, CRAP = complexity, no COV-001.
+    writeFileSync(cfg, original.replace(/  coverage:\n    command:[^\n]*\n    lcov:[^\n]*\n/, ""));
+    expect(readFileSync(cfg, "utf8")).not.toContain("lcov:");
+    git("-c", "commit.gpgsign=false", "commit", "-qam", "no coverage config");
+    runCli(demo, ["verify", "main..nocov", "--no-probe", "--approve-head"]);
+    const none = readReport(demo).report;
+    expect(none.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
+    expect(none.findings.filter((f) => f.rule === "COV-001")).toEqual([]);
+    git("checkout", "-q", "main");
   }, TIMEOUT);
 });
