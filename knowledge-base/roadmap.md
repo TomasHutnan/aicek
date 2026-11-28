@@ -31,9 +31,14 @@ Updated after every merge. Branches live in `.worktrees/`.
 | Item | Branch | State |
 | :--- | :--- | :--- |
 | M0 demo app, patches, `check.sh`, `make-demo-repo.sh`, demo workflow | `feat/demo-app` | **merged**. Experiment verified by hand: A PASS/PASS/PASS, B PASS/FAIL/FAIL |
-| M0 `aicek/` scaffold, contracts (`src/types.ts`), config schema, CLI skeleton | `feat/scaffold` | Gemini review found 3 bugs; fixes in progress |
-| M0 golden reports for patch-a / patch-b | — | next, after the scaffold merges |
-| M1 workstreams W1–W8 | — | not started |
+| M0 `aicek/` scaffold, contracts (`src/types.ts`), config schema, CLI skeleton | `feat/scaffold` | **merged** (Gemini found 3 bugs, fixed, re-review LGTM) |
+| M0 golden reports for patch-a / patch-b / edit-config | `feat/golden` | in progress |
+| M1 W1 source and snapshots | `feat/source` | in progress |
+| M1 W2 facts and condition normaliser | `feat/facts` | in progress |
+| M1 W6 report, hashes, terminal, SARIF | `feat/report` | in progress |
+| M1 W8 Dockerfile, image workflow, local demo script | `feat/delivery` | in progress (local builds only, nothing pushed) |
+| M1 wave 2: W3 policy rules, W5 score, W7 builtins, engine + `verify` wiring | — | after wave 1 |
+| M1 wave 3: W4 probe | — | after W1 + W2 |
 
 **Demo facts (from the merged code):** `canDispatch` at `src/orders/policy.ts:3`. Patch B's inline condition at `src/api.ts:5` and `src/batch.ts:5` (handlers start on line 4). Patch A's handlers start on line 5 (extra import). `edit-config.diff` drops `batch` from `used_by`.
 
