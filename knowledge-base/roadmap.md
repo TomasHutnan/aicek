@@ -46,7 +46,7 @@ Updated after every merge. Branches live in `.worktrees/`.
 | Generated per-site fixes; config `fix` → `hint` | `feat/fix-gen` | **merged** (fix + `edits` from the AST, SARIF fixes; Gemini: shadowing bug fixed; terminal probe row/failure lines fixed) |
 | UI sample data for the designer | — | `aicek-ui-sample-data.zip` in the repo root (git-excluded): real reports for A, B, edit-config (+approved), a synthetic large report, proposed shapes |
 | M2 `aicek perturb` | `feat/perturb` | **merged** (exact reruns + reformat/rebase/reorder/rename variants; all decision hashes equal on patch-b; Gemini: rename capture, parameter properties, no-op variants fixed) |
-| M2 convention adapters (ast-grep, dependency-cruiser) | `feat/adapters` | in review (last fixes) |
+| M2 convention adapters (ast-grep, dependency-cruiser) | `feat/adapters` | **merged** (goldens match unmasked, notChecked empty; Gemini: symlinked rule file escape, ToolError vs timeout, column validation fixed; trust limit of JS configs documented) |
 | Real-codebase clip: honojs/hono (MIT, Vitest) at a pinned commit | — | planned **after `reconfig`**, so its conventions are mined, not hand-written (user decision). Rejected: tiny-store (no license), medusa (too big), domain-driven-hexagon (NestJS/Jest), order-dispatch kata (Java, GPL) |
 | UX brief for the HTML report | — | written for the designer: [Claude doc](https://claude.ai/artifact/TS2Np9ySFeBUuSAevXv4rM) (private until shared) |
 
