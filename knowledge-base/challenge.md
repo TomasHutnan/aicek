@@ -45,11 +45,11 @@ Suggested experiment:
 Other angles: how traceable a rule is from each entry point, and which small behaviour changes the tests would miss. SonarQube (duplication, coverage) is fine as a *baseline*; show what we add on top.
 
 ## Data
-None provided. Real AI patches that pass the tests on large repos: SWE-bench agent predictions; large agent PRs: AIDev. A degrading commit history we generate ourselves. Our plan for demo data is in [plan.md](plan.md).
+None provided. Real AI patches that pass the tests on large repos: SWE-bench agent predictions; large agent PRs: AIDev. A degrading commit history we generate ourselves. Our demo setup is in [roadmap.md](roadmap.md#demo-setup).
 
 ## Clarified by organizers
 **General:**
-- Judges evaluate **our demo only**. A **PoC** is enough.
+- Judges evaluate **our demo only**. They watch it; they don't run the tool themselves. A **PoC** is enough.
 - **Third-party tools are allowed.** What counts is a good idea, presented well; the solution doesn't have to be complete.
 - **Score + fix loop (later consultation):**
   - The tool outputs a **score** that combines metrics with a mathematical function. Judges named a "krab/crab" metric as inspiration; probably **CRAP**, see [score.md](score.md).
@@ -102,7 +102,6 @@ None provided. Real AI patches that pass the tests on large repos: SWE-bench age
 
 ## Open questions
 - Must the demo code really be AI-generated, with saved prompts?
-- Where do judges rerun it: their machine or Docker? Is the network available?
 - Language: the owner's examples use TypeScript (`api.ts`). Is Python fine for the demo?
 - Which metric did the judges mean by "krab" (CRAP, 2007, or Halstead/McCabe from the 1970s)?
 - On an existing repo, may old violations be put on a baseline, so that only new ones block (a ratchet)?

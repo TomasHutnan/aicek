@@ -1,6 +1,6 @@
 # CLI: `aicek`
 
-`./aicek` is a shell wrapper around `node aicek/dist/cli.js`, so the demo and CI run the same command.
+`aicek` is the Docker image's entrypoint (`aicek/bin/aicek` in this repo), so the demo, local runs and CI run the same command.
 Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 
 ## Commands
@@ -10,7 +10,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 | `aicek verify at <commit>` | Yes | Checks the **whole codebase at a commit** |
 | `aicek verify` | Yes | Checks the **current working tree**, fully |
 | `aicek probe --site <file:line>` | Yes | Replays one experiment injection and reruns its tests ([probe.md](probe.md)) |
-| `aicek perturb <from>..<to> --runs 10` | Yes | Reproducibility demo: reruns verify 10× plus reformatted, rebased and file-reordered variants, one line per run with the report hash |
+| `aicek perturb <from>..<to> --runs 10` | Yes | Reproducibility demo: reruns verify 10× plus reformatted, rebased, file-reordered and local-rename variants. One line per run with two hashes: the **report hash** (must match across the 10 exact reruns) and the **decision hash** (must match on every line, variants included). See [determinism.md](determinism.md#two-hashes) |
 | `aicek patch [selection]` | No (the agents) | Agents fix findings, then `verify` reruns on the result |
 | `aicek reconfig` | Proposal step yes | Proposes new rules for the owner to accept or reject ([reconfig.md](reconfig.md)) |
 
@@ -18,6 +18,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - `--verify`: run twice in-process and compare report hashes; a mismatch is exit 2.
 - `--fail-on high`: overrides `gate.fail_on`.
 - `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
+- `--approve-head`: the same, for the head config's hash. CI passes it only when the PR has the `aicek-approved` label.
 - `--no-probe`: skips CHG-003 for a fast static-only run.
 
 ### Exit codes
@@ -36,7 +37,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - Each finding becomes a task: rule, location, evidence, fix hint, the files the agent must not touch, and (stretch) the matching excerpt from the reference package.
 - **One commit per fix**, naming the findings it addresses, so each can be reviewed or reverted.
 - **The agent may not edit the config or weaken tests.** GATE-001 and TST-001 block that on the rerun.
-- Agents: Claude Code headless (`claude -p`), or opencode on the PERUN API with `gpt-oss-120b` (see `.agents/skills/perun-inference/`).
+- Agents: Claude Code headless (`claude -p`), or opencode on the PERUN API (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
 - The same pattern as AlphaEvolve and GenProg: a non-deterministic generator, a deterministic evaluator.
 
 ## Workflow
@@ -45,26 +46,27 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 3. **CI reruns `./aicek verify base..head` and confirms**, uploads SARIF and comments on the PR. A PR that edits `aicek.yml` is held by GATE-001 until approved.
 
 ## Terminal output (target)
+Patch B on the demo repo. Paths and numbers match [roadmap.md](roadmap.md#demo-setup) and [score.md](score.md); line numbers depend on the final demo code.
 ```
-aicek verify main..feature            aicek.yml@a3f9  aicek 0.1.0
-FAIL   score 36  (base 2, +34)   2 blocker · 1 high · 0 medium · 1 low
+aicek verify main..patch-b            aicek.yml@a3f9  aicek 0.1.0
+FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low
 
-#1 BLOCKER  CHG-002 canDispatch  api/orders.ts:42 (apiDispatch)     fp 7c1e…
+#1 BLOCKER  CHG-002 canDispatch  src/api.ts:11 (apiDispatch)            fp 7c1e…
    handler does not use the shared canDispatch
-   why:  inline `o.ready && !o.hold` (api/orders.ts:47) ≡ canDispatch (orders/policy.ts:12)
+   why:  inline `!o.ready || o.hold` (src/api.ts:12) ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
-   fix:  return canDispatch(o)
-#2 BLOCKER  CHG-002 canDispatch  batch/run.ts:88 (batchDispatch)  … same rule   fp 41ad…
-#3 HIGH     DUP-001 canDispatch  3 copies of the dispatch condition  (risk 36)  fp 0b9f…
-#4 LOW      INFO    coverage missing for batch/run.ts; CRAP assumes 0 %
+   fix:  if (!canDispatch(o)) return reject(o)
+#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:9 (batchDispatch)   … same rule   fp 41ad…
 
-Probe (one edit at the policy site)
-           Portal  API   Batch  sites
-Patch      PASS    FAIL  FAIL   3
+Probe canDispatch (one edit at src/orders/policy.ts:3)
+           Portal  API   Batch  sites needed
+           PASS    FAIL  FAIL   3
+   API accepted an order without a label (expected reject)   tests/requirements/label.req.ts:14
 
-score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (see aicek.yml → metrics.score)
+score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
 next:  ./aicek patch -B      or   ./aicek patch -n1
-report: .aicek/report.json  sha256 9c2e…
+report:   .aicek/report.json  sha256 9c2e…
+decision: 51f0…
 ```
 
 ## Output files

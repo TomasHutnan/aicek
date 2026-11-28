@@ -4,12 +4,13 @@ Instructions for every coding agent working in this repo (Claude Code, Codex, Op
 `CLAUDE.md` is a symlink to this file; edit `AGENTS.md` only.
 
 ## Project
-Hackathon TelIT 2026, challenge 4 "Green CI Lies". We build **`aicek`**, a deterministic quality gate CLI in TypeScript (Node 24).
+Hackathon TelIT 2026, challenge 4 "Green CI Lies". We build **`aicek`**, a deterministic quality gate CLI in TypeScript (Node 24), shipped as a Docker image.
 `aicek verify` checks a diff against the repo's `aicek.yml` and prints one change-risk score, findings by severity and an exit code (0 PASS · 1 FAIL · 2 error). CI reruns the same command.
 
 **Declared risk:** AI adds a second way to do what the project already does (copied business rules, duplicate helpers), so every future change must touch more places, while CI stays green.
 
-**Demo:** the owner's example. Portal, API and batch handlers must delegate to `canDispatch`. Patch A does; Patch B copies `o.ready && !o.hold` three times. Both pass the tests; aicek passes A (score 2) and blocks B (score 36) with evidence and the owner's table.
+**Demo:** the owner's example. Portal, API and batch handlers must delegate to `canDispatch`. On `main` the portal already does; Patch A adds API and batch handlers that delegate, Patch B adds them with the condition inlined. Both pass the tests; aicek passes A (score 4) and blocks B (score 36) with evidence and the owner's table.
+The judges only watch the demo: it runs in CI on a separate `aicek-demo` repo generated from `demo/`.
 
 ## Hard rules
 - **No LLM, network or clock in `verify`.** Same code + config + tool versions → byte-identical `.aicek/report.json`. LLMs only in `patch` and in `reconfig` drafting. Details: [determinism.md](knowledge-base/determinism.md).
@@ -17,6 +18,16 @@ Hackathon TelIT 2026, challenge 4 "Green CI Lies". We build **`aicek`**, a deter
 - **Lines in findings come from AST node positions**, never from text search.
 - **Pin every tool version** exactly; commit the lockfile.
 - **Declare limits instead of guessing:** an unsupported shape is reported in `notChecked`, never silently passed.
+- **Code against the frozen contracts** in [architecture.md](knowledge-base/architecture.md#contracts) and the golden reports in `aicek/test/`. If a contract must change, change the doc first.
+
+## Toolchain traps (verified 2026-11-28)
+- **TypeScript 6.0.2, not 7.x.** TS 7 has no JS compiler API and dependency-cruiser rejects TS 7.0.
+- **ESM only:** `"type": "module"`; execa is ESM-only.
+- **Zod 4:** use `z.toJSONSchema()`; no `zod-to-json-schema`, no `_def` internals.
+- **Vitest 5:** no `poolOptions`. Use `--pool=forks --maxWorkers=1 --no-file-parallelism` and `--outputFile` for JSON.
+- **ast-grep:** run `sg scan` from `@ast-grep/cli` on the snapshot; `@ast-grep/napi` can't run rule files.
+- **No `npx` inside verify:** call `node_modules/.bin/*` directly.
+- **PERUN model IDs:** `perun/` prefix in opencode only; bare IDs in API calls.
 
 ## Knowledge base
 Each kind of information has one home. Update that file instead of repeating it elsewhere.
@@ -24,8 +35,8 @@ Each kind of information has one home. Update that file instead of repeating it 
 | File | Holds |
 | :--- | :--- |
 | [challenge.md](knowledge-base/challenge.md) | The brief, judging, everything the organizers said, **open questions** |
-| [plan.md](knowledge-base/plan.md) | How we score points, build order, demo script, pitch points, extra storylines, dropped ideas |
-| [architecture.md](knowledge-base/architecture.md) | Diagram, verify data flow, modules, TypeScript contracts, dependencies with versions, repo layout |
+| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), milestones and parallel workstreams, demo script, pitch, dropped ideas |
+| [architecture.md](knowledge-base/architecture.md) | Diagram, verify data flow, modules, TypeScript contracts, dependencies with versions, Docker and demo-repo delivery, repo layout |
 | [cli.md](knowledge-base/cli.md) | Commands, flags, exit codes, `patch` behaviour, workflow, target terminal output, output files |
 | [config-format.md](knowledge-base/config-format.md) | The `aicek.yml` format, field reference, changes from the first draft |
 | [rules.md](knowledge-base/rules.md) | Rule catalog (DUP / CHG / ARC / CON / TST / GATE) with priorities, finding format, method limits |

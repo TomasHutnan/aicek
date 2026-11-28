@@ -1,0 +1,106 @@
+# Roadmap: milestones, demo, pitch
+
+## How we score points
+The judges watch the demo; they don't run the tool. Every point has to be visible on stage.
+| Criterion | Points | What we show |
+| :--- | :--- | :--- |
+| Risk assessment | 40 | Patch A vs. Patch B: both green; aicek passes A and blocks B with evidence and the owner's table |
+| Reproducibility | 30 | No LLM in `verify`; pinned image; `perturb`: identical report hashes on reruns, identical decision hashes on harmless variants; CI and local agree |
+| Evidence | 20 | Rule ID, file:line from the AST, why, cost, fix; the injected condition; the failing input |
+| Usability | 10 | One command, one score, issues by severity, exit code; the same image gating PRs in CI |
+
+**Declared risk:** "AI adds a second way to do what the project already does (copied business rules, duplicate helpers), so every future change must touch more places."
+
+## Demo setup
+The `aicek-demo` repo is generated from `demo/` ([architecture.md](architecture.md#delivery-docker-and-the-demo-repo)). File paths are fixed here; every other doc uses these.
+
+| Branch | Content | Tests | aicek |
+| :--- | :--- | :--- | :--- |
+| `main` | `src/orders/policy.ts` (`canDispatch(o) = o.ready && !o.hold`), `src/portal.ts` (`portalDispatch` delegates), tests, `aicek.yml`, `tests/requirements/label.req.ts` | green | — |
+| `patch-a` | Adds `src/api.ts` and `src/batch.ts`; both call `canDispatch` | green | **PASS**, score 0 → 4; table PASS/PASS/PASS, 1 site |
+| `patch-b` | Same handlers, each inlines `!o.ready \|\| o.hold` | green | **FAIL**, score 0 → 36; 2 × CHG-002; table PASS/FAIL/FAIL, 3 sites |
+| `edit-config` | Loosens `aicek.yml` | green | **FAIL** (GATE-001) until the `aicek-approved` label |
+
+- Base already having the policy matches the declared risk ("what the project already does") and gives exactly the owner's table. The owner's literal variant (no policy, three copies) gives the same table too ([probe.md](probe.md#target-output-the-owners-table)).
+- Handler shapes are fixed so the score is 4 vs. 36 ([score.md](score.md#our-extension-the-declared-risk-built-in)); a golden test pins it.
+- Existing test fixtures always include a `shippingLabel`, so injecting the requirement doesn't break them.
+- Patches: hand-written first; if the organizers want AI-generated patches, regenerate them with saved prompts (open question in [challenge.md](challenge.md#open-questions)).
+
+## Milestones
+We build with many agents in parallel, so the limit isn't typing speed. It is **integration**: agents coding against different assumptions. The review of these docs already found three versions of the demo paths and two of the score. The order below exists to freeze the shared parts first.
+
+**M0: contracts and fixtures (one agent, short, blocks everything else)**
+- `aicek/` scaffold: ESM, pinned deps, `tsconfig`, vitest, lint rule that keeps `patch`/`reconfig` out of the verify path.
+- `src/types.ts` with the [contracts](architecture.md#contracts), the zod config schema from [config-format.md](config-format.md).
+- `demo/base` and the three patches, green tests, requirement tests.
+- **Golden files:** the expected `report.json` for `patch-a` and `patch-b`, written by hand from the docs. Every workstream's done-criterion is "the golden test passes".
+
+**M1: the gate end to end (parallel workstreams after M0)**
+| Workstream | Delivers | Needs |
+| :--- | :--- | :--- |
+| W1 Source | Snapshots, changed files, checked set, tree hash | M0 |
+| W2 Facts | ts-morph facts, condition normaliser with atom canonicalisation, complexity | M0 |
+| W3 Policy rules | CHG-002, DUP-001 with evidence | W2 interfaces (mock facts until ready) |
+| W4 Probe | CHG-003: subject, direction, rewrite, runs, matrix, minimal set | W1, W2 |
+| W5 Score + coverage | Coverage command per snapshot, LCOV join, CRAP × dup × sites | W1, W2 |
+| W6 Report | Canonical JSON, both hashes, terminal (target output in [cli.md](cli.md)), SARIF, exit codes | M0 types only |
+| W7 Builtins | TST-001, GATE-001 (derived set, base ∪ head, `--approve`) | W1, W2 |
+| W8 Delivery | Dockerfile, image workflow, `make-demo-repo.sh`, demo-repo workflow | M0; a stub `verify` |
+
+**Done when:** in the demo repo, PR A is green, PR B red with annotations, `edit-config` held; golden tests pass; `--verify` passes.
+
+**M2: proof and extensibility (parallel)**
+- `perturb` with the four variants.
+- Adapters: dependency-cruiser and `sg scan` conventions; one ast-grep rule ready to add live.
+- `patch`: selection flags, one pass, commit per fix; then `--max-iter`. Recorded backup run.
+- `aicek probe --site`.
+
+**M3: stretch, in this order**
+1. `reconfig` mining (named-policy candidates from DUP-001, co-occurrence CON-001).
+2. Slow-decay history chart (below).
+3. Reference package ([reconfig.md](reconfig.md#2-reference-package-by-example)).
+4. Approach entropy, reuse ratio ([score.md](score.md#candidate-metrics-beyond-the-mvp-formula)).
+5. `where` / `must` / `except` convention vocabulary (v2 of the config).
+6. LLM drafting in `reconfig`; HTML report; `verify at` with a committed baseline.
+
+**Fixed, regardless of progress:**
+- **Early, timeboxed to 30 min:** SonarQube Community on A and B. If it doesn't run in the box, cite its documented CPD minimum (about 10 lines / 100 tokens) instead.
+- **From hour 18:** feature freeze, slides, rehearsal against a freshly generated demo repo, backup video.
+
+## Demo script (about 5 minutes)
+1. **Problem:** PR A and PR B both pass the tests; SonarQube rates them the same.
+2. **PR A in CI:** green check, score 4, the table all PASS.
+3. **PR B in CI:** red check, annotations at `src/api.ts` and `src/batch.ts`, score 36, the owner's table. Open the finding: why, cost, fix, the injected condition, the failing input.
+4. **Determinism:** locally `aicek perturb main..patch-b`: the same decision hash on every line, the same as CI's.
+5. **`aicek patch -B` on B:** the agent replaces the copies with `canDispatch`; `verify` passes, score 4. Push; CI turns green. Recorded backup ready.
+6. **`edit-config` PR:** held by GATE-001; add the label, it passes, and the report shows the approved hash.
+7. **Extensibility:** add one ast-grep rule live; `reconfig` proposes a policy from the copies (if built); the slow-decay chart (if built).
+8. **Limits:** dynamic dispatch and DI aren't fully traced; equivalence covers conditions up to 12 atoms; unsupported probe sites are listed in the report.
+
+## Pitch points
+- **"Isn't this still static analysis?"** Mostly, yes, and we say so. What the owner rejected is *generic* static analysis.
+
+  | Generic static analysis | aicek |
+  | :--- | :--- |
+  | Vendor rules, the same for every project | The owner's rules for this project, versioned in the repo |
+  | Whole-repo warning list | Pass/fail on the diff, with rule ID and evidence |
+  | Rules written by hand | Rules also proposed from the repo itself; the owner accepts them |
+  | No architecture intent | The owner's policies and layers checked against the actual code |
+
+  Some rules also run code: the change experiment. Pitch line: "AST analysis is the engine, not the product. The product is the owner's enforceable hygiene config."
+- **What we add on top of SonarQube** ([research.md](research.md#sonarqube)): rule duplication by meaning below CPD thresholds; awareness of the existing solution; edit sites per entry point; the change experiment.
+- **A non-deterministic generator, a deterministic evaluator** (AlphaEvolve, GenProg): the AI proposes, the gate decides, and it polices its own fixer.
+- Vocabulary judges know: *architecture fitness functions*, *harness engineering*.
+- **Name:** `aicek`. Backups if needed: Plumb, CRAB (*Change Risk Assessment Barrier*), Polygraph, Doppel, Canon.
+
+## Extra storylines
+- **Slow decay with green CI:** replay a generated history of green commits and chart the score rising commit by commit, with the commit and rule that moved it. Two variants: one that reuses, one that copies. Uses only `verify`; we say that we made the history.
+- **Benchmark of green-but-worse patches:** pick a condition function called from ≥ 3 places in a real TypeScript repo and inline it at every call site with a deterministic transform. Tests stay green by construction and ground truth is known, so we can report detection rate and false alarms. Add variants (renamed variables, reordered operands, De Morgan).
+- **Scaling chart:** check time vs. repo size for a full scan and a diff-scoped run. Measured numbers only.
+
+## Dropped ideas
+- Ranking SWE-bench patches: Python-only and doesn't show the owner's risk.
+- An LLM extension probe or checklist reviewer: judges reject an LLM in the verdict; the change experiment keeps the measurable part.
+- Test strength as a separate idea: now TST-002.
+- Agent-loop hooks (Claude Code PostToolUse / Stop) as the product: the brief is a merge gate.
+- Making the tool easy for judges to install: they don't run it.

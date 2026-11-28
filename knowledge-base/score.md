@@ -17,14 +17,23 @@ The judges cited a "krab/crab" metric. We read it as **CRAP** (*Change Risk Anti
 ## Our extension: the declared risk built in
 ```
 risk(m) = CRAP(m) × (1 + dup(m)) × sites(m)
-  dup(m)   = 1 if m re-implements an existing policy or helper (a DUP finding), else 0
-  sites(m) = decision sites of the policy m implements (1 = canonical; default 1)
-score    = Σ risk(m) over changed and affected functions  +  w_entropy × Δ approach entropy
+  dup(m)   = 1 if m contains a copy of a policy's condition (a CHG-002 or DUP-001 finding), else 0
+  sites(m) = edit sites of the policy m copies (policy + copies); 1 when m copies nothing
+score    = Σ risk(m) over the scored functions  +  w_entropy × Δ approach entropy
 ```
-- The formula name and weights live in `aicek.yml` and are printed in every report.
-- **On the owner's example** (complexity 2, full coverage, so CRAP = 2):
-  - Patch A: score **2**.
-  - Patch B: each copy scores 2 × 2 × 3 = 12; three copies give **36**.
+**Scored functions** (the same rule for base and head, so base → head is a fair comparison):
+- **Diff mode** (`verify a..b`): functions added or changed in the diff. A function that exists only on one side counts as 0 on the other.
+- **Full scan** (`verify at`, `verify`): every function in `source`. The demo always uses diff mode, so the numbers on stage come from one rule.
+
+The formula name and weights live in `aicek.yml` and are printed in every report.
+
+**On the demo** ([roadmap.md](roadmap.md#demo-setup)): base has `canDispatch` and the portal; the patches add `apiDispatch` and `batchDispatch`, both with full coverage.
+| | Handler body (each of the two) | comp | CRAP | dup | sites | risk per handler | score (base → head) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Patch A | `if (!canDispatch(o)) return reject(o); return dispatch(o);` | 2 | 2 | 0 | 1 | 2 | 0 → **4** |
+| Patch B | `if (!o.ready \|\| o.hold) return reject(o); return dispatch(o);` | 3 | 3 | 1 | 3 | 18 | 0 → **36** |
+
+`comp` counts the `if` and the `||`. These numbers hold only if the demo code has exactly these shapes; a golden test on the demo repo pins them, and the slides quote the test's output, not this table.
 
 ## Candidate metrics (beyond the MVP formula)
 All computed as a delta per PR. A metric becomes a gate rule through a threshold or "must not increase".

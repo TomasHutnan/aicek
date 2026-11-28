@@ -23,45 +23,27 @@ exclude: ["src/legacy/**"]
 policies:
   canDispatch:
     file: src/orders/policy.ts        # symbol = the key, unless `symbol:` says otherwise
-    used_by:                          # label → handler; labels become the table columns
+    used_by:                          # label → handler; labels become the table columns, in this order
       portal: src/portal.ts#portalDispatch
       api:    src/api.ts#apiDispatch
       batch:  src/batch.ts#batchDispatch
-    max_sites: 1                      # more decision sites than this → CHG-001
-    severity: blocker
-    fix: "return canDispatch(order)"  # shown in findings, given to `patch`
+    fix: "if (!canDispatch(order)) return reject(order)"   # shown in findings, given to `patch`
 
     experiment:                       # optional; confirms the static finding by running tests
       requirement: "$subject.shippingLabel != null"
       tests: tests/requirements/label.req.ts   # one top-level describe() per used_by label
-      regression: "npx vitest run"
 
   canRefund:
     file: src/payments/policy.ts
     used_by: ["src/payments/**/*.ts#*Refund"]  # a glob; labels are the symbol names
-    max_sites: 1
-    severity: blocker
+    severity: { DUP-001: blocker }    # override one check's default
 
-# 2. CONVENTIONS: structural rules. where = what it applies to,
-#    must = what has to hold, except = exclusions.
+# 2. CONVENTIONS: structural rules through third-party engines.
 conventions:
-  controllers-no-repository:
-    where:  { class: { decorated: Controller } }
-    must:   { methods: { notCalls: { matches: "Repository\\." } } }
-    severity: blocker
-    message: "Controllers go through a service, not a repository"
-
-  service-methods-naming:
-    where:  { class: { decorated: Service } }
-    must:   { methods: { name: { endsWith: Service } } }
-    except: { methods: { visibility: private } }
-    severity: low
-
-  no-raw-sql:                         # escape hatch: a third-party rule file
-    uses: ast-grep
+  no-raw-sql:
+    uses: ast-grep                    # runs `sg scan` with this rule file
     rule: rules/no-raw-sql.yml
     severity: high
-
   layers:
     uses: dependency-cruiser
     rule: .dependency-cruiser.cjs
@@ -70,10 +52,10 @@ conventions:
 # 3. METRICS: the score, plus optional per-function limits.
 metrics:
   coverage:
-    file: coverage/lcov.info          # missing → 0 % and an INFO finding
+    command: "vitest run --coverage --coverage.reporter=lcov"   # run by aicek in each snapshot
+    lcov: coverage/lcov.info
   crap:
-    max: 30                           # per changed function → CHG-005
-    severity: medium
+    max: 30                           # per scored function → CHG-005
   score:
     formula: crap_dup_sites           # Σ CRAP × (1 + dup) × sites, see score.md
     max_increase: null                # a number makes the score a gate condition too
@@ -105,62 +87,69 @@ output:
 | `language` | yes | Extractor. Only `typescript` in the PoC |
 | `source` / `tests` / `exclude` | yes / yes / no | Globs, relative to the repo root. `tests` is separate because TST-001 and the experiment need to know what a test is |
 
+**Which config is used:** always the one at **head** (the commit being checked), never the working tree. In diff mode the base config is read too, for GATE-001.
+
 ### `policies.<name>`
-Each policy is a business decision with one home. One entry switches on four checks (codes in [rules.md](rules.md)):
-CHG-002 (each handler delegates), DUP-001 (no inline copy anywhere in `source`), CHG-001 (site count) and, with `experiment`, CHG-003.
+A policy is a business decision with one home. One entry switches on these checks ([rules.md](rules.md#chg-the-cost-of-the-next-change)):
+
+| Check | Default severity | Fires when |
+| :--- | :--- | :--- |
+| CHG-002 | blocker | A `used_by` handler doesn't delegate to the policy. Evidence: its inline copy, the equivalence, the probe row |
+| DUP-001 | high | A copy of the policy's condition sits **outside** every `used_by` handler (a new entry point, a helper) |
+| CHG-003 | blocker | The experiment shows an entry point that an edit at the policy doesn't reach, **and no static finding explains it** (a static blind spot, e.g. dynamic dispatch) |
 
 | Field | Meaning |
 | :--- | :--- |
 | `file`, `symbol` | Where the decision lives. `symbol` defaults to the key |
-| `used_by` | Handlers that must delegate. A map `label: file#symbol`, or a list of refs where the label is the symbol name. `#` patterns may use `*` |
+| `used_by` | Handlers that must delegate. A map `label: file#symbol` (order = table column order), or a list of refs where the label is the symbol name. `#` patterns may use `*` |
 | `fields` | Optional. The fields that make up the decision. Default: the property reads on the policy's parameter (`order.ready`, `order.hold`). A condition that reads these fields outside the policy is a **decision site** |
-| `max_sites` | Allowed decision sites. The policy itself counts as one |
-| `severity`, `fix` | For all findings from this policy |
+| `severity` | Optional. One value for all checks of this policy, or a map per check code |
+| `fix` | Shown in findings and given to `patch` |
 | `experiment.requirement` | The simulated next requirement, as a boolean expression. `$subject` is bound at each site to the expression the decision reads from (`order`, `o`, `job.order`) |
 | `experiment.tests` | Tests for the new requirement: accept with a label, reject without, one top-level `describe` per `used_by` label. **They fail on current code by design,** so they must not match the normal test glob (hence `.req.ts`) |
-| `experiment.regression` | Command for existing behaviour. Must pass before and after the injection |
+| `experiment.regression` | Optional command for existing behaviour, run once at the confirmation step ([probe.md](probe.md#algorithm)). Binaries resolve from `./node_modules/.bin`, never through `npx` |
 
-**DUP-001 scope is the whole of `source`, not just `used_by`.** A new fourth entry point that copies the condition is the most likely AI mistake, and it isn't in any list yet.
+**DUP-001 searches all of `source`, not just `used_by`.** The most likely AI mistake is a new fourth entry point that copies the condition, and that one isn't in any list yet.
 
 ### `conventions.<name>`
-The key is the rule ID shown in findings. Either the built-in vocabulary (`where` / `must` / `except`) or `uses:` with a third-party rule file.
+The key is the rule ID shown in findings. In v1 a convention is a third-party rule file:
+- `uses: ast-grep`: a standard ast-grep rule file (`id`, `rule`, `files`, `message`, `fix`), run with `sg scan --json=stream` on the snapshot.
+- `uses: dependency-cruiser`: a dependency-cruiser config, run with `depcruise --output-type json` on the snapshot.
 
-Built-in vocabulary for the PoC, kept small on purpose:
-- **Selectors:** `class`, `function`, `methods`, `file`.
-- **Predicates:** `decorated`, `inFolder`, `name: { endsWith | startsWith | matches | in }`, `calls` / `notCalls`, `imports` / `notImports`, `visibility`, `exported`.
-- Anything else goes through `uses: ast-grep` or `uses: dependency-cruiser`. An unknown predicate is a config error, never a silent pass.
+The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2** (see [roadmap.md](roadmap.md)). The two engines cover the demo's structural and layer rules, and the decorator examples didn't fit the demo app, which uses plain functions.
 
 ### `metrics`
-- `coverage.file` is LCOV, since every language's coverage tool can write it. Function coverage is computed from the line hits inside each function's span. The report records the file's hash.
-- `crap.max` is a per-function limit (CHG-005). `score` defines the single reported number; see [score.md](score.md).
+- `coverage.command` runs in each snapshot (base and head) that needs a score. `coverage.lcov` is where it writes LCOV. aicek never reads a coverage file lying around in the working tree, so local runs and CI get the same numbers. Function coverage is computed from the line hits inside each function's span; the LCOV hash goes into the report. No command, or it fails: 0 % and an INFO finding.
+- `crap.max` is a per-function limit (CHG-005, default severity medium). `score` defines the single reported number; see [score.md](score.md).
 
 ### `builtins`
 - TST-001 needs no settings beyond `tests`.
-- GATE-001's protected set is **derived**, so nobody has to keep a list up to date: `aicek.yml`, every file it references (experiment tests, ast-grep rules, the dependency-cruiser config), plus `builtins.protected`.
-- **How a reviewed change passes:** `verify --approve <hash>` (CI sets it when the PR has the review label) where `<hash>` is the new config hash. The approval is an input, so the result stays deterministic.
+- GATE-001's protected set is **derived**, so nobody has to keep a list up to date: `aicek.yml`, every file it references (requirement tests, ast-grep rules, the dependency-cruiser config), plus `builtins.protected`. In diff mode it is the **union of base and head**, so a PR can't unprotect a file by dropping its reference.
+- **How a reviewed change passes:** `verify --approve <hash>`, where `<hash>` is the head config hash. CI sets it when the PR has the review label. The approved hash is recorded in the report, so the input that changed the verdict is visible.
 
 ### `gate`
 - `fail_on`: `blocker` (default) or `high`. Severities are `blocker > high > medium > low`, plus `info` for tool notes. The same four levels as the `patch -B/-H/-M/-L` flags.
-- `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway. No baseline file is needed for PRs. A committed `.aicek/baseline.json` for `verify at` is a later option.
+- `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway, **as a multiset**. Three identical findings at head against two at base means one is new. No baseline file is needed for PRs; a committed `.aicek/baseline.json` for `verify at` is a later option.
 
 ## Changes from the draft (riskcheck.yml), and why
 | Draft | Now | Why |
 | :--- | :--- | :--- |
 | `riskcheck.yml` | `aicek.yml` | The team chose the name `aicek` |
-| `severity: error / warning` | `blocker / high / medium / low` | Matches the judges' "blockers" and the `patch` flags. `error` would be `blocker`, `warning` would be `medium` |
-| `used_by:` list | map `label: ref` (list still allowed) | The owner's table needs column names (Portal, API, Batch) |
+| `severity: error / warning` | `blocker / high / medium / low`, with defaults per check | Matches the judges' "blockers" and the `patch` flags. One problem should not print at two severities |
+| `max_sites: 1` | dropped | A policy has one site by definition; every extra site is already a CHG-002 or DUP-001 finding. The site count is reported as cost |
+| `used_by:` list | map `label: ref` (list still allowed) | The owner's table needs column names, in order |
 | `experiment.tests: label.spec.ts` | `label.req.ts`, one `describe` per label | These tests fail on current code. A `.spec.ts` name would make `npm test` red. The `describe` names map results to table columns |
+| `experiment.regression: npm test` per site | optional, once at confirmation | Existing tests that create orders without a label fail after **any** correct injection, so per-site regression would mark every site red |
+| `where` / `must` / `except` | reserved for v2 | ast-grep and dependency-cruiser cover the demo; the decorator examples didn't fit it |
 | `metrics.crap.scope: changed` | dropped | Scope comes from the CLI (`verify a..b` vs. `verify at`), not the config |
+| `coverage: coverage/lcov.info` | `coverage.command` run per snapshot | A file in the working tree has head's line numbers and differs between machines |
 | no score section | `metrics.score` | The judges want one number with a published formula |
 | `gate.baseline: main` | `gate.only_new: true` | The base ref is a CLI argument (CI passes `base..head`). What the config should say is whether old findings fail |
 | `output.include_hash` | always on | The hash is the product. A switch would only let someone turn it off |
 | `reproducibility.sort_findings` | fixed in the tool | A configurable order changes the finding numbers that `patch -nX` relies on |
 | `reproducibility.tool_version` | `requires` | Now enforced: a different version exits 2 |
-| `reproducibility.image` | moved to the Dockerfile / CI | The tool can't check which image it runs in; CI pins it by digest |
+| `reproducibility.image` | the Docker image digest, in CI | The tool can't check which image it runs in; CI pins it ([architecture.md](architecture.md#delivery-docker-and-the-demo-repo)) |
 | (none) | `tests`, `builtins`, `uses:` | TST-001 needs to know the tests; GATE-001's set is derived; third-party rules plug in as conventions |
 
 ## Open points
-- Allow per-check severity inside a policy (e.g. DUP-001 `high`, CHG-002 `blocker`)? One severity per policy is enough for the PoC.
 - Is a transitive call enough for delegation (handler → helper → `canDispatch`)? Proposal: yes, up to 3 hops inside `source`, with the path shown as evidence.
-- The decorator-based conventions don't fit the demo app (plain functions). Either the demo gets a small controller/service layer, or the demo conventions use `function` selectors.
-- Should coverage be produced by the tool (run a configured command per snapshot) or only read? Reading is simpler; base → head scores then need coverage for both, which CI can produce.

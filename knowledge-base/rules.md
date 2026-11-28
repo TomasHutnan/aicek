@@ -8,22 +8,22 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 `{rule, severity, file, line, symbol, message, evidence[], cost, fix, fingerprint}`.
 - **The line comes from an AST node.** An inline condition gets its own line. A missing call has no line of its own, so it is flagged at the handler start:
   `FAIL api.ts:42 (apiDispatch) – handler does not use the shared canDispatch`.
-- **The fingerprint** hashes rule + symbol path + normalised code, never the line, so it survives moves and reformatting.
+- **The fingerprint** hashes rule + symbol path + normalised code + an occurrence ordinal (the k-th identical match inside that symbol), never the line. It survives moves and reformatting, and two identical violations in one function stay distinct.
 - **Adapters wrap either our own checks or third-party tools.** The TypeScript interface is in [architecture.md](architecture.md#contracts).
 
 **Finding format** (what, where, why, cost, fix, versions):
 ```
-#1 BLOCKER  CHG-002 canDispatch  api/orders.ts:42 (apiDispatch)        fp 7c1e…
+#1 BLOCKER  CHG-002 canDispatch  src/api.ts:11 (apiDispatch)             fp 7c1e…
    handler does not use the shared canDispatch
-   why:  inline `o.ready && !o.hold` (api/orders.ts:47) ≡ canDispatch (orders/policy.ts:12)
+   why:  inline `!o.ready || o.hold` (src/api.ts:12) ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
-   fix:  return canDispatch(o)
+   fix:  if (!canDispatch(o)) return reject(o)
 ```
 
 ## DUP: a second way to do what the project already does (the core risk)
 | ID | Rule | Check | Priority |
 | :--- | :--- | :--- | :--- |
-| DUP-001 ★ | A condition is equivalent to a named policy's body, **or to its negation** (a reject-form copy) | Normalise, then compare by truth table (below) | **MVP** |
+| DUP-001 ★ | A condition outside every `used_by` handler is equivalent to a named policy's body, **or to its negation** (a reject-form copy). Inside a handler the same match is evidence for CHG-002 | Normalise, then compare by truth table (below) | **MVP** |
 | DUP-002 | New function near-identical to an existing one | jscpd baseline + own AST hash | next |
 | DUP-003 | Same business constant in several places (VAT `0.21` ×3) | Literal values + where they're used | later |
 | DUP-004 | New dependency duplicates an existing one (`axios` next to `fetch` wrapper) | Lockfile diff + owner's map of which library does which job | later |
@@ -31,17 +31,19 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | DUP-006 | Same `if status == …` chain in several places | Normalised branch structure | later |
 
 **How DUP-001 normalises a condition** (`if`, `return`, `filter`/`some`/`every` callbacks, ternaries):
-1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
-2. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
-3. Atoms are compared to the policy's atoms. Equivalence is checked exactly by truth table over the shared atoms. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
-4. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3.
+1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased. A single-assignment `const` alias (`const r = o.ready`) is unfolded first.
+2. **Atoms are canonicalised** before anything else, or the truth table treats `x === "READY"` and `x !== "READY"` as unrelated variables:
+   `a !== b` → `!(a === b)`, `a != null` → `!(a == null)`, `a >= b` → `!(a < b)`, `a > b` → `b < a`; literals go on the right of `===`; a bare `o.ready` is the atom `Order.ready`.
+3. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
+4. Equivalence to the policy body **or its negation** is checked exactly by truth table over the union of atoms. **Cap: 12 atoms** (4,096 rows); above that the condition goes to `notChecked`. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
+5. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
 
 ## CHG: the cost of the next change (the owner's table)
 | ID | Rule | Check | Priority |
 | :--- | :--- | :--- | :--- |
-| CHG-001 ★ | A policy has more decision sites than `max_sites` | Sites from DUP-001 + field reads | **MVP** |
-| CHG-002 ★ | A `used_by` handler doesn't delegate to its policy | Call graph from the handler (≤ 3 hops) and no inline decision | **MVP** |
-| CHG-003 ★ | One edit doesn't reach all entry points | The experiment, see [probe.md](probe.md) | **MVP** |
+| CHG-001 | Edit sites per policy | Not a finding: the count is the `cost` of CHG-002 / DUP-001 findings and the last column of the owner's table | **MVP** |
+| CHG-002 ★ | A `used_by` handler doesn't delegate to its policy. Flags the inline condition, or the handler start | Call graph from the handler (≤ 3 hops) and no inline decision | **MVP** |
+| CHG-003 ★ | The experiment shows an entry point an edit at the policy doesn't reach, and no static finding explains it | [probe.md](probe.md) | **MVP** |
 | CHG-004 | A small feature touches more than N modules | Diff statistics | next |
 | CHG-005 | CRAP, complexity or nesting over the limit in a changed function | ts-morph facts + coverage | **MVP** (feeds the score) |
 
@@ -57,8 +59,8 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 ## CON: project conventions
 | ID | Rule | Check | Priority |
 | :--- | :--- | :--- | :--- |
-| `conventions.<key>` | Owner's structural rule (`where` / `must` / `except`) | Own vocabulary over facts | **MVP** (one or two) |
 | PAT-* | Owner pattern rule ("no raw SQL outside `repo/`") | ast-grep (`uses:` convention) | **MVP** |
+| `conventions.<key>` | Owner's structural rule in the `where` / `must` / `except` vocabulary | Own vocabulary over facts | v2 |
 | CON-001 ★ | Implicit rule broken ("handlers with `@auth` call `checkPermissions`", 47/50) | Co-occurrence mining, see [reconfig.md](reconfig.md) | next |
 | CON-002 | Error convention broken (domain exceptions vs. returning `null`) | Mined usage | later |
 | CON-003 | Money is not `number` | Type facts + ast-grep | later |

@@ -1,7 +1,7 @@
 # Determinism (30 of the judging points)
 
 **Requirement:** the same code, config and tool versions give a byte-identical `.aicek/report.json`, and an irrelevant change
-(rebase, reformat, file order, renamed local) gives the same findings and fingerprints.
+(rebase, reformat, file order, renamed local) gives the same decision: verdict, score and fingerprints.
 
 ## Why there is no LLM in `verify`
 - **"Temperature 0 + seed" is not enough.** Inference servers batch requests, and GPU kernels give slightly different numbers per batch size, so server load changes outputs even at T=0. Batch-invariant kernels fix this only if you run the server ([Thinking Machines](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/)). We don't control PERUN.
@@ -10,22 +10,31 @@
 - **The literal requirement is easy** (cache the verdict by input hash). **The property that matters is stability** under irrelevant changes, and LLMs are weak there. Rule-based checks are not.
 - LLMs are allowed only in `patch` and in the drafting step of `reconfig`. A dependency-cruiser rule on aicek itself forbids imports from `src/patch` and `src/reconfig` into the verify path.
 
+## Two hashes
+A reformat or rebase legitimately changes line numbers, the tree hash and code snippets, so the report hash **must** change on those variants. The report therefore prints two hashes:
+
+| Hash | Over | Must match across |
+| :--- | :--- | :--- |
+| **Report hash** | The whole canonical `report.json` | Exact reruns on the same input (`--verify`, the 10× part of `perturb`) |
+| **Decision hash** | Verdict, score, and the sorted multiset of (rule, severity, fingerprint) | Every `perturb` variant: reformatted, rebased, file-reordered, local renamed |
+
 ## Mechanisms
 | Threat | Where handled | Mechanism |
 | :--- | :--- | :--- |
 | File system or glob order | source, engine | Sort every path list byte-wise, never `localeCompare` |
 | Parallel rule execution | engine | Results merged and sorted before numbering (severity → file → line → rule) |
-| Line moves, reformatting, rebase | engine | Fingerprint = rule + symbol path + normalised code, never the line |
+| Line moves, reformatting, rebase | engine | Fingerprint = rule + symbol path + normalised code + occurrence ordinal, never the line |
 | Timestamps, absolute paths, hostnames | report | None in report.json; repo-relative paths with `/` |
-| Tool upgrades | lockfile, Docker digest, `requires` | Exact pins; versions written into the report and the cache key |
-| Flaky or ordered tests in the probe | probe | Single fork, fixed seed, no network, fresh copy per site |
+| Tool upgrades | lockfile, Docker digest, `requires` | Exact pins; versions written into the report |
+| Stale facts | facts | **No fact cache in v1.** Types and call edges depend on imported files, so a per-file cache would be unsound. A later cache is keyed by (tree hash, config hash, tool version) |
+| Flaky or ordered tests | probe, coverage | `--pool=forks --maxWorkers=1 --no-file-parallelism`, no `--sequence.shuffle`, fresh copy per site, JSON via `--outputFile` |
+| Network | child processes | Binaries from `node_modules/.bin`, never `npx`; the CI job runs `npm ci` *before* verify, verify itself never fetches |
 | Locale and time zone | child-process wrapper | `LC_ALL=C`, `TZ=UTC`, `NO_COLOR` |
-| Stale coverage | metrics | Coverage file hash recorded in the report |
+| Coverage that differs per machine | metrics | aicek runs `coverage.command` in each snapshot itself; the LCOV hash goes into the report |
 
-- **Cache key:** blob hash + tool version + config hash.
-- **Pinned toolchain:** exact versions in `package.json`, committed lockfile, `npm ci`, a Docker image referenced by digest for CI and judges.
+**Pinned toolchain:** exact versions in `package.json`, committed lockfile, `npm ci`, and the aicek Docker image referenced by digest ([architecture.md](architecture.md#delivery-docker-and-the-demo-repo)).
 
 ## Proving it in the demo
 - `verify --verify`: two runs in-process, same report hash.
-- `aicek perturb main..B --runs 10`: the same diff 10× plus a reformatted, a rebased and a file-reordered variant. Every line shows the same findings and fingerprints.
-- CI may compare its report hash with the one the developer got locally.
+- `aicek perturb main..patch-b --runs 10`: 10 identical report hashes, then the variants with different report hashes but **the same decision hash on every line**. The slide explains why both are right.
+- The CI run in the demo repo prints the same decision hash as the local run.
