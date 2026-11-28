@@ -210,11 +210,14 @@ async function checkRule(uses: "ast-grep" | "dependency-cruiser", content: strin
     const file = join(tmp, "rule.json");
     writeFileSync(file, content);
     const r = await run(DEPCRUISE_BIN, ["--config", file, "--output-type", "json", ...roots], { cwd: ctx.dir, binRoots: [AICEK_ROOT], timeoutMs: 180_000 });
+    const bad = (): RuleCheck => ({ ok: false, reason: `dependency-cruiser rejected the rule: ${stderrSummary(r.stderr) || `exit ${r.exitCode}`}` });
     let vs: { from: string }[];
     try {
-      vs = (JSON.parse(r.stdout) as { summary: { violations: { from: string }[] } }).summary.violations;
+      const raw = (JSON.parse(r.stdout) as { summary?: { violations?: unknown } } | null)?.summary?.violations;
+      if (!Array.isArray(raw) || !raw.every((v) => typeof (v as { from?: unknown } | null)?.from === "string")) return bad();
+      vs = raw as { from: string }[];
     } catch {
-      return { ok: false, reason: `dependency-cruiser rejected the rule: ${stderrSummary(r.stderr) || `exit ${r.exitCode}`}` };
+      return bad();
     }
     return { ok: true, hits: vs.length, locs: vs.map((v) => ({ loc: `${v.from}:1` })) };
   } finally {
