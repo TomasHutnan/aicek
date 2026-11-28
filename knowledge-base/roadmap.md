@@ -33,11 +33,13 @@ Updated after every merge. Branches live in `.worktrees/`.
 | M0 demo app, patches, `check.sh`, `make-demo-repo.sh`, demo workflow | `feat/demo-app` | **merged**. Experiment verified by hand: A PASS/PASS/PASS, B PASS/FAIL/FAIL |
 | M0 `aicek/` scaffold, contracts (`src/types.ts`), config schema, CLI skeleton | `feat/scaffold` | **merged** (Gemini found 3 bugs, fixed, re-review LGTM) |
 | M0 golden reports for patch-a / patch-b / edit-config | `feat/golden` | **merged** in `aicek/test/golden/` (Gemini LGTM). Decisions D1–D9 in its README |
-| M1 W1 source and snapshots | `feat/source` | Gemini found 4 bugs (symlink escapes, rename race, missing `--end-of-options`); fixing. Report input switches to commit SHAs |
-| M1 W2 facts and condition normaliser | `feat/facts` | in progress |
+| M1 W1 source and snapshots | `feat/source` | **merged** (Gemini: 5 bugs incl. symlink escapes and a rename race, fixed; input uses commit SHAs) |
+| M1 W2 facts and condition normaliser | `feat/facts` | Gemini found 6 false-equivalence bugs in the normaliser; fixing |
 | M1 W6 report, hashes, terminal, SARIF | `feat/report` | **merged** (Gemini: 2 path/SARIF bugs fixed, re-review LGTM) |
 | M1 W8 Dockerfile, image workflow, local demo script | `feat/delivery` | **merged** (Gemini: base_ref injection fixed via env; apt pins documented, not pinned) |
-| M1 wave 2: W3 policy rules, W5 score, W7 builtins, engine + `verify` wiring | — | after wave 1. W5 note: cached snapshots are shared; run coverage in a copy or clean output first |
+| M1 W5 coverage + score | `feat/score` | in progress |
+| M1 W7 builtins (TST-001, GATE-001) | `feat/builtins` | in progress |
+| M1 W3 policy rules, engine + `verify` wiring | — | after facts merges |
 | M1 wave 3: W4 probe | — | after W1 + W2 |
 
 **Waiting for the user (publishing):**
