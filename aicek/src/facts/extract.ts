@@ -306,7 +306,7 @@ function conditionAndCallFacts(x: Extractor, sf: SourceFile, idx: FileIndex): { 
     if (captured.has(expr.compilerNode)) return;
     captured.add(expr.compilerNode);
     const loc = x.loc(expr, idx.rel);
-    const a = normalizeCondition(expr);
+    const a = normalizeCondition(expr, { relPath: (f) => (f.isDeclarationFile() ? null : x.rel(f)) });
     const fact: ConditionFact = {
       id: `${loc.file}:${loc.line}:${loc.column}`,
       loc,

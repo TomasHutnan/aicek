@@ -140,10 +140,12 @@ describe("normalising source conditions", () => {
     expect(cs[0]?.subject).toBe("x");
   });
 
-  it("gives no subject when field reads hang off different receivers", () => {
+  it("keeps different receivers of one type apart, with no subject", () => {
     const c = condIn(factsOf("conds"), `${S}mixedSubjects`);
     expect(c.subject).toBeNull();
-    expect(c.normalized).toEqual(canDispatch());
+    expect(c.normalized).toEqual(and(not(a("Order#2.hold")), a("Order#1.ready")));
+    expect(equivalent(c.normalized!, canDispatch())).toBe(false);
+    expect(c.fieldReads).toEqual(["Order.hold", "Order.ready"]);
   });
 
   it("falls back to subject-erased paths for anonymous types", () => {

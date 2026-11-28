@@ -1,0 +1,69 @@
+import checkA from "./defA.js";
+import checkB from "./defB.js";
+import type { Job, Order } from "./types.js";
+
+// 1. receivers of one type stay apart
+export function bothObjects(a: Order, b: Order): boolean {
+  return Boolean(a && b);
+}
+export function oneObject(a: Order): boolean {
+  return Boolean(a);
+}
+export function bothReady(a: Order, b: Order): boolean {
+  return a.ready && b.ready;
+}
+export function oneReady(a: Order): boolean {
+  return a.ready;
+}
+export function viaAliasedReceiver(job: Job): boolean {
+  const ord = job.order;
+  return job.order.ready && !ord.hold;
+}
+
+// 2. aliases over reassigned bindings stay opaque
+export function reassignedParam(o: Order, p: Order): boolean {
+  const r = o.ready;
+  o = p;
+  return r;
+}
+export function mutatedField(o: Order): boolean {
+  const r = o.ready;
+  o.ready = false;
+  return r;
+}
+export function reassignedDestructure(o: Order, p: Order): boolean {
+  const { ready } = o;
+  o = p;
+  return ready;
+}
+export function stableAlias(o: Order): boolean {
+  const r = o.ready;
+  return r;
+}
+
+// 3. optional chaining is its own atom
+export function optional(o: Order | undefined): boolean {
+  return o?.ready === true;
+}
+export function plain(o: Order): boolean {
+  return o.ready === true;
+}
+
+// 4. locals of nested functions never share a positional name
+export function nestedLocals(y: boolean, xs: boolean[]): boolean[] {
+  return xs.filter((x) => x && y);
+}
+
+// 5. side effects at the root of the condition
+export async function rootEffects(a: boolean, b: boolean, f: () => Promise<boolean>): Promise<number> {
+  let i = 0;
+  if ((a = b)) i++;
+  if (++i) i++;
+  if (await f()) i++;
+  return i;
+}
+
+// 6. default imports from different modules are different atoms
+export function defaults(o: Order): boolean {
+  return checkA(o) && checkB(o);
+}

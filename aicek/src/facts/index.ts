@@ -2,7 +2,7 @@
 export { extractFacts, bodyHash, type SnapshotMeta } from "./extract.js";
 export {
   ATOM_CAP, atomsOf, canonicalize, condText, equivalent, evaluate, isBooleanish, isPredicateCallback, negate,
-  normalizeCondition, type CondAnalysis,
+  normalizeCondition, type CondAnalysis, type NormalizeOptions, type RelPath,
 } from "./conditions.js";
 export { complexity, isBranch } from "./complexity.js";
 export { compactText, structuralText } from "./text.js";

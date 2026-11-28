@@ -6,7 +6,7 @@
  *   const folding), negation, truth-table equivalence with a 12-atom cap;
  * - AST → CondNode: typed atoms via the type checker, const alias unfolding, atom canonicalisation.
  */
-import { Node, SyntaxKind, ts, type Expression, type Identifier, type VariableDeclaration } from "ts-morph";
+import { Node, SyntaxKind, ts, type Expression, type Identifier, type SourceFile, type VariableDeclaration } from "ts-morph";
 import type { CondContext, CondNode } from "../types.js";
 import { byteCompare, sortBytes } from "../util/sort.js";
 import { isFunctionNode } from "./ast.js";
@@ -183,18 +183,25 @@ const SIDE_EFFECT_OPS = new Set<SyntaxKind>([
   SyntaxKind.AsteriskAsteriskEqualsToken,
 ]);
 
+function sideEffectOf(d: Node): string | null {
+  if (Node.isBinaryExpression(d) && SIDE_EFFECT_OPS.has(d.getOperatorToken().getKind())) return "assignment in condition";
+  if (
+    (Node.isPrefixUnaryExpression(d) || Node.isPostfixUnaryExpression(d)) &&
+    (d.getOperatorToken() === SyntaxKind.PlusPlusToken || d.getOperatorToken() === SyntaxKind.MinusMinusToken)
+  )
+    return "increment in condition";
+  if (Node.isDeleteExpression(d)) return "delete in condition";
+  if (Node.isAwaitExpression(d) || Node.isYieldExpression(d)) return "await/yield in condition";
+  return null;
+}
+
+/** The first side effect in `e` (the root included), skipping nested function bodies. */
 function sideEffect(e: Node): string | null {
-  let found: string | null = null;
+  let found = sideEffectOf(e);
+  if (found) return found;
   e.forEachDescendant((d, trav) => {
     if (isFunctionNode(d)) return trav.skip();
-    if (Node.isBinaryExpression(d) && SIDE_EFFECT_OPS.has(d.getOperatorToken().getKind())) found = "assignment in condition";
-    else if (
-      (Node.isPrefixUnaryExpression(d) || Node.isPostfixUnaryExpression(d)) &&
-      (d.getOperatorToken() === SyntaxKind.PlusPlusToken || d.getOperatorToken() === SyntaxKind.MinusMinusToken)
-    )
-      found = "increment in condition";
-    else if (Node.isDeleteExpression(d)) found = "delete in condition";
-    else if (Node.isAwaitExpression(d) || Node.isYieldExpression(d)) found = "await/yield in condition";
+    found = sideEffectOf(d);
     if (found) trav.stop();
     return undefined;
   });
@@ -206,7 +213,88 @@ function owningFunction(n: Node): Node | undefined {
   return n.getFirstAncestor((a) => isFunctionNode(a));
 }
 
-/** A `const x = <expr>` with a plain identifier name (single assignment by construction). */
+/** The outermost function-like around `n` (n itself when it is one and has none around it). */
+function topFunction(n: Node): Node | undefined {
+  let top: Node | undefined;
+  for (let a: Node | undefined = n; a; a = a.getParent()) if (isFunctionNode(a)) top = a;
+  return top;
+}
+
+/** The root identifier of an assignment target (`o`, `o.a.b`, `o[k]`), if any. */
+function targetRoot(t: Node): Node | undefined {
+  let cur = unwrap(t);
+  while (Node.isPropertyAccessExpression(cur) || Node.isElementAccessExpression(cur)) cur = unwrap(cur.getExpression());
+  return Node.isIdentifier(cur) ? cur : undefined;
+}
+
+/** Identifiers written by an assignment-like node (destructuring targets included). */
+function writtenIdentifiers(n: Node): Node[] {
+  let target: Node | undefined;
+  if (Node.isBinaryExpression(n) && SIDE_EFFECT_OPS.has(n.getOperatorToken().getKind())) target = n.getLeft();
+  else if (
+    (Node.isPrefixUnaryExpression(n) || Node.isPostfixUnaryExpression(n)) &&
+    (n.getOperatorToken() === SyntaxKind.PlusPlusToken || n.getOperatorToken() === SyntaxKind.MinusMinusToken)
+  )
+    target = n.getOperand();
+  else if (Node.isDeleteExpression(n)) target = n.getExpression();
+  else if (Node.isForOfStatement(n) || Node.isForInStatement(n)) {
+    const init = n.getInitializer();
+    if (!Node.isVariableDeclarationList(init)) target = init;
+  }
+  if (!target) return [];
+  const u = unwrap(target);
+  if (Node.isArrayLiteralExpression(u) || Node.isObjectLiteralExpression(u))
+    return u.getDescendantsOfKind(SyntaxKind.Identifier).map((i) => targetRoot(i.getParentOrThrow()) ?? i);
+  const root = targetRoot(u);
+  return root ? [root] : [];
+}
+
+const stableCache = new WeakMap<ts.Node, boolean>();
+
+/**
+ * True when nothing in the declaration's scope writes to the binding or through it
+ * (`x = …`, `x++`, `x.f = …`, `for (x of …)`). Calls that mutate are not seen (declared limit).
+ */
+function isStableBinding(decl: Node): boolean {
+  const cached = stableCache.get(decl.compilerNode);
+  if (cached !== undefined) return cached;
+  let stable = true;
+  if (Node.isParameterDeclaration(decl) || Node.isVariableDeclaration(decl) || Node.isBindingElement(decl)) {
+    const scope = owningFunction(decl) ?? decl.getSourceFile();
+    const nameNode = decl.getNameNode();
+    const sym = Node.isIdentifier(nameNode) ? nameNode.getSymbol() : undefined;
+    if (!sym) stable = false;
+    else
+      scope.forEachDescendant((d, trav) => {
+        if (writtenIdentifiers(d).some((w) => w.getSymbol() === sym)) {
+          stable = false;
+          trav.stop();
+        }
+      });
+  }
+  stableCache.set(decl.compilerNode, stable);
+  return stable;
+}
+
+/** Every binding the expression reads is stable, so substituting it at a later use is sound. */
+function isUnfoldable(init: Node): boolean {
+  const own = new Set<ts.Node>();
+  init.forEachDescendant((d) => {
+    if (Node.isParameterDeclaration(d) || Node.isVariableDeclaration(d) || Node.isBindingElement(d)) own.add(d.compilerNode);
+  });
+  const ids = Node.isIdentifier(init) ? [init] : init.getDescendantsOfKind(SyntaxKind.Identifier);
+  for (const id of ids) {
+    const p = id.getParent();
+    if ((Node.isPropertyAccessExpression(p) && p.getNameNode() === id) || (Node.isPropertyAssignment(p) && p.getNameNode() === id))
+      continue;
+    const decl = id.getSymbol()?.getDeclarations()[0];
+    if (!decl || own.has(decl.compilerNode)) continue;
+    if (!isStableBinding(decl)) return false;
+  }
+  return true;
+}
+
+/** A `const x = <expr>` with a plain identifier name whose initializer only reads stable bindings. */
 function constAlias(id: Identifier): VariableDeclaration | undefined {
   const sym = id.getSymbol();
   const decl = sym?.getDeclarations()[0];
@@ -218,6 +306,7 @@ function constAlias(id: Identifier): VariableDeclaration | undefined {
   if (!init) return undefined;
   const u = unwrap(init);
   if (Node.isArrowFunction(u) || Node.isFunctionExpression(u) || Node.isClassExpression(u)) return undefined;
+  if (!isStableBinding(decl) || !isUnfoldable(init)) return undefined;
   return decl;
 }
 
@@ -242,21 +331,34 @@ function namedType(e: Node): string | null {
 
 const localsCache = new WeakMap<ts.Node, ts.Node[]>();
 
-/** Positional index of a local declaration name inside its function (params first, then source order). */
-function localIndex(fn: Node, declName: Node): number {
+/**
+ * Positional index of a local declaration name within its top-level function, nested functions
+ * included, so distinct declarations never share an index (params first per function, source order).
+ */
+function localIndex(declName: Node): number {
+  const fn = topFunction(declName);
+  if (!fn) return -1;
   let names = localsCache.get(fn.compilerNode);
   if (!names) {
     const list: ts.Node[] = [];
-    fn.forEachDescendant((d, trav) => {
-      if (d !== fn && isFunctionNode(d)) return trav.skip();
+    const visit = (d: Node): void => {
       if ((Node.isParameterDeclaration(d) || Node.isVariableDeclaration(d) || Node.isBindingElement(d)) && Node.isIdentifier(d.getNameNode()))
         list.push(d.getNameNode().compilerNode);
-      return undefined;
-    });
+    };
+    visit(fn);
+    fn.forEachDescendant(visit);
     names = list;
     localsCache.set(fn.compilerNode, names);
   }
   return names.indexOf(declName.compilerNode);
+}
+
+/** Declarations whose identifier names a value-level module thing (not a receiver object). */
+function isStaticDecl(d: Node): boolean {
+  return (
+    Node.isEnumDeclaration(d) || Node.isClassDeclaration(d) || Node.isModuleDeclaration(d) || Node.isFunctionDeclaration(d) ||
+    Node.isImportSpecifier(d) || Node.isImportClause(d) || Node.isNamespaceImport(d) || Node.isSourceFile(d)
+  );
 }
 
 interface Rendered {
@@ -275,11 +377,36 @@ const CMP = new Map<SyntaxKind, string>([
   [SyntaxKind.GreaterThanEqualsToken, ">="],
 ]);
 
+/** Maps a source file to its repo-relative path (null for packages and declaration files). */
+export type RelPath = (sf: SourceFile) => string | null;
+
+const defaultRel: RelPath = (sf) => (sf.isDeclarationFile() || sf.isInNodeModules() ? null : sf.getBaseName());
+
+const declIds = new WeakMap<ts.Node, number>();
+let nextDeclId = 0;
+function declId(n: Node): number {
+  let id = declIds.get(n.compilerNode);
+  if (id === undefined) {
+    id = nextDeclId++;
+    declIds.set(n.compilerNode, id);
+  }
+  return id;
+}
+
+/** Placeholder for receiver #i, substituted once all receivers of the condition are known. */
+const MARK = "\u0001";
+const RECEIVER_MARK = /\u0001(\d+)\u0001/g;
+
 class Normalizer {
   readonly fieldReads = new Set<string>();
-  readonly receivers = new Set<string>();
+  /** Receivers in first-occurrence order: erased type name ("Order", or "$" when untyped) + identity. */
+  private readonly receivers: { type: string; key: string }[] = [];
+  /** Receivers of field reads (for the probe's subject): identity → text as written. */
+  private readonly subjects = new Map<string, string>();
   destructured = false;
   private readonly unfolding = new Set<ts.Node>();
+
+  constructor(private readonly rel: RelPath) {}
 
   /** Runs `f` on the initializer of a const alias, guarding against cycles. */
   private viaAlias<T>(decl: VariableDeclaration, f: (init: Node) => T): T | undefined {
@@ -290,6 +417,56 @@ class Normalizer {
       return f(decl.getInitializerOrThrow());
     } finally {
       this.unfolding.delete(key);
+    }
+  }
+
+  /** Identity of a receiver expression; aliases unfold, so `ord` and `job.order` are one receiver. */
+  private receiverKey(raw: Node): string {
+    const e = unwrap(raw);
+    if (Node.isIdentifier(e)) {
+      const alias = constAlias(e);
+      if (alias) {
+        const k = this.viaAlias(alias, (init) => this.receiverKey(init));
+        if (k) return k;
+      }
+      const decl = e.getSymbol()?.getDeclarations()[0];
+      return decl ? `d${declId(decl)}` : `g:${e.getText()}`;
+    }
+    if (Node.isPropertyAccessExpression(e))
+      return `${this.receiverKey(e.getExpression())}${e.hasQuestionDotToken() ? "?." : "."}${e.getName()}`;
+    if (e.getKind() === SyntaxKind.ThisKeyword) return "this";
+    return `x:${compactText(e)}`;
+  }
+
+  private placeholder(type: string, key: string): string {
+    let i = this.receivers.findIndex((r) => r.type === type && r.key === key);
+    if (i < 0) {
+      i = this.receivers.length;
+      this.receivers.push({ type, key });
+    }
+    return `${MARK}${i}${MARK}`;
+  }
+
+  /** `Order` when one receiver of that type occurs, else `Order#1`, `Order#2` by first occurrence. */
+  private substitute(text: string): string {
+    return text.replace(RECEIVER_MARK, (_, d: string) => {
+      const r = this.receivers[Number(d)]!;
+      const same = this.receivers.filter((x) => x.type === r.type);
+      return same.length === 1 ? r.type : `${r.type}#${same.indexOf(r) + 1}`;
+    });
+  }
+
+  finish(n: CondNode): CondNode {
+    switch (n.op) {
+      case "atom":
+        return { op: "atom", atom: this.substitute(n.atom) };
+      case "not":
+        return { op: "not", arg: this.finish(n.arg) };
+      case "and":
+      case "or":
+        return { op: n.op, args: n.args.map((a) => this.finish(a)) };
+      case "const":
+        return n;
     }
   }
 
@@ -381,21 +558,25 @@ class Normalizer {
         return lit("false");
       case SyntaxKind.NullKeyword:
         return lit("null");
-      case SyntaxKind.ThisKeyword:
-        return plain(namedType(e) ?? "this");
+      case SyntaxKind.ThisKeyword: {
+        const t = namedType(e);
+        return plain(t ? this.placeholder(t, "this") : "this");
+      }
     }
     if (Node.isIdentifier(e)) return this.identifier(e);
-    if (Node.isPropertyAccessExpression(e)) return plain(this.property(e.getExpression(), e.getName()));
+    if (Node.isPropertyAccessExpression(e))
+      return plain(this.property(e.getExpression(), e.getName(), e.hasQuestionDotToken()));
     if (Node.isElementAccessExpression(e)) {
       const arg = e.getArgumentExpression();
       const ua = arg ? unwrap(arg) : undefined;
+      const q = e.hasQuestionDotToken();
       if (ua && (Node.isStringLiteral(ua) || Node.isNoSubstitutionTemplateLiteral(ua)))
-        return plain(this.property(e.getExpression(), ua.getLiteralText()));
-      return plain(`${this.render(e.getExpression()).text}[${arg ? this.render(arg).text : ""}]`);
+        return plain(this.property(e.getExpression(), ua.getLiteralText(), q));
+      return plain(`${this.render(e.getExpression()).text}${q ? "?." : ""}[${arg ? this.render(arg).text : ""}]`);
     }
     if (Node.isCallExpression(e)) {
       const args = e.getArguments().map((a) => this.render(a).text);
-      return plain(`${this.render(e.getExpression()).text}(${args.join(", ")})`);
+      return plain(`${this.render(e.getExpression()).text}${e.hasQuestionDotToken() ? "?." : ""}(${args.join(", ")})`);
     }
     if (Node.isPrefixUnaryExpression(e)) {
       const opText = ts.tokenToString(e.getOperatorToken()) ?? "";
@@ -418,70 +599,109 @@ class Normalizer {
     return plain(compactText(e));
   }
 
+  /** Module-qualified name of a non-local symbol: `src/orders/policy.ts#canDispatch`, `pkg#default`. */
+  private qualified(id: Identifier): string {
+    const sym = id.getSymbol();
+    if (!sym) return id.getText();
+    const declName = (d: Node, fallback: string): string => {
+      const n = (d as Node & { getName?: () => string | undefined }).getName?.();
+      return typeof n === "string" && n.length > 0 && !Node.isSourceFile(d) ? n : fallback;
+    };
+    if (sym.isAlias()) {
+      const target = sym.getAliasedSymbol();
+      const td = target?.getDeclarations()[0];
+      if (target && td) {
+        const file = Node.isSourceFile(td) ? td : td.getSourceFile();
+        const rel = this.rel(file);
+        if (rel !== null) return Node.isSourceFile(td) ? `${rel}#*` : `${rel}#${declName(td, target.getName())}`;
+      }
+      const d = sym.getDeclarations()[0];
+      const imp = d?.getFirstAncestorByKind(SyntaxKind.ImportDeclaration);
+      if (d && imp) {
+        const name = Node.isImportClause(d) ? "default" : Node.isNamespaceImport(d) ? "*" : Node.isImportSpecifier(d) ? d.getName() : id.getText();
+        return `${imp.getModuleSpecifierValue()}#${name}`;
+      }
+      return id.getText();
+    }
+    const d = sym.getDeclarations()[0];
+    if (d && !owningFunction(d)) {
+      const rel = this.rel(d.getSourceFile());
+      if (rel !== null) return `${rel}#${sym.getName()}`;
+    }
+    return sym.getName();
+  }
+
   private identifier(id: Identifier): Rendered {
-    if (id.getText() === "undefined") return { text: "undefined", literal: true };
+    if (id.getText() === "undefined" && !id.getSymbol()?.getDeclarations().some((d) => !d.getSourceFile().isDeclarationFile()))
+      return { text: "undefined", literal: true };
     const alias = constAlias(id);
     if (alias) {
       const r = this.viaAlias(alias, (init) => this.render(init));
       if (r) return r;
     }
-    let sym = id.getSymbol();
-    const decl = sym?.getDeclarations()[0];
+    const decl = id.getSymbol()?.getDeclarations()[0];
     if (decl && Node.isBindingElement(decl)) {
       const pattern = decl.getParent();
       if (Node.isObjectBindingPattern(pattern) && !decl.getDotDotDotToken()) {
         const prop = decl.getPropertyNameNode()?.getText() ?? decl.getName();
         const holder = pattern.getParent();
-        // `const { ready } = o` unfolds to `o.ready`.
-        if (Node.isVariableDeclaration(holder) && holder.getInitializer() && holder.getVariableStatement()?.getDeclarationKind() === "const")
-          return { text: this.property(holder.getInitializerOrThrow(), prop), literal: false };
-        const t = namedType(pattern);
-        this.destructured = true;
-        if (t) {
-          this.fieldReads.add(`${t}.${prop}`);
-          return { text: `${t}.${prop}`, literal: false };
+        // `const { ready } = o` unfolds to `o.ready` when `o` is stable.
+        if (
+          Node.isVariableDeclaration(holder) &&
+          holder.getInitializer() &&
+          holder.getVariableStatement()?.getDeclarationKind() === "const" &&
+          isStableBinding(decl) &&
+          isUnfoldable(holder.getInitializerOrThrow())
+        )
+          return { text: this.property(holder.getInitializerOrThrow(), prop, false), literal: false };
+        // A destructured parameter (`{ ready, hold }: Order`) is one receiver without a subject.
+        if (Node.isParameterDeclaration(holder) && isStableBinding(decl)) {
+          const t = namedType(pattern);
+          this.destructured = true;
+          if (t) this.fieldReads.add(`${t}.${prop}`);
+          return { text: `${this.placeholder(t ?? "$", `p${declId(pattern)}`)}.${prop}`, literal: false };
         }
-        return { text: `$.${prop}`, literal: false };
       }
     }
-    if (decl && (Node.isParameterDeclaration(decl) || Node.isVariableDeclaration(decl) || Node.isBindingElement(decl))) {
-      const fn = owningFunction(decl);
-      if (fn) {
-        const t = namedType(id);
-        if (t) return { text: t, literal: false };
-        return { text: `$${localIndex(fn, decl.getNameNode())}`, literal: false };
-      }
+    if (decl && (Node.isParameterDeclaration(decl) || Node.isVariableDeclaration(decl) || Node.isBindingElement(decl)) && owningFunction(decl)) {
+      const t = namedType(id);
+      if (t) return { text: this.placeholder(t, this.receiverKey(id)), literal: false };
+      return { text: `$${localIndex(decl.getNameNode())}`, literal: false };
     }
-    if (sym?.isAlias()) sym = sym.getAliasedSymbol() ?? sym;
-    return { text: sym?.getName() ?? id.getText(), literal: false };
+    return { text: this.qualified(id), literal: false };
   }
 
   /** `recv.name` as a typed path (`Order.ready`), or the subject-erased path (`$.ready`). */
-  private property(recv: Node, name: string): string {
+  private property(recv: Node, name: string, optional: boolean): string {
     const r = unwrap(recv);
-    const t = namedType(r);
-    if (t) {
-      this.fieldReads.add(`${t}.${name}`);
-      this.receivers.add(compactText(r));
-      return `${t}.${name}`;
+    const dot = optional ? "?." : ".";
+    const rootDecl = Node.isIdentifier(r) ? r.getSymbol()?.getDeclarations()[0] : undefined;
+    const isStatic = rootDecl !== undefined && isStaticDecl(rootDecl);
+    const t = isStatic ? null : namedType(r);
+    const base = t === null ? this.render(r).text : "";
+    if (t !== null || /^\$\d+$/.test(base)) {
+      const key = this.receiverKey(r);
+      if (t !== null) this.fieldReads.add(`${t}.${name}`);
+      if (!this.subjects.has(key)) this.subjects.set(key, compactText(r));
+      return `${this.placeholder(t ?? "$", key)}${dot}${name}`;
     }
-    const base = this.render(r).text;
-    if (/^\$\d+$/.test(base)) {
-      this.receivers.add(compactText(r));
-      return `$.${name}`;
-    }
-    return `${base}.${name}`;
+    return `${base}${dot}${name}`;
   }
 
   subject(): string | null {
-    if (this.destructured || this.receivers.size !== 1) return null;
-    return [...this.receivers][0]!;
+    if (this.destructured || this.subjects.size !== 1) return null;
+    return [...this.subjects.values()][0]!;
   }
 }
 
+export interface NormalizeOptions {
+  /** Repo-relative path of a source file, for module-qualified names. Defaults to the base name. */
+  relPath?: RelPath;
+}
+
 /** Normalises one boolean expression. Never throws; failures land in `unsupported`. */
-export function normalizeCondition(expr: Expression | Node): CondAnalysis {
-  const n = new Normalizer();
+export function normalizeCondition(expr: Expression | Node, options: NormalizeOptions = {}): CondAnalysis {
+  const n = new Normalizer(options.relPath ?? defaultRel);
   const effect = sideEffect(expr);
   let normalized: CondNode | null = null;
   let unsupported: string | undefined;
@@ -489,7 +709,7 @@ export function normalizeCondition(expr: Expression | Node): CondAnalysis {
     unsupported = effect;
   } else {
     try {
-      normalized = canonicalize(n.cond(expr));
+      normalized = canonicalize(n.finish(n.cond(expr)));
     } catch (err) {
       unsupported = `normaliser error: ${(err as Error).message}`;
     }
