@@ -38,7 +38,10 @@ export function isBranch(n: Node): boolean {
 export function complexity(fn: Node, isSeparate: (n: Node) => boolean = () => false): number {
   let count = 1;
   fn.forEachDescendant((d, trav) => {
-    if (isFunctionNode(d) && isSeparate(d)) return trav.skip();
+    if (isFunctionNode(d) && isSeparate(d)) {
+      trav.skip();
+      return undefined;
+    }
     if (isBranch(d)) count++;
     return undefined;
   });
