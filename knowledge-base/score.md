@@ -35,6 +35,15 @@ The formula name and weights live in `aicek.yml` and are printed in every report
 
 `comp` counts the `if` and the `||`. These numbers hold only if the demo code has exactly these shapes; a golden test on the demo repo pins them, and the slides quote the test's output, not this table.
 
+## Resolved in the implementation (`aicek/src/score/`)
+- **Coverage per function** = DA lines with hits > 0 / DA lines inside the function's span (inclusive; lines of nested functions count for the outer one too). Fallbacks: no DA line in the span but an `FN` record starts in it → 100 % if its `FNDA` hits > 0, else 0 %. No DA and no FN in the span, the file missing from LCOV, or no LCOV at all → 0 % and an INFO **COV-001** finding at the function (evidence: the run-level coverage notes).
+- **Where coverage runs:** in a throwaway copy `$TMPDIR/aicek/<treeHash>/coverage-<side>-<random>` of the snapshot (shared snapshots stay pristine), deleted afterwards. A committed LCOV at the configured path is removed from the copy first. Command failure, timeout or missing/empty LCOV → `lcovHash: null` and a note, never a crash. For vitest, the command itself should pass `--pool=forks --maxWorkers=1 --no-file-parallelism`.
+- **LCOV hash** = sha256 over the canonical *parsed* LCOV (repo-relative paths, records sorted, TN/summary lines dropped), so the temp directory and record order don't change it.
+- **Diff-mode domain:** only functions in files of the diff; changed = new, deleted (scored on base only) or `bodyHash` differs. A renamed file maps `old#f` to `new#f`, so a pure rename scores 0.
+- **Rounding:** base and head rounded to 4 decimals, `delta = round(head − base)`; sums run in function-id order.
+- **CHG-005** fires when CRAP > `crap.max` (equal does not), on scored head functions, at the function's name line. Fingerprint = rule + function id + bodyHash.
+- **Entropy term:** not computed yet, so it is 0 whatever `w_entropy` says.
+
 ## Candidate metrics (beyond the MVP formula)
 All computed as a delta per PR. A metric becomes a gate rule through a threshold or "must not increase".
 *References are from memory; verify before citing.*
