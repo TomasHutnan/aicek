@@ -1,0 +1,71 @@
+/**
+ * Source resolution for `verify` (architecture.md steps 1–2): which snapshots, which diff.
+ *
+ * - diff `base..head`: base snapshot at merge-base(base, head) (see git.ts), head at head,
+ *   diff = `git diff --name-status -M` between them.
+ * - `at <commit>` and the working tree: full scans. No base snapshot; the diff lists every head
+ *   file as `added`, matching `base = emptyFacts()`, so the checked set is the whole snapshot.
+ *
+ * Config is always read from head (the snapshot), and in diff mode also from base for GATE-001.
+ */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { ChangedFile, InputMode, Report, Snapshot } from "../types.js";
+import { changedFiles, resolveRange } from "./git.js";
+import { materializeWithFiles, type MaterializeOptions } from "./snapshot.js";
+
+export * from "./git.js";
+export * from "./snapshot.js";
+export * from "./checked.js";
+
+/** Same shape as the CLI's VerifyTarget, so a parsed command can be passed straight in. */
+export type InputSpec =
+  | { mode: "tree" }
+  | { mode: "diff"; base: string; head: string }
+  | { mode: "at"; commit: string };
+
+export interface ResolvedInput {
+  mode: InputMode;
+  base?: Snapshot;
+  head: Snapshot;
+  diff: ChangedFile[];          // sorted by path
+  headFiles: string[];          // every file in the head snapshot, sorted
+  baseFiles?: string[];         // every file in the base snapshot, sorted (diff mode)
+}
+
+export interface ResolveOptions {
+  cacheRoot?: string;
+}
+
+export async function resolveInput(repoRoot: string, spec: InputSpec, opts: ResolveOptions = {}): Promise<ResolvedInput> {
+  const mopts: MaterializeOptions = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
+  if (spec.mode === "diff") {
+    const range = await resolveRange(repoRoot, spec.base, spec.head);
+    const base = await materializeWithFiles(repoRoot, range.base.ref, { ...mopts, commit: range.base.commit });
+    const head = await materializeWithFiles(repoRoot, range.head.ref, { ...mopts, commit: range.head.commit });
+    const diff = await changedFiles(repoRoot, range.base.commit, range.head.commit);
+    return { mode: "diff", base: base.snapshot, head: head.snapshot, diff, headFiles: head.files, baseFiles: base.files };
+  }
+  const head = await materializeWithFiles(repoRoot, spec.mode === "at" ? spec.commit : "worktree", mopts);
+  const diff: ChangedFile[] = head.files.map((path) => ({ path, status: "added" }));
+  return { mode: spec.mode, head: head.snapshot, diff, headFiles: head.files };
+}
+
+/** `Report.input` for a resolved input. Refs as the user wrote them; no absolute paths. */
+export function reportInput(input: ResolvedInput): Report["input"] {
+  return {
+    mode: input.mode,
+    ...(input.base ? { base: input.base.ref } : {}),
+    head: input.head.ref,
+    treeHash: input.head.treeHash,
+  };
+}
+
+/** A file from a snapshot as UTF-8, or null when it doesn't exist (e.g. aicek.yml at base). */
+export async function readSnapshotFile(snapshot: Snapshot, path: string): Promise<string | null> {
+  try {
+    return await readFile(join(snapshot.dir, path), "utf8");
+  } catch {
+    return null;
+  }
+}
