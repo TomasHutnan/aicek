@@ -32,7 +32,7 @@ Updated after every merge. Branches live in `.worktrees/`.
 | :--- | :--- | :--- |
 | M0 demo app, patches, `check.sh`, `make-demo-repo.sh`, demo workflow | `feat/demo-app` | **merged**. Experiment verified by hand: A PASS/PASS/PASS, B PASS/FAIL/FAIL |
 | M0 `aicek/` scaffold, contracts (`src/types.ts`), config schema, CLI skeleton | `feat/scaffold` | **merged** (Gemini found 3 bugs, fixed, re-review LGTM) |
-| M0 golden reports for patch-a / patch-b / edit-config | `feat/golden` | written; applying decisions (CHG-002 flags the condition line 5, per the organizers) |
+| M0 golden reports for patch-a / patch-b / edit-config | `feat/golden` | **merged** in `aicek/test/golden/` (Gemini LGTM). Decisions D1–D9 in its README |
 | M1 W1 source and snapshots | `feat/source` | Gemini found 4 bugs (symlink escapes, rename race, missing `--end-of-options`); fixing. Report input switches to commit SHAs |
 | M1 W2 facts and condition normaliser | `feat/facts` | in progress |
 | M1 W6 report, hashes, terminal, SARIF | `feat/report` | **merged** (Gemini: 2 path/SARIF bugs fixed, re-review LGTM) |
