@@ -104,6 +104,37 @@ describe("commit snapshots", () => {
     expect(readFileSync(`${s.dir}.ok`, "utf8")).toBe(`${s.treeHash}\n`);
   });
 
+  it("does not trust a symlinked marker or a symlinked snapshot dir", async () => {
+    const repo = initRepo();
+    write(repo, { "a.ts": "a\n" });
+    commit(repo, "c1");
+    const h = tree(repo);
+    const outside = tempDir();
+    writeFileSync(join(outside, "ok"), `${h}\n`);
+
+    // A real dir with junk and a marker symlink whose target holds the right hash: rebuilt, link replaced.
+    const cache1 = tempDir();
+    const dir1 = join(cache1, `snap-${h}`);
+    mkdirSync(dir1);
+    writeFileSync(join(dir1, "junk"), "x\n");
+    symlinkSync(join(outside, "ok"), `${dir1}.ok`);
+    const s1 = await materialize(repo, "HEAD", { cacheRoot: cache1 });
+    expect(existsSync(join(s1.dir, "junk"))).toBe(false);
+    expect(lstatSync(`${s1.dir}.ok`).isFile()).toBe(true);
+
+    // A snapshot dir that is a symlink to elsewhere, with a valid regular marker: replaced, target untouched.
+    const cache2 = tempDir();
+    const target = tempDir();
+    writeFileSync(join(target, "planted.ts"), "p\n");
+    symlinkSync(target, join(cache2, `snap-${h}`));
+    writeFileSync(join(cache2, `snap-${h}.ok`), `${h}\n`);
+    const s2 = await materialize(repo, "HEAD", { cacheRoot: cache2 });
+    expect(lstatSync(s2.dir).isDirectory()).toBe(true);
+    expect(readFileSync(join(s2.dir, "a.ts"), "utf8")).toBe("a\n");
+    expect(ls(target)).toEqual(["planted.ts"]);
+    expect(readFileSync(join(outside, "ok"), "utf8")).toBe(`${h}\n`);
+  });
+
   it("refuses a crafted tree with an entry below a symlink or a .. component", async () => {
     const repo = initRepo();
     const outside = tempDir();

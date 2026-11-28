@@ -98,11 +98,14 @@ export async function materializeWithFiles(repoRoot: string, ref: string, opts: 
 
 const uniq = (): string => `${process.pid}-${randomBytes(6).toString("hex")}`;
 
-/** True when `dir` is a real directory and its sibling marker names `treeHash`. */
+/** True when `dir` is a real directory (not a symlink) and its sibling marker is a regular file naming `treeHash`. */
 async function isComplete(dir: string, treeHash: string): Promise<boolean> {
   try {
+    // lstat both: a symlinked snapshot dir or marker is never trusted (or followed).
     if (!(await lstat(dir)).isDirectory()) return false;
-    return (await readFile(`${dir}${SNAPSHOT_MARKER_SUFFIX}`, "utf8")) === `${treeHash}\n`;
+    const marker = `${dir}${SNAPSHOT_MARKER_SUFFIX}`;
+    if (!(await lstat(marker)).isFile()) return false;
+    return (await readFile(marker, "utf8")) === `${treeHash}\n`;
   } catch {
     return false;
   }
