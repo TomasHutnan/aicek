@@ -25,7 +25,7 @@ export const goldenPath = (branch: string): string => join(AICEK, "test", "golde
 // │ feat/probe are merged and plugged into engine.ts (REGISTRY, POLICY_STAGE, PROBE_STAGE).    │
 // │ Then the e2e tests compare against the goldens unmasked.                                   │
 // └──────────────────────────────────────────────────────────────────────────────────────────┘
-export const POLICY_AND_PROBE_PENDING = true;
+export const POLICY_AND_PROBE_PENDING = false;
 
 /** Separate and longer-lived: the ast-grep / dependency-cruiser adapters are not in M1. */
 export const ADAPTERS_PENDING = true;

@@ -5,7 +5,7 @@
 import { pathToFileURL } from "node:url";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import { posix } from "node:path";
-import { reportText, verify } from "./engine.js";
+import { replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
 import { renderTerminal, shouldUseColor } from "./report/terminal.js";
@@ -253,6 +253,24 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
   return exitCodeFor(result.report);
 }
 
+/** `aicek probe --site`: print the replayed row and failures; 0 when every entry point passes, 1 otherwise. */
+async function runProbeCmd(p: Extract<ParsedCommand, { cmd: "probe" }>): Promise<ExitCode> {
+  const repoRoot = await repoRootOf(process.cwd());
+  const out = await replayProbe({ repoRoot, target: p.target, configPath: p.global.config, site: `${p.site.file}:${p.site.line}` });
+  if (!out.row) {
+    for (const n of out.notChecked) process.stderr.write(`aicek: ${n.site}: ${n.reason}\n`);
+    return EXIT.ERROR;
+  }
+  if (p.global.json) {
+    process.stdout.write(`${JSON.stringify({ policy: out.policy, row: out.row, failures: out.failures }, null, 2)}\n`);
+  } else {
+    const cells = Object.entries(out.row.results).map(([c, r]) => `${c} ${r}`).join(", ");
+    process.stdout.write(`${out.row.site}  ${out.row.direction}  ${out.row.injected}\n${cells}\n`);
+    for (const f of out.failures) process.stdout.write(`  FAIL ${f.column}: ${f.input} (expected ${f.expected}, actual ${f.actual})\n`);
+  }
+  return Object.values(out.row.results).every((r) => r === "PASS") ? EXIT.PASS : EXIT.FAIL;
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -271,6 +289,8 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return EXIT.PASS;
       case "verify":
         return await runVerify(parsed);
+      case "probe":
+        return await runProbeCmd(parsed);
       default:
         process.stderr.write(`aicek ${parsed.cmd}: not implemented\n`);
         return EXIT.ERROR;

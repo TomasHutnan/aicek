@@ -36,10 +36,15 @@ export interface ResolvedInput {
 
 export interface ResolveOptions {
   cacheRoot?: string;
+  /** Working-tree mode: directories (repo-relative) not to snapshot, e.g. the output dir. */
+  excludeDirs?: readonly string[];
 }
 
 export async function resolveInput(repoRoot: string, spec: InputSpec, opts: ResolveOptions = {}): Promise<ResolvedInput> {
-  const mopts: MaterializeOptions = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
+  const mopts: MaterializeOptions = {
+    ...(opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {}),
+    ...(opts.excludeDirs !== undefined ? { excludeDirs: opts.excludeDirs } : {}),
+  };
   if (spec.mode === "diff") {
     const range = await resolveRange(repoRoot, spec.base, spec.head);
     const base = await materializeWithFiles(repoRoot, range.base.ref, { ...mopts, commit: range.base.commit });
