@@ -105,7 +105,7 @@ export interface PolicyStage {
   /** FunctionFact id → edit sites of the policy whose condition it copies (score.md dup/sites). */
   dupSites(config: AicekConfig, facts: Facts): ReadonlyMap<string, number>;
   /** Limits of policy resolution (missing handler, unsupported condition, …), sorted. */
-  notChecked(config: AicekConfig, facts: Facts): NotChecked[];
+  notChecked(config: AicekConfig, facts: Facts, dir?: string): NotChecked[];
 }
 
 export interface ProbeStageInput {
@@ -515,7 +515,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   let dupSites: ReadonlyMap<string, number> = new Map();
   let dupSitesBase: ReadonlyMap<string, number> = new Map();
   if (stages.policy) {
-    notChecked.push(...stages.policy.notChecked(config, headFacts));
+    notChecked.push(...stages.policy.notChecked(config, headFacts, input.head.dir));
     dupSites = stages.policy.dupSites(config, headFacts);
     if (input.base) dupSitesBase = stages.policy.dupSites(config, baseFacts);
   } else if (hasPolicies) {

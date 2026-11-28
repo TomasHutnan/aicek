@@ -47,7 +47,7 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | ID | Rule | Check | Priority |
 | :--- | :--- | :--- | :--- |
 | CHG-001 | Edit sites per policy | Not a finding: the count is the `cost` of CHG-002 / DUP-001 findings and the last column of the owner's table | **MVP** |
-| CHG-002 ★ | A `used_by` handler doesn't delegate to its policy. Flags the inline condition, or the handler start | Call graph from the handler (≤ 3 hops) and no inline decision | **MVP** |
+| CHG-002 ★ | A `used_by` handler doesn't delegate to its policy, **or calls it without using the verdict** (guard check, [limits](#chg-002-guard-check)). Flags the inline condition, the handler start, or the policy call / the work that runs too early | Call graph from the handler (≤ 3 hops), no inline decision, and the call's value must guard the work | **MVP** |
 | CHG-003 ★ | The experiment shows an entry point an edit at the policy doesn't reach, and no static finding explains it | [probe.md](probe.md) | **MVP** |
 | CHG-004 | A small feature touches more than N modules | Diff statistics | next |
 | CHG-005 | CRAP, complexity or nesting over the limit in a changed function | ts-morph facts + coverage | **MVP** (feeds the score) |
@@ -87,6 +87,22 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | GATE-001 | The PR changes the gate's config, rule files, requirement tests or protected paths. Blocks until approved, and shows what is checked before vs. after | Path diff against the derived protected set + config hash | **MVP** |
 
 **The gate polices its own fixer:** an agent in `patch` that edits `aicek.yml` or weakens a test is caught by GATE-001 or TST-001 on the rerun.
+
+## CHG-002 guard check
+Reaching the policy is not enough: a "fake fix" calls it and then ignores the answer. At the **guard frame** (the handler, or the last helper on the delegation path) the call's value must decide something, and the subject's work must not run before or regardless of that decision. Prior art: `_guard_before` in the reference engine (the guard runs before the first real work).
+
+| Case | Finding message (fingerprint part, no line) | Example |
+| :--- | :--- | :--- |
+| Result ignored | `handler calls canDispatch but ignores the result` (`helper f calls …` when the helper is the frame). `guard-ignored` | `canDispatch(o); return dispatch(o);` |
+| Work before the check | `dispatch(o) at src/x.ts:9 runs before the canDispatch check`. `guard-before:<call text>` | `const ok = canDispatch(o); dispatch(o); if (!ok) return reject(o);` |
+| Check controls nothing | `dispatch(o) at src/x.ts:9 runs whichever way the canDispatch check goes`. `guard-regardless:<call text>` | `if (canDispatch(o)) log("ok"); return dispatch(o);` |
+
+**What counts as deciding.** The call (through `!`, parentheses, `await`, `as`) is the test of an `if` or ternary, the left operand of `&&` / `||`, or returned; or it is stored in a single `const` and that name is used in one of those ways (its first deciding use is the guard).
+**Ordering.** The *subject* is the policy call's single argument (a plain reference such as `o`, `job.order`). A call that receives the subject (as an argument or as the receiver) other than the policy is checked: it must not sit on the straight-line path before the guard statement (a call inside an earlier `if` branch, loop, `&&` right side or callback is not on it), and it must not follow the guard when both outcomes of the guard fall through (neither branch ends in `return` / `throw`). Calls inside the guard's own branches are fine, so `if (!canDispatch(o)) return reject(o);` is clean.
+**Where.** The finding is attributed to the handler (`symbol`), at the policy call in the frame (`file`/`line` from the AST). A helper frame adds the `delegates: handler → helper → policy` path as evidence; both the `location` evidence of the offending call and of the policy call are listed.
+
+**Not analysed, never passed, never guessed** (one `notChecked` entry per site, `CHG-002 canDispatch: guard in <fn> not analysed (<reason>)`): the guard sits inside an `if` branch, loop, `try`, `switch` or nested block; the policy is called in a callback or at module level; the result is passed on (`log(String(canDispatch(o)))`), stored in `let` or destructured, aliased twice or used in a callback; the policy call has not exactly one argument or a non-plain subject; a `return` / `throw` hidden in a `try` / `switch` / loop after the guard decides reachability. Several policy calls in one frame: one valid guard clears the frame; otherwise any unanalysable call gives `notChecked`, else the first problem is the finding.
+**Limits (accepted).** Only the frame that calls the policy is checked: a handler that ignores the return value of a *helper* that wraps the verdict is not flagged. The branch direction is not checked (`if (canDispatch(o)) return reject(o);` passes: reject-after and dispatch-after look the same without knowing which call is the "real work"). Any call that receives the subject before the guard counts as work (`log(o)`, `validate(o)`), so such calls give a finding; move them after the check. The fix is message-only.
 
 ## What these methods can and can't see
 | Method | Detects | Limit |
