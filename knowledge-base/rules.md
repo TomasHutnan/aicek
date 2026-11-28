@@ -78,6 +78,7 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | TST-003 | New entry point without a test | Call graph + test map | later |
 | TST-004 | Code changed without a matching test change | Diff rule | later |
 | TST-005 | Changed lines that no test executes (diff coverage) | lcov + diff | next |
+| COV-001 | A scored function without coverage data (no LCOV, file not in it, or no instrumentable lines). Severity `info`, never fails; the function counts 0 % in CRAP ([score.md](score.md#resolved-in-the-implementation-aicek-src-score)) | lcov + facts | **MVP** |
 
 ## GATE: the gate's own integrity (requested by the owner)
 | ID | Rule | Check | Priority |
