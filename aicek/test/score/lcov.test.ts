@@ -115,6 +115,13 @@ describe("functionCoverage", () => {
     expect(functionCoverage(data, fn(30, 31))).toMatchObject({ pct: 0, source: "function" });
   });
 
+  it("two FN records on one line: the byte-wise first name wins, whatever the record order", () => {
+    const a = parseLcov("SF:x.ts\nFN:5,b\nFNDA:0,b\nFN:5,a\nFNDA:1,a\nend_of_record\n", [ROOT]).data;
+    const b = parseLcov("SF:x.ts\nFN:5,a\nFNDA:1,a\nFN:5,b\nFNDA:0,b\nend_of_record\n", [ROOT]).data;
+    expect(functionCoverage(a, fn(5, 6, "x.ts"))).toMatchObject({ pct: 100, source: "function" });
+    expect(functionCoverage(b, fn(5, 6, "x.ts"))).toMatchObject({ pct: 100, source: "function" });
+  });
+
   it("is 0 % and missing without data", () => {
     expect(functionCoverage(data, fn(40, 50))).toMatchObject({ pct: 0, source: "missing", reason: "no instrumentable lines in span" });
     expect(functionCoverage(data, fn(1, 5, "src/b.ts"))).toMatchObject({ pct: 0, source: "missing", reason: "file not in LCOV" });

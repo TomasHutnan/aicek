@@ -239,7 +239,7 @@ export function functionCoverage(data: LcovData | null, fn: Pick<FunctionFact, "
     if (hits > 0) covered++;
   }
   if (total > 0) return { pct: (covered / total) * 100, source: "lines", covered, total };
-  const starts = [...f.functions.values()].filter((x) => x.line >= startLine && x.line <= endLine).sort((a, b) => a.line - b.line);
+  const starts = [...f.functions.values()].filter((x) => x.line >= startLine && x.line <= endLine).sort((a, b) => a.line - b.line || byteCompare(a.name, b.name));
   const first = starts[0];
   if (first) return { pct: first.hits > 0 ? 100 : 0, source: "function", covered: 0, total: 0 };
   return { pct: 0, source: "missing", covered: 0, total: 0, reason: "no instrumentable lines in span" };
