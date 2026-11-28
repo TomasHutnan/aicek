@@ -71,6 +71,19 @@ describe("SARIF", () => {
     expect(r1!.relatedLocations![0]!.physicalLocation!.region!.startLine).toBe(5);
     expect(r1!.message.text).toContain("handler does not use the shared canDispatch");
   });
+  it("omits invalid related-location line and column like the main location", () => {
+    const r = reportB();
+    r.findings[0]!.line = 0;
+    r.findings[0]!.evidence = [
+      { kind: "location", message: "no line", loc: { file: "src/a.ts", line: 0, column: 0 } },
+      { kind: "location", message: "no column", loc: { file: "src/a.ts", line: 3, column: 0 } },
+    ];
+    const res = toSarif(r).runs[0]!.results![0]!;
+    expect(res.locations![0]!.physicalLocation!.region).toBeUndefined();
+    const [a, b] = res.relatedLocations!;
+    expect(a!.physicalLocation!.region).toBeUndefined();
+    expect(b!.physicalLocation!.region).toEqual({ startLine: 3 });
+  });
   it("maps severities to levels", () => {
     expect(["blocker", "high", "medium", "low", "info"].map((s) => sarifLevel(s as never))).toEqual(["error", "error", "warning", "note", "note"]);
   });

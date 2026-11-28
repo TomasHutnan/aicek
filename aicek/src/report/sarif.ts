@@ -44,7 +44,9 @@ function toResult(f: Finding, ruleIndex: number): Result {
       message: { text: e.message },
       physicalLocation: {
         artifactLocation: { uri: e.loc!.file, uriBaseId: "%SRCROOT%" },
-        region: { startLine: e.loc!.line, startColumn: e.loc!.column },
+        ...(e.loc!.line >= 1
+          ? { region: { startLine: e.loc!.line, ...(e.loc!.column >= 1 ? { startColumn: e.loc!.column } : {}) } }
+          : {}),
       },
     }));
   const result: Result = {
