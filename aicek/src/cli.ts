@@ -9,6 +9,7 @@ import { replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
 import { renderTerminal, shouldUseColor } from "./report/terminal.js";
+import { renderMarkdown } from "./report/markdown.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
 import { runPatch } from "./patch/index.js";
@@ -22,7 +23,7 @@ export interface GlobalOptions {
   color: boolean;
 }
 
-export const OUTPUT_FORMATS = ["text", "json", "sarif", "html"] as const;
+export const OUTPUT_FORMATS = ["text", "json", "sarif", "md", "html"] as const;
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
 function parseFormats(v: string): OutputFormat[] {
@@ -136,7 +137,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--approve-head", "approve the head config's hash", false)
     .option("--no-probe", "skip the change experiment (CHG-003)")
     .option("--no-tests", "do not run the repo's tests: coverage not measured (cov = 100 %), probe skipped")
-    .option("--format <list>", "comma-separated output formats (text, json, sarif, html); overrides output.formats", parseFormats)
+    .option("--format <list>", "comma-separated output formats (text, json, sarif, md, html); overrides output.formats", parseFormats)
     .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; tests: boolean; format?: OutputFormat[] }) => {
       if (o.approve && o.approveHead) throw new InvalidArgumentError("--approve and --approve-head are mutually exclusive");
       result = {
@@ -259,6 +260,8 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
   const formats: readonly string[] = p.formats ?? result.config.config.output.formats;
   if (p.global.json) {
     process.stdout.write(reportText(result.report));
+  } else if (p.formats?.includes("md") && !formats.includes("text")) {
+    process.stdout.write(renderMarkdown(result.report));   // `--format md` alone prints the comment body
   } else if (formats.includes("text")) {
     const color = shouldUseColor({ color: p.global.color, env: process.env, isTTY: process.stdout.isTTY === true });
     process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON) }));
