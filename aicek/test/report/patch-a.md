@@ -18,4 +18,4 @@ Not checked: 0
 **Coverage** measured
 
 ---
-<sub>aicek 0.1.0 · config `aicek.yml@a3f9` · rerun: `aicek verify 1b2c3d1b2c3d1b2c3d1b2c3d1b2c3d1b2c3d1b2c..9e8d7c9e8d7c9e8d7c9e8d7c9e8d7c9e8d7c9e8d`</sub>
+<sub>aicek 0.1.0 · config `aicek.yml@a3f9` · rerun: `aicek verify 1b2c3d1b2c3d..9e8d7c9e8d7c`</sub>

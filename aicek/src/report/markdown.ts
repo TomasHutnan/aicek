@@ -48,9 +48,9 @@ const FORMULAS: Record<string, string> = { crap_dup_sites: "Σ CRAP(m) × (1 + d
 function rerunCommand(r: Report): string {
   switch (r.input.mode) {
     case "diff":
-      return `aicek verify ${r.input.base ?? "?"}..${r.input.head}`;
+      return `aicek verify ${(r.input.base ?? "?").slice(0, 12)}..${r.input.head.slice(0, 12)}`;
     case "at":
-      return `aicek verify at ${r.input.head}`;
+      return `aicek verify at ${r.input.head.slice(0, 12)}`;
     default:
       return "aicek verify";
   }
@@ -78,9 +78,11 @@ function findingTable(r: Report): string[] {
   return out;
 }
 
-function evidenceBlock(f: Finding, n: number): string[] {
+function evidenceBlock(r: Report, f: Finding, n: number): string[] {
   const lines: string[] = [];
-  for (const e of f.evidence) lines.push(clip(evidenceText(e)).replace(/\s+/g, " "));
+  const hasProbe = f.subject !== undefined && r.probes.some((p) => p.policy === f.subject);
+  // The probe row is in the owner's table; don't print it twice.
+  for (const e of f.evidence.filter((x) => !(hasProbe && x.kind === "probe"))) lines.push(clip(evidenceText(e)).replace(/\s+/g, " "));
   if (f.fix) lines.push(`fix: ${clip(f.fix).replace(/\s+/g, " ")}`);
   if (lines.length === 0) return [];
   const rule = f.subject ? `${f.rule} ${f.subject}` : f.rule;
@@ -140,7 +142,7 @@ export function renderMarkdown(r: Report): string {
     let shown = 0;
     r.findings.forEach((f, i) => {
       if (f.severity !== "blocker" || shown >= MD_MAX_DETAILS) return;
-      const block = evidenceBlock(f, i + 1);
+      const block = evidenceBlock(r, f, i + 1);
       if (block.length > 0) {
         lines.push(...block, "");
         shown++;
