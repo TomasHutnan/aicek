@@ -94,7 +94,7 @@ const gateSchema = z
 
 const outputSchema = z
   .strictObject({
-    formats: z.array(z.enum(["text", "json", "sarif", "html"])).min(1).default(["text", "json", "sarif"]),
+    formats: z.array(z.enum(["text", "json", "sarif", "md", "html"])).min(1).default(["text", "json", "sarif"]),
     dir: z.string().min(1).default(".aicek/"),
   })
   .prefault({});
