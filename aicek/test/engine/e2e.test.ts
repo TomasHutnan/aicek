@@ -1,0 +1,100 @@
+/**
+ * End to end: the real CLI (`node dist/cli.js verify main..<branch>`) on the generated demo repo,
+ * compared with the goldens. What this build can't produce yet is masked by the switches in demo.ts.
+ */
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { assertMatchesGolden, checkConsistency } from "../golden/compare.js";
+import { AICEK, expectedGolden, makeDemo, readReport, runCli, snapshotDigest, withoutPendingNotes, type DemoRepo } from "./demo.js";
+
+const BRANCHES = ["patch-a", "patch-b", "edit-config"] as const;
+const TIMEOUT = 180_000;
+
+let demo: DemoRepo;
+const timings: string[] = [];
+
+beforeAll(() => {
+  execFileSync(process.execPath, [join(AICEK, "node_modules", "typescript", "bin", "tsc"), "-p", "tsconfig.json"], { cwd: AICEK, stdio: "ignore" });
+  demo = makeDemo();
+}, TIMEOUT);
+
+afterAll(() => {
+  if (timings.length > 0) process.stdout.write(`verify runtimes: ${timings.join(", ")}\n`);
+  demo?.cleanup();
+});
+
+describe.each(BRANCHES)("verify main..%s", (branch) => {
+  it("matches the golden, exits with its verdict, and --verify passes", () => {
+    const { path, report: expected } = expectedGolden(branch, demo.work);
+
+    const first = runCli(demo, ["verify", `main..${branch}`, "--verify"]);
+    timings.push(`${branch} --verify ${Math.round(first.ms)} ms`);
+    expect(first.stderr).toMatch(/--verify: 2 runs, identical report sha256 [0-9a-f]{64}/);
+    expect(first.code).toBe(expected.verdict === "PASS" ? 0 : 1);
+
+    const a = readReport(demo);
+    assertMatchesGolden(withoutPendingNotes(a.report), path);
+    expect(checkConsistency(a.report, { failOn: "blocker", columns: { canDispatch: ["portal", "api", "batch"] } })).toEqual([]);
+    expect(first.stdout).toContain(`report:   .aicek/report.json  sha256 `);
+
+    // Byte-identical across separate processes, and the cached snapshots stay as they were.
+    const before = snapshotDigest(demo);
+    const second = runCli(demo, ["verify", `main..${branch}`]);
+    timings.push(`${branch} ${Math.round(second.ms)} ms`);
+    expect(second.code).toBe(first.code);
+    expect(readReport(demo).text).toBe(a.text);
+    expect(snapshotDigest(demo)).toBe(before);
+  }, TIMEOUT);
+});
+
+describe("verify flags", () => {
+  it("--approve-head downgrades GATE-001 to info and passes edit-config", () => {
+    const r = runCli(demo, ["verify", "main..edit-config", "--approve-head"]);
+    expect(r.code).toBe(0);
+    const { report } = readReport(demo);
+    expect(report.verdict).toBe("PASS");
+    expect(report.config.approved).toBe(report.config.hash);
+    expect(report.findings.map((f) => [f.rule, f.severity, f.message, f.fix])).toEqual([["GATE-001", "info", "approved", undefined]]);
+  }, TIMEOUT);
+
+  it("--approve with a wrong hash approves nothing", () => {
+    const r = runCli(demo, ["verify", "main..edit-config", "--approve", "0".repeat(64)]);
+    expect(r.code).toBe(1);
+    const { report } = readReport(demo);
+    expect(report.config.approved).toBeUndefined();
+    expect(report.findings[0]?.severity).toBe("blocker");
+  }, TIMEOUT);
+
+  it("--json prints exactly report.json; --no-probe is declared in notChecked", () => {
+    const r = runCli(demo, ["--json", "verify", "main..patch-a", "--no-probe", "--format", "json"]);
+    expect(r.code).toBe(0);
+    const { text, report } = readReport(demo);
+    expect(r.stdout).toBe(text);
+    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-probe)" });
+  }, TIMEOUT);
+
+  it("--format text without sarif writes report.json only; --fail-on high is accepted", () => {
+    const r = runCli(demo, ["--no-color", "verify", "main..patch-a", "--format", "text", "--fail-on", "high"]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toMatch(/^aicek verify [0-9a-f]{40}\.\.[0-9a-f]{40}/);
+  }, TIMEOUT);
+
+  it("errors are one line and exit 2", () => {
+    for (const args of [["verify", "main..no-such-branch"], ["--config", "missing.yml", "verify", "main..patch-a"], ["--config", "../x.yml", "verify", "main..patch-a"]]) {
+      const r = runCli(demo, args);
+      expect(r.code, args.join(" ")).toBe(2);
+      expect(r.stderr.trimEnd().split("\n"), args.join(" ")).toHaveLength(1);
+      expect(r.stderr).toMatch(/^aicek: /);
+    }
+  }, TIMEOUT);
+
+  it("full scans run (at <commit>)", () => {
+    const r = runCli(demo, ["verify", "at", "patch-b"]);
+    expect(r.code).toBe(0);
+    const { report } = readReport(demo);
+    expect(report.input.mode).toBe("at");
+    expect(report.input.base).toBeUndefined();
+    expect(report.coverage.base).toBeUndefined();
+  }, TIMEOUT);
+});

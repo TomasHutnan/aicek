@@ -69,3 +69,11 @@ describe("exit codes", () => {
     expect(await main(["-V"])).toBe(0);
   });
 });
+
+describe("verify --format", () => {
+  it("parses a comma list and rejects unknown formats", () => {
+    expect(parseCli(["verify", "--format", "text,sarif"])).toMatchObject({ formats: ["text", "sarif"] });
+    expect(parseCli(["verify"])).not.toHaveProperty("formats");
+    expect(() => parseCli(["verify", "--format", "pdf"])).toThrow(/unknown format/);
+  });
+});
