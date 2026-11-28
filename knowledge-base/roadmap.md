@@ -43,7 +43,8 @@ Updated after every merge. Branches live in `.worktrees/`.
 | M1 W4 probe CHG-003 | `feat/probe` | **merged** (golden probes match for A and B; Gemini: nested-site loss and prototype-key bug fixed; B probe ≈ 2.2 s) |
 | M1 engine + `verify` wiring | `feat/engine` | **merged** (all modes and flags; goldens match with policy/probe masked) |
 | M1 plug policy rules + probe into engine, `probe --site` | `feat/integrate` | **merged**: `verify` reproduces all three goldens end to end (A exit 0 score 4, B exit 1 score 36 + owner's table, edit-config exit 1); Gemini: probe/handler label mismatch fixed |
-| Generated per-site fixes; config `fix` → `hint` | `feat/fix-gen` | in progress |
+| Generated per-site fixes; config `fix` → `hint` | `feat/fix-gen` | **merged** (fix + `edits` from the AST, SARIF fixes; Gemini: shadowing bug fixed; terminal probe row/failure lines fixed) |
+| UI sample data for the designer | — | `aicek-ui-sample-data.zip` in the repo root (git-excluded): real reports for A, B, edit-config (+approved), a synthetic large report, proposed shapes |
 | UX brief for the HTML report | — | written for the designer: [Claude doc](https://claude.ai/artifact/TS2Np9ySFeBUuSAevXv4rM) (private until shared) |
 
 **Waiting for the user (publishing):**
