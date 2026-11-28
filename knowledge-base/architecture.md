@@ -70,11 +70,15 @@ type PolicyCheckCode = "CHG-002" | "DUP-001" | "CHG-003";
 const EXIT = { PASS: 0, FAIL: 1, ERROR: 2 } as const;
 
 // Source
-interface ChangedFile { path: string; status: "added" | "modified" | "deleted" | "renamed"; oldPath?: string }
+interface ChangedFile {
+  path: string; status: "added" | "modified" | "deleted" | "renamed"; oldPath?: string;
+  addedLines?: [number, number][];   // diff mode: head-side changed line ranges (inclusive, 1-based) from `git diff -U0` hunks
+}
 interface Snapshot { ref: string; commit: string | null; treeHash: string; dir: string }   // dir is absolute, never in the report
 
 // Facts (src/facts/ → rules, probe, score). All arrays sorted by (file, line, column, id).
 interface Loc { file: string; line: number; column: number }
+interface CoverageLines { files: ReadonlyMap<string, { lines: ReadonlyMap<number, number> }> }   // DA hits; LcovData satisfies it
 interface Span { file: string; startLine: number; endLine: number }
 type CondNode =
   | { op: "atom"; atom: string }            // canonical atom, e.g. "Order.ready"
@@ -105,7 +109,8 @@ interface TestFact {
   file: string; id: string;      // `${file}#${describe path} > ${name}`
   describePath: string[]; name: string; loc: Loc;
   modifier: "skip" | "only" | "todo" | "fails" | null;
-  assertions: { loc: Loc; text: string; matcher: string; negated: boolean }[];
+  assertions: { loc: Loc; text: string; matcher: string; negated: boolean }[];   // written directly in the test body
+  asserts: boolean | null;       // any assertion in the body or in local helpers it calls (<= 2 hops); null = no function body
 }
 interface Facts {
   snapshot: { ref: string; treeHash: string };
@@ -141,6 +146,7 @@ interface RuleContext<C> {
   baseDir?: string; headDir: string;
   diff: ChangedFile[];           // sorted by path
   checked: string[];             // sorted checked set
+  coverage?: CoverageLines | null;    // head LCOV when coverage was measured; absent/null = not measured or the run failed
 }
 interface RuleKind<C> {
   kind: string; version: string;

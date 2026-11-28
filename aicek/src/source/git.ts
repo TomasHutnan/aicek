@@ -133,6 +133,41 @@ export async function changedFiles(repoRoot: string, baseCommit: string, headCom
   return parseNameStatus(out);
 }
 
+/**
+ * Head-side changed line ranges per head path, from `git diff -U0` hunk headers
+ * (`@@ -a,b +c,d @@`: d = 0 is a pure deletion and contributes nothing). Exported for tests.
+ */
+export function parseHunks(out: string): Map<string, [number, number][]> {
+  const res = new Map<string, [number, number][]>();
+  let cur: [number, number][] | null = null;
+  for (const line of out.split("\n")) {
+    if (line.startsWith("+++ ")) {
+      const p = line.slice(4).replace(/\t.*$/, "");
+      if (p === "/dev/null") cur = null;
+      else {
+        cur = [];
+        res.set(p.startsWith("b/") ? p.slice(2) : p, cur);
+      }
+      continue;
+    }
+    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (!m || !cur) continue;
+    const start = Number(m[1]);
+    const count = m[2] === undefined ? 1 : Number(m[2]);
+    if (count > 0) cur.push([start, start + count - 1]);
+  }
+  return res;
+}
+
+/** Changed head lines per head path between two commits (`-U0`, same rename detection as changedFiles). */
+export async function changedLines(repoRoot: string, baseCommit: string, headCommit: string): Promise<Map<string, [number, number][]>> {
+  const out = await git(repoRoot, [
+    "-c", "core.quotepath=false", "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "-M", "-l0",
+    "--src-prefix=a/", "--dst-prefix=b/", "--end-of-options", baseCommit, headCommit,
+  ]);
+  return parseHunks(out);
+}
+
 /** Every file path in a commit's tree, sorted byte-wise (submodules excluded). */
 export async function filesAt(repoRoot: string, commit: string): Promise<string[]> {
   const out = await git(repoRoot, ["ls-tree", "-r", "-z", "--full-tree", "--end-of-options", commit]);

@@ -78,8 +78,21 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | TST-002 | A changed line can change without any test failing | Stryker on changed lines | next |
 | TST-003 | New entry point without a test | Call graph + test map | later |
 | TST-004 | Code changed without a matching test change | Diff rule | later |
-| TST-005 | Changed lines that no test executes (diff coverage) | lcov + diff | next |
+| TST-006 | A test added or changed in the diff makes no assertion (default `medium`, `builtins.empty_tests`) | AST facts (`TestFact.asserts`) | **MVP** |
+| TST-005 | Changed lines that no test executes (diff coverage). Only when coverage was measured; one finding per function, default `low` (`builtins.diff_coverage`) | LCOV + diff hunks + function spans | **MVP** |
 | COV-001 | A scored function without coverage data (no LCOV, file not in it, or no instrumentable lines). Severity `info`, never fails; the function counts 0 % in CRAP ([score.md](score.md#resolved-in-the-implementation-aicek-src-score)) | lcov + facts | **MVP** |
+
+### TST-006 and TST-005 details
+**TST-006 (test without assertions).** A head test in a changed test file whose body makes no assertion. Following local helpers: calls to a function declared in the same file (declaration, or `const f = () => …` / `function` expression, by plain name) are searched too, up to 2 hops. An assertion is: `expect(…)` / `expect.soft` / `expect.poll` / `expect.assertions` / `expect.hasAssertions` / `expectTypeOf`, any `assert(…)` / `assert.*` / `assertXyz(…)` call, a `.should` property, a `.expect(…)` method call (supertest), or an AVA-style `t.<is|not|deepEqual|true|false|truthy|falsy|throws|throwsAsync|notThrows|notThrowsAsync|pass|fail|assert|snapshot|regex|like|…>(…)`. Snapshots (`toMatchSnapshot` …) are assertions through `expect(…)`.
+- "Added or changed": the test has no base counterpart (added), or its base counterpart asserted (`TestFact.asserts` was `true`) and the head does not. A test that was already empty at base is pre-existing (`only_new` drops it). A test whose directly written assertions dropped (base count > head count) is TST-001's finding, not repeated here.
+- Not reported: `.skip` / `.todo` tests (TST-001's business) and a test with no function body. `.each` tests are checked like others.
+- Message: `test "<describe > name>" makes no assertion`; line = the test call. Declared limit: a helper imported from another file, passed as a value or called dynamically is not followed, so a test that asserts only through one is reported (the severity is `medium` for that reason).
+- Diff mode only.
+
+**TST-005 (changed lines no test runs).** Only when coverage was measured (`metrics.coverage` set and no `--no-tests`) and in diff mode. For each changed file matching `source` (not `tests`, not deleted), the changed lines are the head-side lines of `git diff -U0` (added or modified, from the hunk headers, so no text search). A changed line counts when LCOV has a `DA` record for it (instrumented) with 0 hits; lines without a `DA` record are ignored (comments, types, braces).
+- Grouping: by the innermost function whose span contains the line (`FunctionFact`), top-level lines per file (`<module>`). One finding per group, line = the first uncovered line, message `N changed lines in <fn> never run by a test (lines 5–7)` (ranges merged, comma-separated), symbol = the function id.
+- A file with no LCOV record gets no TST-005 finding: COV-001 already says "file not in LCOV" for its functions.
+- Severity `builtins.diff_coverage` (default `low`; `false` switches it off). No fix.
 
 ## GATE: the gate's own integrity (requested by the owner)
 | ID | Rule | Check | Priority |

@@ -36,13 +36,15 @@ import { conditionCloneRule } from "./rules/own/condition-clone.js";
 import { dupSitesByFunction, policyNotChecked, policySitesIn, within } from "./rules/own/policy.js";
 import { replaySite, runProbe, type ProbeSite, type ReplayOutput } from "./probe/index.js";
 import { testTamper, TST_RULE } from "./rules/own/test-tamper.js";
+import { emptyTest, EMPTY_TEST_RULE } from "./rules/own/empty-test.js";
+import { diffCoverage, DIFF_COVERAGE_RULE } from "./rules/own/diff-coverage.js";
 import { astGrep } from "./rules/conventions/ast-grep.js";
 import { depCruise } from "./rules/conventions/dependency-cruiser.js";
 import { depsOf } from "./rules/conventions/common.js";
 import { runCoverage, scoreDetail, scoreFindingOptions, scoreFindings, type CoverageResult } from "./score/index.js";
 import { checkedSet, readSnapshotFile, reportInput, resolveInput, type InputSpec, type ResolvedInput } from "./source/index.js";
 import {
-  emptyFacts, type Facts, type Finding, type NotChecked, type ProbeResult, type Report, type RuleContext, type RuleInstance,
+  emptyFacts, type CoverageLines, type Facts, type Finding, type NotChecked, type ProbeResult, type Report, type RuleContext, type RuleInstance,
   type RuleKind, type Severity, type Snapshot,
 } from "./types.js";
 import { splitCommand } from "./util/exec.js";
@@ -72,6 +74,8 @@ export type Registry = ReadonlyMap<string, RegistryEntry>;
 export const KIND = {
   gate: "gate-integrity",                 // GATE-001
   testTamper: "test-tamper",              // TST-001
+  emptyTest: "empty-test",                // TST-006
+  diffCoverage: "diff-coverage",          // TST-005
   delegation: "policy-delegation",        // CHG-002, one instance per policy
   conditionClone: "condition-clone",      // DUP-001, one instance per policy
   astGrep: "ast-grep",                    // conventions.<name> with `uses: ast-grep`
@@ -86,6 +90,8 @@ export interface ConventionRuleConfig extends ConventionConfig { name: string }
 export const DEFAULT_REGISTRY: Registry = new Map<string, RegistryEntry>([
   [KIND.gate, { rule: gateIntegrity, scope: "diff" }],
   [KIND.testTamper, { rule: testTamper, scope: "diff" }],
+  [KIND.emptyTest, { rule: emptyTest, scope: "diff" }],
+  [KIND.diffCoverage, { rule: diffCoverage, scope: "diff" }],
   [KIND.delegation, { rule: delegationRule, scope: "state" }],         // CHG-002
   [KIND.conditionClone, { rule: conditionCloneRule, scope: "state" }], // DUP-001
   // Convention adapters: the pinned binaries run on the snapshot; their installed versions go into tool.deps.
@@ -270,7 +276,7 @@ const CONVENTION_KIND: Record<ConventionConfig["uses"], string> = {
 
 /**
  * Rule instances in config order: policies (CHG-002, DUP-001 each), conventions, then builtins
- * (TST-001, GATE-001). GATE-001 is planned in diff mode with `gateSev` even when the head config
+ * (TST-001, TST-006, TST-005, GATE-001). GATE-001 is planned in diff mode with `gateSev` even when the head config
  * switches it off, because only the base config may do that (gate.ts gateSeverity).
  */
 export function planRules(config: AicekConfig, opts: { mode: ResolvedInput["mode"]; gateSev: Severity | null; gate: GateRuleConfig }): PlannedRule[] {
@@ -289,6 +295,14 @@ export function planRules(config: AicekConfig, opts: { mode: ResolvedInput["mode
   const tst = config.builtins.test_tampering;
   if (opts.mode === "diff" && tst !== false) {
     out.push({ kind: KIND.testTamper, instance: { id: TST_RULE, severity: tst, config: {} }, source: "builtins.test_tampering" });
+  }
+  const empty = config.builtins.empty_tests;
+  if (opts.mode === "diff" && empty !== false) {
+    out.push({ kind: KIND.emptyTest, instance: { id: EMPTY_TEST_RULE, severity: empty, config: {} }, source: "builtins.empty_tests" });
+  }
+  const dcov = config.builtins.diff_coverage;
+  if (opts.mode === "diff" && dcov !== false) {
+    out.push({ kind: KIND.diffCoverage, instance: { id: DIFF_COVERAGE_RULE, severity: dcov, config: {} }, source: "builtins.diff_coverage" });
   }
   if (opts.mode === "diff" && opts.gateSev !== null) {
     out.push({ kind: KIND.gate, instance: { id: GATE_RULE, severity: opts.gateSev, config: opts.gate }, source: "builtins.gate_integrity" });
@@ -363,6 +377,7 @@ async function runRule(
   head: Side,
   baseDir: string | undefined,
   diff: ResolvedInput["diff"],
+  coverage?: CoverageLines | null,
 ): Promise<Finding[]> {
   const parsed = entry.rule.configSchema.safeParse(planned.instance.config);
   if (!parsed.success) throw new ToolError(`${planned.source}: rule ${entry.rule.kind} rejected its config: ${parsed.error.issues[0]?.message ?? "invalid"}`);
@@ -375,6 +390,7 @@ async function runRule(
     headDir: head.dir,
     diff,
     checked: head.checked,
+    ...(coverage ? { coverage } : {}),
   };
   return entry.rule.check(ctx);
 }
@@ -491,7 +507,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
       continue;
     }
     try {
-      findings.push(...(await runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff)));
+      findings.push(...(await runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff, covHead.lcov)));
     } catch (e) {
       // A rule that can't run on this input is declared, not guessed: no findings, verdict unaffected.
       if (!(e instanceof NotCheckedError)) throw e;

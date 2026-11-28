@@ -243,8 +243,10 @@ export function checkedNotes(base: AicekConfig | null, head: AicekConfig | null)
     const h = show(head.conventions[name]);
     if (b !== h) notes.push(`convention ${name}: before ${b}; after ${h}`);
   }
-  const toggles: [string, "test_tampering" | "gate_integrity"][] = [
+  const toggles: [string, "test_tampering" | "gate_integrity" | "empty_tests" | "diff_coverage"][] = [
     ["TST-001", "test_tampering"],
+    ["TST-006", "empty_tests"],
+    ["TST-005", "diff_coverage"],
     ["GATE-001", "gate_integrity"],
   ];
   for (const [code, key] of toggles) {
