@@ -75,6 +75,7 @@ describe("vitest JSON", () => {
       status: "ran",
       results: { portal: "PASS", api: "FAIL", batch: "FAIL" },
       testsPerColumn: { portal: 1, api: 2, batch: 1 },
+      otherTitles: [],
       failures: [
         { column: "api", test: "tests/requirements/label.req.ts#api > rejects", input: "rejects", expected: "rejected", actual: "dispatched" },
         { column: "batch", test: "tests/requirements/label.req.ts#batch > rejects", input: "rejects", expected: "rejected", actual: "dispatched" },
