@@ -73,6 +73,8 @@ describe("golden reports", () => {
     expect(a).toMatchObject({ base: 0, head: 2 * risk(2, 100, 0, 1) });
     expect(b).toMatchObject({ base: 0, head: 2 * risk(3, 100, 1, 3) });
     expect([a.head, b.head, e.head]).toEqual([4, 36, 0]);
+    // patch-c: the drifted copy is an edit site, so apiDispatch is CRAP 2 × (1 + 1) × 2 sites; batchDispatch delegates.
+    expect(loadGolden(goldenUrl("patch-c")).score).toMatchObject({ base: 0, head: risk(2, 100, 1, 2) + risk(2, 100, 0, 1) });
   });
 });
 

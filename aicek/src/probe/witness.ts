@@ -15,7 +15,7 @@ import { byteCompare } from "../util/sort.js";
 import { runRequirementTests, Workspace } from "./run.js";
 
 export interface WitnessFile {
-  /** Repo-relative, `<output dir>/witness/<fp8>.test.ts`. */
+  /** Repo-relative, `<output dir>/witness/<fp12>.test.ts`. */
   path: string;
   text: string;
 }

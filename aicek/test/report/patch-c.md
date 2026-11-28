@@ -1,7 +1,7 @@
 <!-- aicek-report -->
-## ❌ FAIL · aicek change-risk score 4
+## ❌ FAIL · aicek change-risk score 10
 
-**Score** base 0 → head 4 (+4) · formula `Σ CRAP(m) × (1 + dup(m)) × sites(m)` · decision `51f0c251f0c2`
+**Score** base 0 → head 10 (+10) · formula `Σ CRAP(m) × (1 + dup(m)) × sites(m)` · decision `51f0c251f0c2`
 
 **Findings** 2 blocker · 0 high · 0 medium · 0 low
 
@@ -28,7 +28,7 @@ fix: call canDispatch(…) instead of repeating its condition
 counterexample: { hold: true, ready: true }
 src/api.ts:5 dispatches, canDispatch says no
 inside the api handler
-confirmed by running .aicek/witness/3a607ec1.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it
+confirmed by running .aicek/witness/3a607ec13b08.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it
 fix: if (!canDispatch(o)) return reject(o);
 ```
 

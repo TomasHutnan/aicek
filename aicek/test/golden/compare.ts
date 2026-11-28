@@ -274,10 +274,13 @@ export function checkConsistency(r: Report, opts: ConsistencyOptions): string[] 
       const order = p.columns.indexOf(a.column) - p.columns.indexOf(b.column) || byteCompare(a.test, b.test);
       if (order > 0) out.push(`${where}: failures[${i}] is out of order`);
     }
-    // A policy finding's site count is the probe's number of decision sites.
+    // A policy finding's site count is the probe's number of decision sites; drifted copies (DUP-002) are
+    // edit sites the probe can't inject into, so DUP-002 findings add them.
+    const drifted = r.findings.filter((f) => f.rule === "DUP-002" && f.subject === p.policy).length;
     for (const f of r.findings) {
-      if (f.subject === p.policy && f.cost && f.cost.sites !== p.matrix.length) {
-        out.push(`${where}: finding ${f.rule} ${f.file}:${f.line} cost.sites ${f.cost.sites} != ${p.matrix.length} sites`);
+      const want = f.rule === "DUP-002" ? p.matrix.length + drifted : p.matrix.length;
+      if (f.subject === p.policy && f.cost && f.cost.sites !== want) {
+        out.push(`${where}: finding ${f.rule} ${f.file}:${f.line} cost.sites ${f.cost.sites} != ${want} sites`);
       }
     }
   }

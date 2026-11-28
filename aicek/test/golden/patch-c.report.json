@@ -44,7 +44,7 @@
     },
     {
       "cost": {
-        "sites": 1
+        "sites": 2
       },
       "edits": [
         {
@@ -94,7 +94,7 @@
         },
         {
           "kind": "note",
-          "message": "confirmed by running .aicek/witness/3a607ec1.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it"
+          "message": "confirmed by running .aicek/witness/3a607ec13b08.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it"
         }
       ],
       "file": "src/api.ts",
@@ -166,9 +166,9 @@
   "score": {
     "base": 0,
     "coverage": "measured",
-    "delta": 4,
+    "delta": 10,
     "formula": "crap_dup_sites",
-    "head": 4
+    "head": 10
   },
   "tool": {
     "deps": {

@@ -8,7 +8,7 @@ The files are pretty-printed with sorted keys. The comparison is structural, so 
 | :--- | :--- | :--- | :--- |
 | `patch-a.report.json` | `patch-a` (main + `demo/patches/A.diff`) | PASS | 0 → 4 |
 | `patch-b.report.json` | `patch-b` (main + `demo/patches/B.diff`) | FAIL, 2 × CHG-002 | 0 → 36 |
-| `patch-c.report.json` | `patch-c` (main + `demo/patches/C.diff`) | FAIL, CHG-002 + DUP-002 | 0 → 4 |
+| `patch-c.report.json` | `patch-c` (main + `demo/patches/C.diff`) | FAIL, CHG-002 + DUP-002 | 0 → 10 |
 | `edit-config.report.json` | `edit-config` (main + `demo/patches/edit-config.diff`) | FAIL, GATE-001 | 0 → 0 |
 
 ## Masking rule
@@ -88,6 +88,6 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
 **patch-c** (written from the engine's output, then read through; not hand-derived)
 - `src/api.ts` inlines `!o.ready` and forgets `hold`; `src/batch.ts` delegates. The repo's tests pass because `tests/api.spec.ts` has no hold case.
 - CHG-002 at the handler start (`src/api.ts:4`): no inline copy equivalent to the policy, no call path to it.
-- DUP-002 at `src/api.ts:5`: counterexample `{ hold: true, ready: true }` (copy doesn't reject, `canDispatch` says no), confirmed by the generated witness test. The evidence message names `.aicek/witness/<fp8>.test.ts`; `fp8` is the first 8 hex characters of the (masked) fingerprint, so it is pinned here.
-- Score 4: the drifted copy is not a decision site of the policy (not equivalent), so no dup/sites factor; both handlers have complexity 2.
+- DUP-002 at `src/api.ts:5`: counterexample `{ hold: true, ready: true }` (copy doesn't reject, `canDispatch` says no), confirmed by the generated witness test. The evidence message names `.aicek/witness/<fp12>.test.ts`; `fp12` is the first 12 hex characters of the (masked) fingerprint, so it is pinned here.
+- Score 10: the drifted copy is an edit site (score.md), so `apiDispatch` has dup 1 and sites 2: CRAP 2 × 2 × 2 = 8; `batchDispatch` is 2 (delegates).
 - Probe: one-edit row portal PASS, api FAIL, batch PASS; `sitesNeeded` 1. Two `notChecked` entries because no single-site edit reaches api (its copy is not an injectable site).
