@@ -4,7 +4,13 @@
  */
 import { pathToFileURL } from "node:url";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
+import { posix } from "node:path";
+import { reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
+import { exitCodeFor } from "./report/assemble.js";
+import { renderTerminal, shouldUseColor } from "./report/terminal.js";
+import { REPORT_JSON } from "./report/write.js";
+import { repoRootOf } from "./source/git.js";
 import { EXIT, type ExitCode, type Severity } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
 
@@ -12,6 +18,18 @@ export interface GlobalOptions {
   config: string;
   json: boolean;
   color: boolean;
+}
+
+export const OUTPUT_FORMATS = ["text", "json", "sarif", "html"] as const;
+export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
+
+function parseFormats(v: string): OutputFormat[] {
+  const items = v.split(",").map((s) => s.trim()).filter((s) => s !== "");
+  for (const f of items) {
+    if (!(OUTPUT_FORMATS as readonly string[]).includes(f)) throw new InvalidArgumentError(`unknown format ${f} (expected ${OUTPUT_FORMATS.join(", ")})`);
+  }
+  if (items.length === 0) throw new InvalidArgumentError("--format needs at least one format");
+  return [...new Set(items)] as OutputFormat[];
 }
 
 export type VerifyTarget =
@@ -29,6 +47,7 @@ export type ParsedCommand =
       approve?: string;
       approveHead: boolean;
       probe: boolean;                 // false with --no-probe
+      formats?: OutputFormat[];       // --format, overrides output.formats
     }
   | { cmd: "probe"; global: GlobalOptions; site: { file: string; line: number }; target: VerifyTarget }
   | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number }
@@ -113,7 +132,8 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--approve <hash>", "approve a config change for GATE-001")
     .option("--approve-head", "approve the head config's hash", false)
     .option("--no-probe", "skip the change experiment (CHG-003)")
-    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean }) => {
+    .option("--format <list>", "comma-separated output formats (text, json, sarif, html); overrides output.formats", parseFormats)
+    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; format?: OutputFormat[] }) => {
       if (o.approve && o.approveHead) throw new InvalidArgumentError("--approve and --approve-head are mutually exclusive");
       result = {
         cmd: "verify",
@@ -124,6 +144,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         ...(o.approve ? { approve: o.approve } : {}),
         approveHead: o.approveHead,
         probe: o.probe,
+        ...(o.format ? { formats: o.format } : {}),
       };
     });
 
@@ -203,6 +224,35 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
   return result;
 }
 
+/**
+ * `aicek verify`: run the engine on the repo containing the current directory, write the outputs,
+ * print the terminal view (or the report JSON with --json) and map the verdict to 0/1.
+ */
+async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<ExitCode> {
+  const repoRoot = await repoRootOf(process.cwd());
+  const result = await verify({
+    repoRoot,
+    target: p.target,
+    configPath: p.global.config,
+    ...(p.failOn ? { failOn: p.failOn } : {}),
+    ...(p.approve ? { approve: p.approve } : {}),
+    approveHead: p.approveHead,
+    probe: p.probe,
+    selfCheck: p.selfCheck,
+    ...(p.formats ? { formats: p.formats } : {}),
+  });
+  const formats: readonly string[] = p.formats ?? result.config.config.output.formats;
+  if (p.global.json) {
+    process.stdout.write(reportText(result.report));
+  } else if (formats.includes("text")) {
+    const color = shouldUseColor({ color: p.global.color, env: process.env, isTTY: process.stdout.isTTY === true });
+    process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON) }));
+  }
+  if (formats.includes("html")) process.stderr.write("aicek: html output is not implemented yet; skipped\n");
+  if (result.selfCheck) process.stderr.write(`aicek: --verify: 2 runs, identical report sha256 ${result.selfCheck[0]}\n`);
+  return exitCodeFor(result.report);
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -219,13 +269,15 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
       case "version":
         process.stdout.write(parsed.output);
         return EXIT.PASS;
+      case "verify":
+        return await runVerify(parsed);
       default:
         process.stderr.write(`aicek ${parsed.cmd}: not implemented\n`);
         return EXIT.ERROR;
     }
   } catch (e) {
     if (e instanceof ConfigError || e instanceof ToolError) {
-      process.stderr.write(`aicek: ${e.message}\n`);
+      process.stderr.write(`aicek: ${e.message.split("\n")[0] ?? ""}\n`);
       return EXIT.ERROR;
     }
     process.stderr.write(`aicek: internal error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
