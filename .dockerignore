@@ -1,0 +1,9 @@
+**/node_modules
+.worktrees
+.git
+knowledge-base
+**/dist
+**/coverage
+.env
+.env.*
+!.env.example
