@@ -124,10 +124,15 @@ export function decisionHash(report: Pick<Report, "verdict" | "score" | "finding
   return canonicalHash({ verdict: report.verdict, score: report.score, decisions });
 }
 
-function assertRelative(path: string, what: string): void {
-  if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.includes("\\")) {
-    throw new ToolError(`${what} must be a repo-relative path with '/', got ${path}`);
-  }
+/** Throws unless `path` is a non-empty repo-relative path with `/` and no `.`/`..`/empty segments or drive letter. */
+export function assertRelative(path: string, what: string): void {
+  const bad =
+    path === "" ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    /^[A-Za-z]:/.test(path) ||
+    path.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
+  if (bad) throw new ToolError(`${what} must be a repo-relative path with '/', got ${JSON.stringify(path)}`);
 }
 
 /**
@@ -137,6 +142,7 @@ function assertRelative(path: string, what: string): void {
 export function finalizeReport(partial: PartialReport, opts: FinalizeOptions): Report {
   for (const f of partial.findings) {
     assertRelative(f.file, `finding ${f.rule} file`);
+    for (const e of f.evidence) if (e.loc) assertRelative(e.loc.file, `finding ${f.rule} evidence file`);
     if (!/^[0-9a-f]{64}$/.test(f.fingerprint)) throw new ToolError(`finding ${f.rule} at ${f.file}:${f.line} has no sha256 fingerprint`);
   }
   let findings = sortFindings(partial.findings);

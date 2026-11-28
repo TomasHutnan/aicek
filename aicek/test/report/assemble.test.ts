@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  assertRelative,
   computeVerdict,
   decisionHash,
   exitCodeFor,
@@ -96,6 +97,18 @@ describe("verdict", () => {
   it("gives the demo verdicts", () => {
     expect(reportA().verdict).toBe("PASS");
     expect(reportB().verdict).toBe("FAIL");
+  });
+  it("rejects non-relative finding and evidence paths", () => {
+    for (const bad of ["", "/abs/a.ts", "src\\a.ts", "C:/a.ts", "c:a.ts", "../a.ts", "src/../a.ts", "./a.ts", "src//a.ts", "src/"]) {
+      expect(() => assertRelative(bad, "x"), bad).toThrow(/repo-relative/);
+      const p = partialB();
+      p.findings[0]!.file = bad;
+      expect(() => finalizeReport(p, { gate: GATE }), bad).toThrow(/repo-relative/);
+      const q = partialB();
+      q.findings[0]!.evidence[0]!.loc!.file = bad;
+      expect(() => finalizeReport(q, { gate: GATE }), bad).toThrow(/evidence file/);
+    }
+    for (const ok of ["a.ts", "src/orders/policy.ts", ".github/workflows/ci.yml", "src/a..b.ts"]) expect(() => assertRelative(ok, "x")).not.toThrow();
   });
   it("rejects absolute paths and missing fingerprints", () => {
     const p = partialB();
