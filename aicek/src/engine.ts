@@ -1,0 +1,498 @@
+/**
+ * The verify pipeline and the rule registry (architecture.md "What verify does" steps 1–10).
+ *
+ *  1. config at head (+ base, for GATE-001)          6. rules in config order (registry lookup)
+ *  2. snapshots + diff (source/)                      7. probe stage (CHG-003)
+ *  3. coverage per snapshot                           8. score base → head
+ *  4. facts for base and head                         9. verdict: sort, only_new, gate (report/assemble)
+ *  5. checked set                                    10. canonical report.json + SARIF (report/write)
+ *
+ * Every step reads the snapshot directories, never the working tree. Nothing here reads the clock or
+ * the network; child processes (coverage, probe) run through util/exec with a fixed environment.
+ *
+ * Extension points (search for "SLOT"):
+ * - REGISTRY: rule kinds by name. Policy checks (CHG-002, DUP-001) and the convention adapters
+ *   (ast-grep, dependency-cruiser) are planned from the config but have no kind yet; a planned rule
+ *   without a kind is reported in `notChecked` with PENDING_REASON, never silently passed.
+ * - POLICY_STAGE: the policy helpers the score needs (dup/sites per function) and the policy notChecked.
+ * - PROBE_STAGE: CHG-003, run after the rules; its results go to Report.probes.
+ * Tests inject stubs through `VerifyOptions.stages`.
+ */
+import { readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import picomatch from "picomatch";
+import { ts } from "ts-morph";
+import { loadConfig, type LoadedConfig } from "./config/load.js";
+import { canonicalRepoPath, CONFIG_PATH } from "./config/protected.js";
+import { policySeverity, type AicekConfig, type ConventionConfig } from "./config/schema.js";
+import { ConfigError, ToolError } from "./errors.js";
+import { extractFacts } from "./facts/index.js";
+import { finalizeReport, gateFromConfig, type PartialReport } from "./report/assemble.js";
+import { canonicalJson, sha256Hex } from "./report/canonical.js";
+import { writeOutputs, type WrittenOutputs } from "./report/write.js";
+import { gateIntegrity, gateSeverity, approvedHash, GATE_RULE, type GateRuleConfig } from "./rules/own/gate.js";
+import { testTamper, TST_RULE } from "./rules/own/test-tamper.js";
+import { runCoverage, scoreDetail, scoreFindingOptions, scoreFindings, type CoverageResult } from "./score/index.js";
+import { checkedSet, readSnapshotFile, reportInput, resolveInput, type InputSpec, type ResolvedInput } from "./source/index.js";
+import {
+  emptyFacts, type Facts, type Finding, type NotChecked, type ProbeResult, type Report, type RuleContext, type RuleInstance,
+  type RuleKind, type Severity, type Snapshot,
+} from "./types.js";
+import { splitCommand } from "./util/exec.js";
+import { byteCompare, sortBytes } from "./util/sort.js";
+import { TOOL_VERSION } from "./version.js";
+
+// ---------------------------------------------------------------------------
+// Registry
+// ---------------------------------------------------------------------------
+
+/** What the engine needs to know about a rule kind beyond the frozen RuleKind contract. */
+export interface RegistryEntry {
+  // RuleKind is invariant in its config type; entries are validated through configSchema at run time.
+  rule: RuleKind<any>;
+  /**
+   * "diff": compares base with head (GATE-001, TST-001); runs once, in diff mode only.
+   * "state": a property of one snapshot (policies, conventions); in diff mode it also runs on base,
+   * so `gate.only_new` can drop findings that already exist there.
+   */
+  scope: "diff" | "state";
+  /** Analyser versions this kind runs (e.g. {"@ast-grep/cli": "0.51.1"}), added to Report.tool.deps when it ran. */
+  deps?: Readonly<Record<string, string>>;
+}
+export type Registry = ReadonlyMap<string, RegistryEntry>;
+
+/** Kind names. Policy and convention kinds are planned from the config even before they are registered. */
+export const KIND = {
+  gate: "gate-integrity",                 // GATE-001
+  testTamper: "test-tamper",              // TST-001
+  delegation: "policy-delegation",        // CHG-002, one instance per policy
+  conditionClone: "condition-clone",      // DUP-001, one instance per policy
+  astGrep: "ast-grep",                    // conventions.<name> with `uses: ast-grep`
+  dependencyCruiser: "dependency-cruiser",// conventions.<name> with `uses: dependency-cruiser`
+} as const;
+
+/** Config of a CHG-002 / DUP-001 instance: the policy key. The rule reads the rest from ctx.config. */
+export interface PolicyRuleConfig { policy: string }
+/** Config of a convention instance: its key plus the config entry (rule file, severity). */
+export interface ConventionRuleConfig extends ConventionConfig { name: string }
+
+export const DEFAULT_REGISTRY: Registry = new Map<string, RegistryEntry>([
+  [KIND.gate, { rule: gateIntegrity, scope: "diff" }],
+  [KIND.testTamper, { rule: testTamper, scope: "diff" }],
+  // SLOT(W3, feat/policy-rules): register the policy checks here, both scope "state", config PolicyRuleConfig:
+  //   [KIND.delegation, { rule: delegation, scope: "state" }],         // CHG-002 RuleKind<PolicyRuleConfig>
+  //   [KIND.conditionClone, { rule: conditionClone, scope: "state" }], // DUP-001 RuleKind<PolicyRuleConfig>
+  // TODO(adapters, not in M1): ast-grep and dependency-cruiser RuleKind<ConventionRuleConfig>, scope "state",
+  // running the pinned binaries on ctx.headDir; set `deps` to their versions:
+  //   [KIND.astGrep, { rule: astGrep, scope: "state", deps: { "@ast-grep/cli": "0.51.1" } }],
+  //   [KIND.dependencyCruiser, { rule: depCruise, scope: "state", deps: { "dependency-cruiser": "18.9.0" } }],
+]);
+
+/** notChecked reason for a planned rule or stage that this build doesn't have yet. */
+export const PENDING_REASON = "not available in this build; not checked";
+
+// ---------------------------------------------------------------------------
+// Stages (slots)
+// ---------------------------------------------------------------------------
+
+/** Policy helpers outside the RuleKind contract: what the score and the notChecked list need. */
+export interface PolicyStage {
+  /** FunctionFact id → edit sites of the policy whose condition it copies (score.md dup/sites). */
+  dupSites(config: AicekConfig, facts: Facts): ReadonlyMap<string, number>;
+  /** Limits of policy resolution (missing handler, unsupported condition, …), sorted. */
+  notChecked(config: AicekConfig, facts: Facts): NotChecked[];
+}
+
+export interface ProbeStageInput {
+  config: AicekConfig;
+  head: Facts;
+  headSnapshot: Snapshot;
+  checked: string[];
+  /** Static head findings after the rules ran (CHG-002, DUP-001, …), sorted. CHG-003 fires only where none explains a FAIL. */
+  findings: readonly Finding[];
+  cacheRoot?: string;
+}
+
+export interface ProbeStageOutput {
+  probes: ProbeResult[];
+  /** New findings only (CHG-003). The engine adds the one-edit probe row to CHG-002 findings itself. */
+  findings: Finding[];
+  notChecked: NotChecked[];
+  /** Analysers the probe ran, e.g. the repo's vitest. */
+  deps?: Record<string, string>;
+}
+
+export type ProbeStage = (input: ProbeStageInput) => Promise<ProbeStageOutput>;
+
+// SLOT(W3, feat/policy-rules): `{ dupSites: dupSitesByFunction, notChecked: policyNotChecked }` from rules/own/policy.ts.
+export const POLICY_STAGE: PolicyStage | null = null;
+// SLOT(W4, feat/probe): `runProbe` from src/probe/, adapted to ProbeStage.
+export const PROBE_STAGE: ProbeStage | null = null;
+
+export interface Stages {
+  registry: Registry;
+  policy: PolicyStage | null;
+  probe: ProbeStage | null;
+}
+
+export const DEFAULT_STAGES: Stages = { registry: DEFAULT_REGISTRY, policy: POLICY_STAGE, probe: PROBE_STAGE };
+
+// ---------------------------------------------------------------------------
+// Options and results
+// ---------------------------------------------------------------------------
+
+export interface VerifyOptions {
+  repoRoot: string;
+  target: InputSpec;
+  /** Repo-relative config path (`--config`); default aicek.yml. */
+  configPath?: string;
+  failOn?: "blocker" | "high";
+  approve?: string;
+  approveHead?: boolean;
+  /** false with --no-probe. Default true. */
+  probe?: boolean;
+  /** Snapshot cache; default `$TMPDIR/aicek`. */
+  cacheRoot?: string;
+  /** Override registry and stages (tests). Missing keys fall back to DEFAULT_STAGES. */
+  stages?: Partial<Stages>;
+}
+
+export interface BuiltReport {
+  report: Report;
+  /** sha256 of report.json's bytes (canonical JSON + "\n"). */
+  reportSha: string;
+  config: LoadedConfig;
+}
+
+export interface VerifyResult extends BuiltReport {
+  outDir: string;               // absolute directory report.json was written to
+  outDirRel: string;            // the same, repo-relative (for display)
+  written: WrittenOutputs;
+  /** Report hashes of both runs, with selfCheck. */
+  selfCheck?: [string, string];
+}
+
+/** The bytes of report.json for a report. */
+export function reportText(report: Report): string {
+  return canonicalJson(report) + "\n";
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Files facts are extracted from: (source − exclude) ∪ tests, sorted. */
+export function analysedFiles(config: AicekConfig, files: readonly string[]): string[] {
+  const source = picomatch(config.source, { dot: true });
+  const tests = picomatch(config.tests, { dot: true });
+  const exclude = config.exclude.length > 0 ? picomatch(config.exclude, { dot: true }) : () => false;
+  return sortBytes(files.filter((f) => (source(f) && !exclude(f)) || tests(f)));
+}
+
+/** A planned rule instance: which kind, the instance, and where in the config it comes from. */
+export interface PlannedRule {
+  kind: string;
+  instance: RuleInstance<unknown>;
+  source: string;               // "policies.canDispatch", "conventions.layers", "builtins.test_tampering"
+}
+
+const CONVENTION_KIND: Record<ConventionConfig["uses"], string> = {
+  "ast-grep": KIND.astGrep,
+  "dependency-cruiser": KIND.dependencyCruiser,
+};
+
+/**
+ * Rule instances in config order: policies (CHG-002, DUP-001 each), conventions, then builtins
+ * (TST-001, GATE-001). GATE-001 is planned in diff mode with `gateSev` even when the head config
+ * switches it off, because only the base config may do that (gate.ts gateSeverity).
+ */
+export function planRules(config: AicekConfig, opts: { mode: ResolvedInput["mode"]; gateSev: Severity | null; gate: GateRuleConfig }): PlannedRule[] {
+  const out: PlannedRule[] = [];
+  for (const name of Object.keys(config.policies)) {
+    const p = config.policies[name]!;
+    const cfg: PolicyRuleConfig = { policy: name };
+    out.push({ kind: KIND.delegation, instance: { id: "CHG-002", severity: policySeverity(p, "CHG-002"), config: cfg }, source: `policies.${name}` });
+    out.push({ kind: KIND.conditionClone, instance: { id: "DUP-001", severity: policySeverity(p, "DUP-001"), config: cfg }, source: `policies.${name}` });
+  }
+  for (const name of Object.keys(config.conventions)) {
+    const c = config.conventions[name]!;
+    const cfg: ConventionRuleConfig = { name, ...c };
+    out.push({ kind: CONVENTION_KIND[c.uses], instance: { id: name, severity: c.severity, config: cfg }, source: `conventions.${name}` });
+  }
+  const tst = config.builtins.test_tampering;
+  if (opts.mode === "diff" && tst !== false) {
+    out.push({ kind: KIND.testTamper, instance: { id: TST_RULE, severity: tst, config: {} }, source: "builtins.test_tampering" });
+  }
+  if (opts.mode === "diff" && opts.gateSev !== null) {
+    out.push({ kind: KIND.gate, instance: { id: GATE_RULE, severity: opts.gateSev, config: opts.gate }, source: "builtins.gate_integrity" });
+  }
+  return out;
+}
+
+/** "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL" */
+export function probeRowMessage(p: ProbeResult): string {
+  return `after 1 edit at ${p.canonicalSite}: ${p.columns.map((c) => `${c} ${p.oneEdit[c] ?? "-"}`).join(", ")}`;
+}
+
+/** Rules whose findings get the policy's one-edit probe row as evidence. */
+export const PROBE_EVIDENCE_RULES: readonly string[] = ["CHG-002"];
+
+/** Copies of the findings with the one-edit probe row appended where the finding's subject has a probe. */
+export function attachProbeEvidence(findings: readonly Finding[], probes: readonly ProbeResult[]): Finding[] {
+  const byPolicy = new Map(probes.map((p) => [p.policy, p]));
+  return findings.map((f) => {
+    const p = f.subject !== undefined && PROBE_EVIDENCE_RULES.includes(f.rule) ? byPolicy.get(f.subject) : undefined;
+    return p ? { ...f, evidence: [...f.evidence, { kind: "probe", message: probeRowMessage(p) }] } : f;
+  });
+}
+
+function dedupeNotChecked(items: readonly NotChecked[]): NotChecked[] {
+  const m = new Map<string, NotChecked>();
+  for (const n of items) m.set(`${n.site}\u0000${n.reason}`, { site: n.site, reason: n.reason });
+  return [...m.values()].sort((a, b) => byteCompare(a.site, b.site) || byteCompare(a.reason, b.reason));
+}
+
+async function packageVersion(dir: string, name: string): Promise<string | null> {
+  try {
+    const pkg = JSON.parse(await readFile(join(dir, "node_modules", name, "package.json"), "utf8")) as { version?: unknown };
+    return typeof pkg.version === "string" ? pkg.version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** aicek's own pinned dependency versions (exact pins; the lockfile is committed). */
+async function ownPins(): Promise<Record<string, string>> {
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+  };
+  return { ...pkg.devDependencies, ...pkg.dependencies };
+}
+
+/** The coverage command's binary, when it is a package the repo installs (vitest, jest, c8 …). */
+function coverageTool(config: AicekConfig): string | null {
+  const cmd = config.metrics.coverage?.command;
+  if (!cmd) return null;
+  const bin = splitCommand(cmd)[0];
+  return bin === undefined ? null : basename(bin);
+}
+
+// ---------------------------------------------------------------------------
+// Pipeline
+// ---------------------------------------------------------------------------
+
+interface Side {
+  dir: string;
+  facts: Facts;
+  checked: string[];
+}
+
+async function runRule(
+  entry: RegistryEntry,
+  planned: PlannedRule,
+  config: AicekConfig,
+  base: Facts,
+  head: Side,
+  baseDir: string | undefined,
+  diff: ResolvedInput["diff"],
+): Promise<Finding[]> {
+  const parsed = entry.rule.configSchema.safeParse(planned.instance.config);
+  if (!parsed.success) throw new ToolError(`${planned.source}: rule ${entry.rule.kind} rejected its config: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+  const ctx: RuleContext<unknown> = {
+    rule: { ...planned.instance, config: parsed.data },
+    config,
+    base,
+    head: head.facts,
+    ...(baseDir !== undefined ? { baseDir } : {}),
+    headDir: head.dir,
+    diff,
+    checked: head.checked,
+  };
+  return entry.rule.check(ctx);
+}
+
+/** Steps 1–9: everything except writing the outputs. Deterministic for the same input. */
+export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
+  const stages: Stages = { ...DEFAULT_STAGES, ...opts.stages };
+  const cfgPath = canonicalRepoPath(opts.configPath ?? CONFIG_PATH, "--config");
+  const cacheOpt = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
+
+  // 2. Snapshots first: the config is read from the head snapshot, never the working tree.
+  const input = await resolveInput(opts.repoRoot, opts.target, cacheOpt);
+  const notChecked: NotChecked[] = [...input.skipped];
+
+  // 1. Config at head (+ base for GATE-001).
+  const headText = await readSnapshotFile(input.head, cfgPath);
+  if (headText === null) throw new ConfigError(`config file not found at ${input.head.commit ?? "the working tree"}`, cfgPath);
+  const loaded = loadConfig(cfgPath, { content: headText });
+  const config = loaded.config;
+  let baseText: string | null = null;
+  let baseConfig: AicekConfig | null = null;
+  if (input.base) {
+    baseText = await readSnapshotFile(input.base, cfgPath);
+    if (baseText !== null) {
+      try {
+        baseConfig = loadConfig(cfgPath, { content: baseText }).config;
+      } catch (e) {
+        if (!(e instanceof ConfigError)) throw e;   // an invalid base config is GATE-001's business
+      }
+    }
+  }
+  const approve = opts.approveHead ? loaded.hash : opts.approve;
+
+  // 3. Coverage per snapshot (sequential: both copies share the repo's node_modules).
+  const covHead = await runCoverage(input.head, config, { side: "head", ...cacheOpt });
+  const covBase: CoverageResult | null = input.base ? await runCoverage(input.base, config, { side: "base", ...cacheOpt }) : null;
+
+  // 4. Facts.
+  const headFacts = extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash });
+  const baseFacts = input.base
+    ? extractFacts(input.base.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base.ref, treeHash: input.base.treeHash })
+    : emptyFacts();
+
+  // 5. Checked sets. Base's is used only when state rules run on base for only_new.
+  const head: Side = {
+    dir: input.head.dir,
+    facts: headFacts,
+    checked: checkedSet({ diff: input.diff, imports: headFacts.imports, baseImports: baseFacts.imports, config, files: input.headFiles }),
+  };
+  const baseSide: Side | null = input.base
+    ? {
+        dir: input.base.dir,
+        facts: baseFacts,
+        checked: checkedSet({ diff: input.diff, imports: baseFacts.imports, config, files: input.baseFiles ?? [] }),
+      }
+    : null;
+
+  // 6. Rules in config order.
+  const gateSev = gateSeverity({ exists: baseText !== null, config: baseConfig }, config);
+  const gateCfg: GateRuleConfig = {
+    configPath: cfgPath,
+    ...(approve !== undefined ? { approve } : {}),
+    baseConfigText: baseText,
+    headConfigText: headText,
+  };
+  const deps: Record<string, string> = {};
+  const findings: Finding[] = [];
+  const baseFindings: Finding[] = [];
+  for (const planned of planRules(config, { mode: input.mode, gateSev, gate: gateCfg })) {
+    const entry = stages.registry.get(planned.kind);
+    if (!entry) {
+      notChecked.push({ site: planned.source, reason: `${planned.instance.id} (${planned.kind}) ${PENDING_REASON}` });
+      continue;
+    }
+    findings.push(...(await runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff)));
+    if (entry.scope === "state" && baseSide) {
+      // The same rule on base alone, for only_new: base plays both sides, so nothing in it is "changed".
+      baseFindings.push(...(await runRule(entry, planned, config, baseFacts, baseSide, baseSide.dir, [])));
+    }
+    Object.assign(deps, entry.deps);
+  }
+
+  // Policy stage: notChecked at head and the score's dup/sites.
+  const hasPolicies = Object.keys(config.policies).length > 0;
+  let dupSites: ReadonlyMap<string, number> = new Map();
+  let dupSitesBase: ReadonlyMap<string, number> = new Map();
+  if (stages.policy) {
+    notChecked.push(...stages.policy.notChecked(config, headFacts));
+    dupSites = stages.policy.dupSites(config, headFacts);
+    if (input.base) dupSitesBase = stages.policy.dupSites(config, baseFacts);
+  } else if (hasPolicies) {
+    notChecked.push({ site: "policies", reason: `policy sites for the score (dup, sites) ${PENDING_REASON}` });
+  }
+
+  // 7. Probe (CHG-003), after the static rules so it can tell which FAILs they explain.
+  let probes: ProbeResult[] = [];
+  let staticFindings = findings;
+  const experiments = Object.keys(config.policies).filter((n) => config.policies[n]!.experiment);
+  if (experiments.length > 0) {
+    if (opts.probe === false) {
+      for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: "CHG-003 skipped (--no-probe)" });
+    } else if (!stages.probe) {
+      for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: `CHG-003 ${PENDING_REASON}` });
+    } else {
+      const out = await stages.probe({
+        config,
+        head: headFacts,
+        headSnapshot: input.head,
+        checked: head.checked,
+        findings: [...findings].sort((a, b) => byteCompare(a.file, b.file) || a.line - b.line || byteCompare(a.rule, b.rule)),
+        ...cacheOpt,
+      });
+      probes = [...out.probes].sort((a, b) => byteCompare(a.policy, b.policy));
+      staticFindings = [...attachProbeEvidence(findings, probes), ...out.findings];
+      notChecked.push(...out.notChecked);
+      Object.assign(deps, out.deps);
+    }
+  }
+
+  // 8. Score.
+  const detail = scoreDetail({
+    baseFns: baseFacts.functions,
+    headFns: headFacts.functions,
+    diff: input.diff,
+    mode: input.mode,
+    coverageBase: covBase?.lcov ?? null,
+    coverageHead: covHead.lcov,
+    dupSites,
+    dupSitesBase,
+    formula: config.metrics.score.formula,
+  });
+  const allFindings = [...staticFindings, ...scoreFindings(detail.head, scoreFindingOptions(config, covHead.notes))];
+  if (input.base) baseFindings.push(...scoreFindings(detail.base, scoreFindingOptions(config, covBase?.notes ?? [])));
+
+  // Analysers that ran: the fact extractor always; the repo's coverage tool when it is installed there.
+  const pins = await ownPins();
+  if (pins["ts-morph"]) deps["ts-morph"] = pins["ts-morph"];
+  deps["typescript"] = ts.version;
+  const covTool = coverageTool(config);
+  if (covTool) {
+    const v = await packageVersion(input.head.dir, covTool);
+    if (v) deps[covTool] = v;
+  }
+
+  // 9. Verdict.
+  const approved = approvedHash(approve, loaded.hash);
+  const partial: PartialReport = {
+    tool: { name: "aicek", version: TOOL_VERSION, deps: Object.fromEntries(Object.entries(deps).sort(([a], [b]) => byteCompare(a, b))) },
+    config: { path: cfgPath, hash: loaded.hash, ...(approved !== undefined ? { approved } : {}) },
+    input: reportInput(input),
+    coverage: { ...(covBase ? { base: { lcovHash: covBase.lcovHash } } : {}), head: { lcovHash: covHead.lcovHash } },
+    score: detail.score,
+    findings: allFindings,
+    probes,
+    notChecked: dedupeNotChecked(notChecked),
+  };
+  const report = finalizeReport(partial, {
+    gate: gateFromConfig(config, opts.failOn),
+    ...(input.mode === "diff" ? { baseFindings } : {}),
+  });
+  return { report, reportSha: sha256Hex(reportText(report)), config: loaded };
+}
+
+/** Output directory from the config, repo-relative and canonical. */
+export function outputDir(config: AicekConfig): string {
+  return canonicalRepoPath(config.output.dir, "output.dir");
+}
+
+/**
+ * The whole verify: build the report (twice with `selfCheck`, comparing report hashes), then write
+ * report.json and SARIF. A hash mismatch between the two runs is a ToolError (exit 2) and writes nothing.
+ */
+export async function verify(opts: VerifyOptions & { selfCheck?: boolean; formats?: readonly string[] }): Promise<VerifyResult> {
+  const first = await buildReport(opts);
+  let selfCheck: [string, string] | undefined;
+  if (opts.selfCheck) {
+    const second = await buildReport(opts);
+    selfCheck = [first.reportSha, second.reportSha];
+    if (second.reportSha !== first.reportSha) {
+      throw new ToolError(`--verify: report hash differs between two runs (${first.reportSha} vs ${second.reportSha}); verify is not deterministic here`);
+    }
+  }
+  const outDirRel = outputDir(first.config.config);
+  const outDir = join(opts.repoRoot, outDirRel);
+  const written = writeOutputs(outDir, first.report, opts.formats ?? first.config.config.output.formats);
+  if (written.reportSha !== first.reportSha) throw new ToolError("report.json hash differs from the built report");
+  return { ...first, outDir, outDirRel, written, ...(selfCheck ? { selfCheck } : {}) };
+}

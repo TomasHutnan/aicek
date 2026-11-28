@@ -19,7 +19,9 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - `--fail-on high`: overrides `gate.fail_on`.
 - `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
 - `--approve-head`: the same, for the head config's hash. CI passes it only when the PR has the `aicek-approved` label.
-- `--no-probe`: skips CHG-003 for a fast static-only run.
+- `--no-probe`: skips CHG-003 for a fast static-only run; each skipped experiment is listed in `notChecked`.
+- `--format text,sarif`: overrides `output.formats` (`text` = terminal view, `sarif` = `.aicek/report.sarif`; `report.json` is always written; `html` is not implemented yet). `--json` prints `report.json`'s exact bytes to stdout instead of the terminal view.
+- Errors (config, git, tool) print one line `aicek: …` to stderr and exit 2. `--verify` prints the shared report hash to stderr; on a mismatch it writes nothing and exits 2.
 
 ### Exit codes
 `0` PASS · `1` FAIL (a blocker, or the score limit exceeded) · `2` tool or config error.
