@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyseDrift, assignRow, inputOf, parseAtom, receiverOf, renderValue, type PathType, type TypeOf } from "../../src/facts/drift.js";
+import { analyseDrift, type DriftOptions, assignRow, inputOf, parseAtom, receiverOf, renderValue, type PathType, type TypeOf } from "../../src/facts/drift.js";
 import type { CondNode } from "../../src/types.js";
 
 const Q = "src/orders/types.ts#Order";
@@ -24,7 +24,7 @@ const TYPES: Record<string, PathType> = {
 const typeOf: TypeOf = (path) => TYPES[path.join(".")] ?? null;
 const opts = { receiver: Q, typeOf };
 
-const drift = (copy: CondNode, p = policy, o = opts) => analyseDrift(copy, p, o);
+const drift = (copy: CondNode, p = policy, o: DriftOptions = opts) => analyseDrift(copy, p, o);
 const values = (r: ReturnType<typeof drift>) => (r.status === "drift" && r.assignment ? renderValue(inputOf(r.assignment)) : null);
 
 describe("analyseDrift", () => {
