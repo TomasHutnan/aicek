@@ -11,6 +11,7 @@ import { exitCodeFor } from "./report/assemble.js";
 import { renderTerminal, shouldUseColor } from "./report/terminal.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
+import { runPatch } from "./patch/index.js";
 import { repoRootOf } from "./source/git.js";
 import { EXIT, type ExitCode, type Severity } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
@@ -59,7 +60,7 @@ export type ParsedCommand =
       threshold: Severity | null;     // null when only -n was given
       numbers: number[];              // sorted, unique
       maxIter: number;
-      agent: "claude" | "opencode";
+      agent?: "claude" | "opencode" | "none";   // absent: none when every selected finding has edits, else claude
       dryRun: boolean;
     }
   | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; drafts: string[] }
@@ -181,9 +182,9 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("-L, --low", "everything", false)
     .option("-n <number>", "finding number from the last verify (repeatable)", collectInt, [] as number[])
     .option("--max-iter <n>", "fix → verify iterations", positiveInt("--max-iter"), 1)
-    .addOption(new Option("--agent <agent>", "coding agent").choices(["claude", "opencode"]).default("claude"))
-    .option("--dry-run", "print the tasks only", false)
-    .action((o: { all: boolean; blocker: boolean; high: boolean; medium: boolean; low: boolean; n: number[]; maxIter: number; agent: "claude" | "opencode"; dryRun: boolean }) => {
+    .addOption(new Option("--agent <agent>", "coding agent for findings without edits (none: deterministic edits only)").choices(["claude", "opencode", "none"]))
+    .option("--dry-run", "print the tasks and edits only, change nothing", false)
+    .action((o: { all: boolean; blocker: boolean; high: boolean; medium: boolean; low: boolean; n: number[]; maxIter: number; agent?: "claude" | "opencode" | "none"; dryRun: boolean }) => {
       const picked: Severity[] = [];
       if (o.blocker) picked.push("blocker");
       if (o.high) picked.push("high");
@@ -199,7 +200,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         threshold,
         numbers: [...new Set(o.n)].sort((a, b) => a - b),
         maxIter: o.maxIter,
-        agent: o.agent,
+        ...(o.agent ? { agent: o.agent } : {}),
         dryRun: o.dryRun,
       };
     });
@@ -316,6 +317,21 @@ async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): P
   return res.rejectedDrafts.length > 0 || res.unknownIds.length > 0 ? EXIT.FAIL : EXIT.PASS;
 }
 
+/** `aicek patch`: fix findings from the last verify (edits first, agents for the rest), rerun verify. */
+async function runPatchCmd(p: Extract<ParsedCommand, { cmd: "patch" }>): Promise<ExitCode> {
+  const repoRoot = await repoRootOf(process.cwd());
+  const res = await runPatch({
+    repoRoot,
+    configPath: p.global.config,
+    threshold: p.threshold,
+    numbers: p.numbers,
+    maxIter: p.maxIter,
+    ...(p.agent ? { agent: p.agent } : {}),
+    dryRun: p.dryRun,
+  });
+  return res.exit;
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -340,8 +356,10 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return await runPerturbCmd(parsed);
       case "reconfig":
         return await runReconfigCmd(parsed);
+      case "patch":
+        return await runPatchCmd(parsed);
       default:
-        process.stderr.write(`aicek ${parsed.cmd}: not implemented\n`);
+        process.stderr.write(`aicek ${(parsed as { cmd: string }).cmd}: not implemented\n`);
         return EXIT.ERROR;
     }
   } catch (e) {

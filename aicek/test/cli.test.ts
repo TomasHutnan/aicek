@@ -30,7 +30,8 @@ describe("verify parsing", () => {
 
 describe("patch parsing", () => {
   it("defaults to every finding, one pass", () => {
-    expect(parseCli(["patch"])).toMatchObject({ threshold: "low", numbers: [], maxIter: 1, agent: "claude", dryRun: false });
+    expect(parseCli(["patch"])).toMatchObject({ threshold: "low", numbers: [], maxIter: 1, dryRun: false });
+    expect(parseCli(["patch"])).not.toHaveProperty("agent");
   });
   it("lowest threshold wins", () => {
     expect(parseCli(["patch", "-B"])).toMatchObject({ threshold: "blocker" });
@@ -44,6 +45,7 @@ describe("patch parsing", () => {
   });
   it("parses --max-iter, --agent, --dry-run", () => {
     expect(parseCli(["patch", "--max-iter", "3", "--agent", "opencode", "--dry-run"])).toMatchObject({ maxIter: 3, agent: "opencode", dryRun: true });
+    expect(parseCli(["patch", "--agent", "none"])).toMatchObject({ agent: "none" });
     expect(() => parseCli(["patch", "--agent", "gpt"])).toThrow();
   });
 });

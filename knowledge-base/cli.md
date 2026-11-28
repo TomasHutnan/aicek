@@ -36,13 +36,19 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - `-nX`: finding number X from the last `verify`. Findings are sorted (severity → file → line → rule), so numbers repeat between runs; each also shows its fingerprint, which never changes.
   **`patch` refuses `-nX` if the code changed since the last `verify`** (tree hash in the report) and asks for a rerun.
 - `--max-iter N`: repeat fix → verify up to N times until the selected findings are gone. **Default: one pass.**
-- `--agent claude|opencode`, `--dry-run` (print the tasks only).
+- `--agent none|claude|opencode`: who fixes findings **without** `edits`. Default: `none` when every selected finding has edits, else `claude`. `none` = deterministic edits only.
+- `--dry-run`: print the tasks and the edits that would be applied; changes nothing, writes no log.
 
 **Behaviour:**
+- **Deterministic first.** A finding with `edits` is fixed without any LLM: its edits (identical ones deduplicated, applied bottom-up per file) are written and committed. Only findings without `edits` become agent tasks.
+- **Safety:** works on the current branch only, refuses a dirty working tree and never pushes. It refuses a stale report (tree hash of `HEAD` ≠ `report.input.treeHash`) for `-nX` and whenever edits are involved, since edit positions would be wrong.
+- `GATE-001` / `TST-001` findings are skipped (they need an owner decision).
 - Each finding becomes a task: rule, location, evidence, generated fix (`fix`, `edits`) and the owner's `hint`, the files the agent must not touch, and (stretch) the matching excerpt from the reference package.
-- **One commit per fix**, naming the findings it addresses, so each can be reviewed or reverted.
-- **The agent may not edit the config or weaken tests.** GATE-001 and TST-001 block that on the rerun.
-- Agents: Claude Code headless (`claude -p`), or opencode on the PERUN API (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
+- **One commit per fix**: `aicek patch: fix #N <rule> <file:line> (fp <8 hex>)`, so each can be reviewed or reverted. Two findings in one file get cumulative commits (the shared import is added once).
+- **After each pass `verify` reruns in-process** (same mode; diff mode against the report's merge base, head = `HEAD`). `--max-iter N` repeats until the selected fingerprints are gone or a pass commits nothing. Exit code: the final verdict (0 PASS, 1 FAIL).
+- **Output:** `.aicek/patch-log.json` (canonical JSON, no timestamps): per iteration and finding its fingerprint, method (`edits`, `claude`, `opencode`), commit sha or rejected/skipped reason, and the verdict, score and remaining fingerprints after the rerun.
+- **The agent may not edit the config or weaken tests.** The task lists the protected set (GATE-001's files plus the test globs); if the agent touches one, everything it changed is reverted and the fix is logged as rejected. GATE-001 and TST-001 would also block it on the rerun.
+- Agents: Claude Code headless (`claude -p <task> --permission-mode acceptEdits`), or `opencode run --model perun/gpt-oss-120b` on the PERUN API (key from the environment: `set -a; . ./.env; set +a` before a local run) (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
 - The same pattern as AlphaEvolve and GenProg: a non-deterministic generator, a deterministic evaluator.
 
 ## Workflow
