@@ -1,8 +1,10 @@
 # aicek gate for the aicek-demo repo. Installed as .github/workflows/aicek.yml by scripts/make-demo-repo.sh.
 # PLACEHOLDERS to fill before publishing:
-#   <IMAGE_DIGEST>   digest of ghcr.io/<team>/aicek:0.1.0 (sha256:...)
-#   <CHECKOUT_SHA>   commit SHA of actions/checkout
-#   <SARIF_SHA>      commit SHA of github/codeql-action (upload-sarif)
+#   <team>           GHCR owner of the image (lowercase GitHub user or org)
+#   <IMAGE_DIGEST>   digest of ghcr.io/<team>/aicek:0.1.0 (sha256:...), printed in the summary of
+#                    this repo's image.yml run
+# The image defaults to the non-root `node` user; the runner's workspace and _temp mounts are not
+# writable by it, so the job runs as root (git safe.directory '*' is set in the image).
 name: aicek
 on:
   pull_request:
@@ -15,16 +17,18 @@ permissions:
 jobs:
   gate:
     runs-on: ubuntu-latest
-    container: ghcr.io/<team>/aicek@<IMAGE_DIGEST>
+    container:
+      image: ghcr.io/<team>/aicek@<IMAGE_DIGEST>
+      options: --user root
     steps:
-      - uses: actions/checkout@<CHECKOUT_SHA>
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: npm ci                       # network here, never inside verify
       - run: >
           aicek verify origin/${{ github.base_ref }}..HEAD
           ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') && '--approve-head' || '' }}
-      - uses: github/codeql-action/upload-sarif@<SARIF_SHA>
+      - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         if: always()
         with:
           sarif_file: .aicek/report.sarif
