@@ -245,7 +245,7 @@ aicek/
     rules/adapters/  dependency-cruiser.ts ast-grep.ts
     probe/   inject.ts run.ts matrix.ts
     score.ts
-    report/  canonical.ts hashes.ts terminal.ts sarif.ts html.ts
+    report/  canonical.ts assemble.ts write.ts terminal.ts sarif.ts html.ts
     patch/   select.ts task.ts agents/{claude,opencode}.ts loop.ts
     reconfig/ mine.ts draft.ts selftest.ts review.ts
   test/                      # unit tests + golden reports for the demo

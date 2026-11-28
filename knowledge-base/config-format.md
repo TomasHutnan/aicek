@@ -129,7 +129,7 @@ The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2
 
 ### `gate`
 - `fail_on`: `blocker` (default) or `high`. Severities are `blocker > high > medium > low`, plus `info` for tool notes. The same four levels as the `patch -B/-H/-M/-L` flags.
-- `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway, **as a multiset**. Three identical findings at head against two at base means one is new. No baseline file is needed for PRs; a committed `.aicek/baseline.json` for `verify at` is a later option.
+- `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway, **as a multiset**. Three identical findings at head against two at base means one is new. No baseline file is needed for PRs; a committed `.aicek/baseline.json` for `verify at` is a later option. **Pre-existing findings are dropped from `report.findings`** (not shown, not numbered, not in the decision hash), so the report lists only the findings this change introduces.
 
 ## Resolved in the implementation
 Decisions made while writing the schema (`aicek/src/config/schema.ts`):
