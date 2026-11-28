@@ -20,6 +20,15 @@ The judges only watch the demo: it runs in CI on a separate `aicek-demo` repo ge
 - **Declare limits instead of guessing:** an unsupported shape is reported in `notChecked`, never silently passed.
 - **Code against the frozen contracts** in [architecture.md](knowledge-base/architecture.md#contracts) and the golden reports in `aicek/test/`. If a contract must change, change the doc first.
 
+## Development process
+- **One branch per feature,** each in its own git worktree under `.worktrees/<name>` (git-ignored): `git worktree add .worktrees/<name> -b feat/<name>`.
+- **Claude agents write the code. Gemini only reviews** (the user's decision; headless Gemini can't edit files without `--dangerously-skip-permissions`, which is not allowed here).
+- **Merge only after the review passes:** Gemini reviews each branch read-only (`agy_ask`, model `gemini-4-hydrogen-medium`, `add_dir` = the worktree, prompt "Read-only… review `git diff main...feat/<name>`… output `file:line — issue` or `LGTM`"). Verify each finding, fix the real ones on the branch, then `git merge --no-ff`. Run `git status` in the worktree afterwards to confirm Gemini changed nothing.
+- **Harder design questions** go to Gemini as a second opinion (one sharp question), and the answer is verified before use.
+- **Commits:** frequent, short, concise messages. **No attribution trailers** (no Co-Authored-By), **no signing**. Signing is disabled in this repo's local git config (`commit.gpgsign=false`).
+- **No pushing** without the user's go-ahead. The same goes for creating the GitHub demo repo or pushing the Docker image.
+- **Keep the docs current:** the status table in [roadmap.md](knowledge-base/roadmap.md#status) after every merge, and any spec decision in its home file, so work can move to a new session at any time.
+
 ## Toolchain traps (verified 2026-11-28)
 - **TypeScript 6.0.2, not 7.x.** TS 7 has no JS compiler API and dependency-cruiser rejects TS 7.0.
 - **ESM only:** `"type": "module"`; execa is ESM-only.
@@ -28,6 +37,8 @@ The judges only watch the demo: it runs in CI on a separate `aicek-demo` repo ge
 - **ast-grep:** run `sg scan` from `@ast-grep/cli` on the snapshot; `@ast-grep/napi` can't run rule files.
 - **No `npx` inside verify:** call `node_modules/.bin/*` directly.
 - **PERUN model IDs:** `perun/` prefix in opencode only; bare IDs in API calls.
+- **npm here blocks install scripts** (esbuild's postinstall was skipped). vitest still works; check the Docker build for the same.
+- **Vitest has no `--include` flag:** a file path that the config's `include` doesn't match runs nothing. Requirement tests need a config that includes them (see [probe.md](knowledge-base/probe.md#algorithm)).
 
 ## Knowledge base
 Each kind of information has one home. Update that file instead of repeating it elsewhere.

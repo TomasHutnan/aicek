@@ -26,6 +26,17 @@ The `aicek-demo` repo is generated from `demo/` ([architecture.md](architecture.
 - Existing test fixtures always include a `shippingLabel`, so injecting the requirement doesn't break them.
 - Patches: hand-written first; if the organizers want AI-generated patches, regenerate them with saved prompts (open question in [challenge.md](challenge.md#open-questions)).
 
+## Status
+Updated after every merge. Branches live in `.worktrees/`.
+| Item | Branch | State |
+| :--- | :--- | :--- |
+| M0 demo app, patches, `check.sh`, `make-demo-repo.sh`, demo workflow | `feat/demo-app` | **merged**. Experiment verified by hand: A PASS/PASS/PASS, B PASS/FAIL/FAIL |
+| M0 `aicek/` scaffold, contracts (`src/types.ts`), config schema, CLI skeleton | `feat/scaffold` | Gemini review found 3 bugs; fixes in progress |
+| M0 golden reports for patch-a / patch-b | — | next, after the scaffold merges |
+| M1 workstreams W1–W8 | — | not started |
+
+**Demo facts (from the merged code):** `canDispatch` at `src/orders/policy.ts:3`. Patch B's inline condition at `src/api.ts:5` and `src/batch.ts:5` (handlers start on line 4). Patch A's handlers start on line 5 (extra import). `edit-config.diff` drops `batch` from `used_by`.
+
 ## Milestones
 We build with many agents in parallel, so the limit isn't typing speed. It is **integration**: agents coding against different assumptions. The review of these docs already found three versions of the demo paths and two of the score. The order below exists to freeze the shared parts first.
 

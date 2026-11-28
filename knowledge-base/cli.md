@@ -46,17 +46,17 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 3. **CI reruns `./aicek verify base..head` and confirms**, uploads SARIF and comments on the PR. A PR that edits `aicek.yml` is held by GATE-001 until approved.
 
 ## Terminal output (target)
-Patch B on the demo repo. Paths and numbers match [roadmap.md](roadmap.md#demo-setup) and [score.md](score.md); line numbers depend on the final demo code.
+Patch B on the demo repo. Paths and numbers match [roadmap.md](roadmap.md#demo-setup) and [score.md](score.md); line numbers are the real ones from `demo/`.
 ```
 aicek verify main..patch-b            aicek.yml@a3f9  aicek 0.1.0
 FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low
 
-#1 BLOCKER  CHG-002 canDispatch  src/api.ts:11 (apiDispatch)            fp 7c1e…
+#1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch)             fp 7c1e…
    handler does not use the shared canDispatch
-   why:  inline `!o.ready || o.hold` (src/api.ts:12) ≡ ¬canDispatch (src/orders/policy.ts:3)
+   why:  inline `!o.ready || o.hold` (src/api.ts:5) ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
    fix:  if (!canDispatch(o)) return reject(o)
-#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:9 (batchDispatch)   … same rule   fp 41ad…
+#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:4 (batchDispatch)   … same rule   fp 41ad…
 
 Probe canDispatch (one edit at src/orders/policy.ts:3)
            Portal  API   Batch  sites needed

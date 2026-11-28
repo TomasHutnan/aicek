@@ -51,7 +51,7 @@ Inputs: the decision sites from the static step (DUP-001 / CHG-002), sorted by f
    <repo>/node_modules/.bin/vitest run <tests> --root <copy> --pool=forks --maxWorkers=1 \
      --no-file-parallelism --reporter=json --outputFile=<copy>/.aicek-probe.json
    ```
-   `--outputFile` keeps the JSON away from anything the code under test prints. Record PASS/FAIL per entry point (top-level `describe` = `used_by` label), then delete the copy.
+   `--outputFile` keeps the JSON away from anything the code under test prints. Vitest has no `--include` flag, and the repo's config doesn't match `*.req.ts`, so the probe writes its own `vitest.aicek-probe.config.ts` into each copy (extending the repo's config, `include` = the requirement tests) and passes it with `--config`. The demo also ships `vitest.req.config.ts` for running them by hand. Record PASS/FAIL per entry point (top-level `describe` = `used_by` label), then delete the copy.
 6. **Build the matrix and the minimal set.** Rows are sites, columns are entry points; a cell is PASS when injecting at that site made that entry point pass.
    - Minimal set cover: exact search by increasing set size for up to 12 sites, ties broken by sorted site order. Greedy above that, marked `approximate` in the report.
 7. **Confirm:** apply the minimal set together in one fresh copy. The requirement tests must all pass. If `regression` is configured, it runs here once; its result is shown as evidence but doesn't change the table, because existing tests that build orders without a label are expected to need updating.
@@ -59,8 +59,8 @@ Inputs: the decision sites from the static step (DUP-001 / CHG-002), sorted by f
 ## Determinism
 - Sites are processed in sorted order; every site starts from a fresh copy, so no edit leaks into the next run.
 - The exact rewritten condition goes into the report, so a reviewer sees what was injected:
-  `src/api.ts:12  reject  (!o.ready || o.hold) || !((o).shippingLabel != null)`
-- `aicek probe --site src/api.ts:12` reapplies that one edit and reruns the tests (see [cli.md](cli.md)).
+  `src/api.ts:5  reject  (!o.ready || o.hold) || !((o).shippingLabel != null)`
+- `aicek probe --site src/api.ts:5` reapplies that one edit and reruns the tests (see [cli.md](cli.md)).
 - Test runs follow [determinism.md](determinism.md): single worker, no file parallelism, no shuffle, no network.
 
 ## Declared limits

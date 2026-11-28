@@ -6,7 +6,7 @@ AI often adds a second way to do something the project already does, and CI stay
 `aicek verify main..HEAD` checks the diff against the repo's `aicek.yml` and prints one score, the findings by severity
 (rule ID, `file:line`, why, cost, fix) and an exit code. No LLM is involved in the verdict.
 
-Status: design done, implementation starting.
+Status: in development. Live status: [knowledge-base/roadmap.md](knowledge-base/roadmap.md#status).
 - Commands and output: [knowledge-base/cli.md](knowledge-base/cli.md)
 - Config format: [knowledge-base/config-format.md](knowledge-base/config-format.md)
 - Everything else, and instructions for coding agents: [AGENTS.md](AGENTS.md)

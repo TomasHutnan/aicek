@@ -13,9 +13,9 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 
 **Finding format** (what, where, why, cost, fix, versions):
 ```
-#1 BLOCKER  CHG-002 canDispatch  src/api.ts:11 (apiDispatch)             fp 7c1e…
+#1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch)              fp 7c1e…
    handler does not use the shared canDispatch
-   why:  inline `!o.ready || o.hold` (src/api.ts:12) ≡ ¬canDispatch (src/orders/policy.ts:3)
+   why:  inline `!o.ready || o.hold` (src/api.ts:5) ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
    fix:  if (!canDispatch(o)) return reject(o)
 ```
