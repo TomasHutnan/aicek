@@ -2,7 +2,7 @@
  * `aicek patch` on the generated demo repo. No test calls a real LLM: agents are injected fakes.
  */
 import { execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { verify } from "../../src/engine.js";
@@ -153,5 +153,77 @@ describe("patch agent path (fake agent)", () => {
     const res = await runPatch(opts({ agent: "none" }));
     expect(res.log.iterations[0]?.findings.map((f) => f.status)).toEqual(["skipped", "skipped"]);
     expect(res.exit).toBe(1);
+  }, TIMEOUT);
+
+  it("catches a moved or deleted protected file (renames count as touching the source)", async () => {
+    for (const how of ["move", "delete", "git-mv"] as const) {
+      await reportWithoutEdits();
+      const head = git("rev-parse", "HEAD");
+      const bad: AgentRunner = async (_a, _t, repoRoot) => {
+        const src = join(repoRoot, "tests/requirements/label.req.ts");
+        if (how === "delete") rmSync(src);
+        else if (how === "move") {
+          mkdirSync(join(repoRoot, "moved"), { recursive: true });
+          renameSync(src, join(repoRoot, "moved/label.req.ts"));
+        } else execFileSync("git", ["mv", "tests/requirements/label.req.ts", "label2.ts"], { cwd: repoRoot });
+        return { ok: true };
+      };
+      const res = await runPatch(opts({ agent: "claude", runner: bad, threshold: null, numbers: [1] }));
+      expect(res.log.iterations[0]?.findings[0], how).toMatchObject({ status: "rejected" });
+      expect(res.log.iterations[0]?.findings[0]?.reason, how).toMatch(/label\.req\.ts/);
+      expect(git("rev-parse", "HEAD")).toBe(head);
+      expect(git("status", "--porcelain"), how).toBe("");
+    }
+  }, TIMEOUT);
+
+  it("skips an edit fix whose file an earlier agent fix changed", async () => {
+    await reportWithoutEdits();
+    const p = join(demo.repo, ".aicek", "report.json");
+    const r = JSON.parse(readFileSync(p, "utf8")) as Report;
+    const second = { ...(r.findings[1] as Report["findings"][number]), fingerprint: "f".repeat(64), file: "src/api.ts" };
+    second.edits = [{ file: "src/api.ts", line: 5, column: 7, endLine: 5, endColumn: 25, replacement: "!canDispatch(o)" }];
+    r.findings = [r.findings[0] as Report["findings"][number], second];
+    writeFileSync(p, JSON.stringify(r));
+    const agent: AgentRunner = async (_a, task, repoRoot) => {
+      appendFileSync(join(repoRoot, task.finding.file), "\n// touched by agent\n");
+      return { ok: true };
+    };
+    const res = await runPatch(opts({ agent: "claude", runner: agent, threshold: "low" }));
+    expect(res.log.iterations[0]?.findings.map((f) => [f.method, f.status, f.reason])).toEqual([
+      ["claude", "committed", undefined],
+      ["edits", "skipped", "stale after earlier fix"],
+    ]);
+    expect(readFileSync(join(demo.repo, "src/api.ts"), "utf8")).toContain("touched by agent");
+  }, TIMEOUT);
+
+  it("rejects edit paths that escape the repo or reach a protected file via ..", async () => {
+    await reportWithoutEdits();
+    const p = join(demo.repo, ".aicek", "report.json");
+    const r = JSON.parse(readFileSync(p, "utf8")) as Report;
+    const mk = (file: string) => [{ file, line: 1, column: 1, endLine: 1, endColumn: 1, replacement: "x" }];
+    r.findings[0]!.edits = mk("../outside.ts");
+    r.findings[1]!.edits = mk("src/../aicek.yml");
+    writeFileSync(p, JSON.stringify(r));
+    const head = git("rev-parse", "HEAD");
+    const res = await runPatch(opts({ agent: "none" }));
+    expect(res.log.iterations[0]?.findings.map((f) => f.status)).toEqual(["rejected", "rejected"]);
+    expect(res.log.iterations[0]?.findings[0]?.reason).toMatch(/outside the repo/);
+    expect(res.log.iterations[0]?.findings[1]?.reason).toMatch(/protected/);
+    expect(git("rev-parse", "HEAD")).toBe(head);
+    expect(existsSync(join(demo.repo, "..", "outside.ts"))).toBe(false);
+  }, TIMEOUT);
+});
+
+describe("patch after a working-tree verify", () => {
+  it("is not stale after a plain `verify` (tree mode), but is after a new commit", async () => {
+    const r = await verify({ repoRoot: demo.repo, target: { mode: "tree" }, cacheRoot: cache() });
+    expect(r.report.input.mode).toBe("tree");
+    expect(r.report.findings.length).toBeGreaterThan(0);
+    const res = await runPatch(opts({ threshold: null, numbers: [1], dryRun: true }));
+    expect(res.exit).toBe(0);
+    writeFileSync(join(demo.repo, "NOTES2.md"), "x\n");
+    git("add", "-A");
+    git("commit", "-qm", "unrelated");
+    await expect(runPatch(opts({ threshold: null, numbers: [1], dryRun: true }))).rejects.toThrow(/changed since the last verify/);
   }, TIMEOUT);
 });

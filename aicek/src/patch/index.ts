@@ -6,13 +6,13 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { loadConfig } from "../config/load.js";
-import { protectedPatterns, protectionMatcher, type ProtectedPattern } from "../config/protected.js";
+import { canonicalRepoPath, protectedPatterns, protectionMatcher, type ProtectedPattern } from "../config/protected.js";
 import { outputDir, verify } from "../engine.js";
 import { ConfigError, ToolError } from "../errors.js";
 import { canonicalJson } from "../report/canonical.js";
 import { REPORT_JSON } from "../report/write.js";
 import { git, gitRaw, treeOf } from "../source/git.js";
-import type { InputSpec } from "../source/index.js";
+import { materialize, type InputSpec } from "../source/index.js";
 import { EXIT, SEVERITY_ORDER, type ExitCode, type Finding, type FixEdit, type Report, type Severity } from "../types.js";
 import { defaultRunner } from "./agents.js";
 import { applyEdits } from "./edits.js";
@@ -75,15 +75,14 @@ function safeRel(p: string): boolean {
 }
 
 async function porcelain(repoRoot: string, outDir: string): Promise<{ tracked: string[]; untracked: string[] }> {
-  const raw = await git(repoRoot, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+  const raw = await git(repoRoot, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]);
   const tracked: string[] = [];
   const untracked: string[] = [];
   const parts = raw.split("\0").filter((s) => s !== "");
   for (let i = 0; i < parts.length; i++) {
     const entry = parts[i] as string;
-    const code = entry.slice(0, 2);
+    const code = entry.slice(0, 2);   // --no-renames: a move is a delete of the source plus an add, both seen
     const path = entry.slice(3);
-    if (code[0] === "R" || code[1] === "R" || code[0] === "C") i++;   // skip the rename source
     if (path === outDir || path.startsWith(`${outDir}/`)) continue;
     (code === "??" ? untracked : tracked).push(path);
   }
@@ -123,7 +122,10 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
   if (branch === "HEAD") throw new ConfigError("detached HEAD: check out a branch before patching");
 
   let selected = selectFindings(report, o.threshold, o.numbers);
-  const treeNow = await treeOf(repoRoot, "HEAD");
+  // The hash the report used for its mode: the working tree's for `verify` without a range, else HEAD's tree.
+  const treeNow = report.input.mode === "tree"
+    ? (await materialize(repoRoot, "worktree", { excludeDirs: [outDir], ...(o.cacheRoot ? { cacheRoot: o.cacheRoot } : {}) })).treeHash
+    : await treeOf(repoRoot, "HEAD");
   const stale = treeNow !== report.input.treeHash;
   const anyEdits = selected.some((s) => (s.finding.edits?.length ?? 0) > 0);
   if (stale && (o.numbers.length > 0 || anyEdits)) {
@@ -137,7 +139,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
 
   const patterns: ProtectedPattern[] = [
     ...protectedPatterns(loaded.raw, configPath),
-    ...loaded.config.tests.map((t) => ({ pattern: t, source: "tests" })),
+    ...loaded.config.tests.map((t) => ({ pattern: canonicalRepoPath(t, "tests", configPath), source: "tests" })),
   ];
   const isProtected = protectionMatcher(patterns);
   const protectedList = [...new Set(patterns.map((p) => p.pattern))].sort();
@@ -157,6 +159,8 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
     const rec: PatchLogIteration = { n: iter, findings: [] };
     const applied = new Map<string, FixEdit[]>();   // per file: edits already in the tree this pass
     const originals = new Map<string, string>();
+    const written = new Map<string, string>();      // file -> content we last wrote
+    const agentTouched = new Set<string>();         // files changed by an agent fix this pass
     let commits = 0;
 
     for (const { number, finding } of active) {
@@ -183,18 +187,34 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
           continue;
         }
         const next = new Map<string, string>();
+        const nextEdits = new Map<string, FixEdit[]>();
         let failure: string | null = null;
-        for (const [file, edits] of [...byFile].sort(([a], [b]) => (a < b ? -1 : 1))) {
-          if (!safeRel(file)) { failure = `edit outside the repo: ${file}`; break; }
+        let stale = false;
+        for (const [rawFile, edits] of [...byFile].sort(([a], [b]) => (a < b ? -1 : 1))) {
+          let file: string;
+          try {
+            file = canonicalRepoPath(rawFile, "edit path");
+          } catch {
+            failure = `edit outside the repo: ${rawFile}`;
+            break;
+          }
+          if (!safeRel(file)) { failure = `edit outside the repo: ${rawFile}`; break; }
           if (isProtected(file).length > 0) { failure = `edit touches protected file ${file}`; break; }
           const abs = join(repoRoot, file);
-          if (!originals.has(file)) {
-            if (!existsSync(abs)) { failure = `file not found: ${file}`; break; }
-            originals.set(file, readFileSync(abs, "utf8"));
-          }
+          if (!existsSync(abs)) { failure = `file not found: ${file}`; break; }
+          // Edit positions belong to the file as verify saw it; an earlier agent fix invalidates them.
+          const current = readFileSync(abs, "utf8");
+          if (agentTouched.has(file) || (written.has(file) && written.get(file) !== current)) { stale = true; break; }
+          if (!originals.has(file)) originals.set(file, current);
           const res = applyEdits(originals.get(file) as string, [...(applied.get(file) ?? []), ...edits]);
           if (!res.ok) { failure = res.reason; break; }
           next.set(file, res.text);
+          nextEdits.set(file, edits);
+        }
+        if (stale) {
+          add("edits", "skipped", { reason: "stale after earlier fix" });
+          out(`skip    ${label}: stale after earlier fix\n`);
+          continue;
         }
         if (failure !== null) {
           add("edits", "rejected", { reason: failure });
@@ -205,9 +225,10 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
         for (const [file, text] of next) {
           if (text !== readFileSync(join(repoRoot, file), "utf8")) {
             writeFileSync(join(repoRoot, file), text);
+            written.set(file, text);
             files.push(file);
           }
-          applied.set(file, [...(applied.get(file) ?? []), ...(byFile.get(file) ?? [])]);
+          applied.set(file, [...(applied.get(file) ?? []), ...(nextEdits.get(file) ?? [])]);
         }
         if (files.length === 0) {
           add("edits", "skipped", { reason: "already applied" });
@@ -237,7 +258,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
       const outcome = await runner(agent, task, repoRoot);
       const now = await porcelain(repoRoot, outDir);
       const newUntracked = now.untracked.filter((p) => !preUntracked.has(p));
-      const moved = (await git(repoRoot, ["diff", "--name-only", "-z", before])).split("\0").filter((s) => s !== "");
+      const moved = (await git(repoRoot, ["diff", "--name-only", "-z", "--no-renames", before])).split("\0").filter((s) => s !== "");
       const changed = [...new Set([...moved, ...now.tracked, ...newUntracked])].filter((p) => p !== outDir && !p.startsWith(`${outDir}/`)).sort();
       const touched = changed.filter((p) => isProtected(p).length > 0);
       let reason: string | null = null;
@@ -250,6 +271,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
         out(`reject  ${label}: ${reason}\n`);
         continue;
       }
+      for (const c of changed) agentTouched.add(c);
       await revert(repoRoot, before, [], true);   // drop any commit the agent made itself, keep its edits staged below
       const sha = await commitFiles(repoRoot, changed, msg(number, finding));
       commits++;
