@@ -49,3 +49,4 @@ export function unknownIf(o: Order): void {
 }
 export function destructured({ ready, hold }: Order): boolean { return ready && !hold; }
 export function viaTernary(o: Order): Result { return !o.ready || o.hold ? reject(o) : dispatch(o); }
+export function nestedSites(o: Order): Result { if ((o.ready && !o.hold ? o.hold : !o.ready) || o.hold) return reject(o); return dispatch(o); }

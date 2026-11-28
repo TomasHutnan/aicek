@@ -376,7 +376,11 @@ export class Injector {
         originals.set(file, { sf, text: sf.getFullText() });
         const located = ps.map((p) => ({ p, loc: this.locate(sf, p.site) }));
         if (located.some((l) => !l.loc || l.loc.node.getText() !== l.p.original)) return { ok: false, reason: "site moved" };
-        const starts = located.map((l) => ({ ...l, start: l.loc!.node.getStart() })).sort((a, b) => b.start - a.start);
+        const starts = located.map((l) => ({ ...l, start: l.loc!.node.getStart(), end: l.loc!.node.getEnd() })).sort((a, b) => b.start - a.start);
+        // A site nested inside another would be overwritten by the outer edit: refuse instead of losing it.
+        for (let i = 1; i < starts.length; i++) {
+          if (starts[i]!.end > starts[i - 1]!.start) return { ok: false, reason: "nested sites can't be injected together" };
+        }
         for (const l of starts) {
           const node = this.locate(sf, l.p.site)!.node;
           node.replaceWithText(l.p.injected);

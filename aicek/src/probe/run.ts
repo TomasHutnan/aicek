@@ -169,7 +169,7 @@ export function parseVitestJson(json: unknown, copyDirs: string[], columns: read
     const file = rel(f.name);
     for (const a of f.assertionResults ?? []) {
       const col = a.ancestorTitles?.[0];
-      if (col === undefined || !(col in counts)) continue;
+      if (col === undefined || !Object.hasOwn(counts, col)) continue;
       if (a.status === "skipped" || a.status === "pending" || a.status === "todo" || a.status === "disabled") continue;
       counts[col]! += 1;
       if (a.status !== "passed") {

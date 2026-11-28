@@ -94,6 +94,16 @@ describe("Injector.render", () => {
     expect(text).toContain("if ((!o.ready || o.hold) || !((o).shippingLabel != null)) return false;");
   });
 
+  it("refuses nested sites instead of dropping the inner edit", () => {
+    const inj = new Injector(DIR);
+    const outer = inj.analyse(siteOf(condIn("nestedSites", 0)), REQ, null);
+    if (!outer.ok) throw new Error(outer.reason);
+    // The inner ternary has no direction of its own; build its prepared edit by hand: render only uses site, original and injected.
+    const inner = { ...outer, site: siteOf(condIn("nestedSites", 1)), original: "o.ready && !o.hold", injected: "(o.ready && !o.hold) && ((o).shippingLabel != null)" };
+    expect(inj.render([outer, inner])).toEqual({ ok: false, reason: "nested sites can't be injected together" });
+    expect(inj.render([inner]).ok).toBe(true);
+  });
+
   it("marks an edit that doesn't type-check as not injectable", () => {
     const inj = new Injector(DIR);
     const a = inj.analyse(siteOf(condIn("viaReturnFalse")), "$subject.nope != null", null);

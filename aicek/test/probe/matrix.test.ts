@@ -81,6 +81,10 @@ describe("vitest JSON", () => {
       ],
     });
   });
+  it("ignores describe names that collide with Object.prototype keys", () => {
+    const r = parseVitestJson({ testResults: [file([t("constructor", "x", "failed", "boom"), t("toString", "y", "passed"), t("portal", "a", "passed")])] }, ["/c"], COLS);
+    expect(r).toMatchObject({ status: "ran", results: { portal: "PASS", api: "FAIL", batch: "FAIL" }, failures: [] });
+  });
   it("a column without tests fails; a file that didn't load is a load error", () => {
     const r = parseVitestJson({ testResults: [file([t("portal", "a", "passed")])] }, ["/c"], COLS);
     expect(r).toMatchObject({ status: "ran", results: { portal: "PASS", api: "FAIL", batch: "FAIL" }, testsPerColumn: { api: 0 } });
