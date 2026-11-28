@@ -48,7 +48,7 @@ flowchart LR
 | `src/config/` | Load, validate and hash `aicek.yml`; typed entries; derived protected set (base ∪ head) | yaml, zod |
 | `src/source/` | Refs, changed files, snapshot directories, tree hash, checked set | git via execa |
 | `src/facts/` | AST facts, condition normaliser, complexity | ts-morph |
-| `src/engine.ts` | Rule registry, loop, merge, sort, number, fingerprint | picomatch |
+| `src/engine.ts` | Rule registry, pipeline steps 1–10, merge of findings / probes / notChecked from every stage. Slots: `DEFAULT_REGISTRY` (kinds `policy-delegation` CHG-002, `condition-clone` DUP-001, `ast-grep`, `dependency-cruiser`), `POLICY_STAGE` (dup/sites for the score, policy notChecked), `PROBE_STAGE` (CHG-003). A planned rule without a kind goes to `notChecked`. `state` rules also run on base for `only_new` | picomatch |
 | `src/rules/own/` | CHG-002, DUP-001, TST-001, GATE-001, CHG-005 | facts |
 | `src/rules/adapters/` | dependency-cruiser, ast-grep; later jscpd, Stryker | the tools' CLIs |
 | `src/probe/` | CHG-003 injection, isolated runs, matrix, minimal set | ts-morph, vitest |
