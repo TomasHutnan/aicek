@@ -232,12 +232,13 @@ function compute(config: AicekConfig, facts: Facts, name: string): PolicySites {
       if (polarity === null) continue;
       let role: SiteRole = "outside";
       let handler: string | undefined;
+      let owner: (typeof handlers)[number] | undefined;
       if (within(c.inFunction, policyId)) role = "policy";
       else {
-        const h = handlers.find((x) => within(c.inFunction, x.fn.id));
-        if (h) {
+        owner = handlers.find((x) => within(c.inFunction, x.fn.id));
+        if (owner) {
           role = "handler";
-          handler = h.label;
+          handler = owner.label;
         }
       }
       const site: PolicySite = {
@@ -249,7 +250,7 @@ function compute(config: AicekConfig, facts: Facts, name: string): PolicySites {
         ...(handler !== undefined ? { handler } : {}),
       };
       sites.push(site);
-      if (role === "handler") handlers.find((x) => x.label === handler)!.sites.push(site);
+      if (owner) owner.sites.push(site);
     }
   }
   const copies = sites.filter((s) => s.role !== "policy");

@@ -250,6 +250,16 @@ export const nightly = (o: Order) => (o.ready && !o.hold ? 1 : 0);
     ]);
   });
 
+  it("attributes inline copies to the matched handler when two handlers share a label", () => {
+    const cfg = makeConfig({ canDispatch: { file: "src/orders/policy.ts", used_by: ["src/*.ts#handle"] } });
+    const r = run({ "src/api.ts": delegating("handle"), "src/batch.ts": inline("handle") }, cfg);
+    expect(r.p.handlers.map((h) => [h.fn.id, h.sites.map((s) => s.site)])).toEqual([
+      ["src/api.ts#handle", []],
+      ["src/batch.ts#handle", ["src/batch.ts:6"]],
+    ]);
+    expect(r.chg.map((f) => [f.file, f.line, f.symbol])).toEqual([["src/batch.ts", 6, "src/batch.ts#handle"]]);
+  });
+
   it("keeps fingerprints free of lines and distinct per occurrence", () => {
     const body = (pad: string) => ({
       "src/portal.ts": delegating("portalDispatch"),
