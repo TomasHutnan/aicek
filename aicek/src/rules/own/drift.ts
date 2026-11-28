@@ -11,12 +11,13 @@ import picomatch from "picomatch";
 import { Node, SyntaxKind, type ParameterDeclaration, type SourceFile, type Type } from "ts-morph";
 import { policySeverity, policySymbol, type AicekConfig } from "../../config/schema.js";
 import { analyseDrift, inputOf, receiverOf, renderValue, type PathType, type TypeOf } from "../../facts/drift.js";
-import { condText, displayText, unqualify } from "../../facts/index.js";
+import { condText, displayText, equivalent, negate, unqualify } from "../../facts/index.js";
 import { locateCondition, subjectText } from "../../facts/site.js";
 import type { ConditionFact, Evidence, Facts, Finding, RuleKind } from "../../types.js";
 import { byteCompare } from "../../util/sort.js";
 import { fingerprint, occurrenceOrdinals } from "../../report/assemble.js";
 import { hintEvidence, policyRuleConfigSchema, selectedPolicies, type PolicyRuleConfig } from "./delegation.js";
+import { chainKeys, groupByChain } from "./chain.js";
 import { extensionStyle, generateFix, sourceFileOf } from "./fix.js";
 import { policySites, siteId, within, type PolicySite, type PolicySites } from "./policy.js";
 
@@ -236,7 +237,7 @@ export function driftOutcomes(p: PolicySites, config: AicekConfig, facts: Facts,
   const typeOf = pAst ? typeOfPath(pAst.param) : undefined;
   const labels = p.handlers.map((h) => h.label);
 
-  const drafts: { finding: Finding; witness: WitnessSpec | null; symbolPath: string; normCode: string }[] = [];
+  const drafts: { finding: Finding; witness: WitnessSpec | null; symbolPath: string; normCode: string; cond: ConditionFact }[] = [];
   for (const c of [...facts.conditions].sort(cmpCond)) {
     if (!inSource(c.loc.file) || c.normalized === null || sitesById.has(c.id) || c.id === p.body.id) continue;
     if (within(c.inFunction, p.policyId)) continue;
@@ -335,12 +336,25 @@ export function driftOutcomes(p: PolicySites, config: AicekConfig, facts: Facts,
         fingerprint: "",
       },
       witness,
+      cond: c,
       symbolPath: site.symbolPath,
       normCode: `${p.policy}:drift:${condText(c.normalized)}`,
     });
   }
-  const ords = occurrenceOrdinals(drafts.map((d) => ({ rule: DUP_002, symbolPath: d.symbolPath, normCode: d.normCode })));
-  return drafts.map((d, i) => ({
+  // A later test of the same if / else-if (or ternary) chain that repeats the decision (equal or negated) is the same site.
+  const keys = chainKeys(dir, drafts.map((d) => d.cond));
+  const consumed = new Set<(typeof drafts)[number]>();
+  for (const g of groupByChain(drafts, (d) => d.cond, keys)) {
+    const lead = g[0]!;
+    for (const m of g.slice(1)) {
+      if (equivalent(m.cond.normalized!, lead.cond.normalized!) !== true && equivalent(m.cond.normalized!, negate(lead.cond.normalized!)) !== true) continue;
+      consumed.add(m);
+      lead.finding.evidence.push({ kind: "note", message: `the same decision is re-tested at line ${m.cond.loc.line} of the same chain`, loc: { ...m.cond.loc } });
+    }
+  }
+  const kept = drafts.filter((d) => !consumed.has(d));
+  const ords = occurrenceOrdinals(kept.map((d) => ({ rule: DUP_002, symbolPath: d.symbolPath, normCode: d.normCode })));
+  return kept.map((d, i) => ({
     finding: { ...d.finding, fingerprint: fingerprint(DUP_002, d.symbolPath, d.normCode, ords[i]!) },
     witness: d.witness,
   }));

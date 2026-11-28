@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { conditionCloneFindings, conditionCloneRule } from "../../src/rules/own/condition-clone.js";
 import { attachProbeEvidence, delegationFindings, delegationRule } from "../../src/rules/own/delegation.js";
+import { driftOutcomes } from "../../src/rules/own/drift.js";
 import { dupSitesByFunction, policyNotChecked, policySitesIn } from "../../src/rules/own/policy.js";
 import type { ProbeResult } from "../../src/types.js";
 import { cleanupTemps, ctxFor, DISPATCH, factsFor, makeConfig, ORDER_TYPES, POLICY } from "./helpers.js";
@@ -294,5 +295,59 @@ export function kiosk(o: Order): number {
     const [f] = attachProbeEvidence(all, [probe]);
     expect(f!.evidence.at(-1)).toEqual({ kind: "probe", message: "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch PASS" });
     expect(f!.fingerprint).toBe(all[0]!.fingerprint);
+  });
+});
+
+describe("re-tests of one decision (chains)", () => {
+  const fn = (body: string) => `${IMPORTS}
+export function helper(o: Order): string {
+${body}
+}
+`;
+  const dup = (body: string) => run({ "src/helper.ts": fn(body) });
+
+  it("if / else-if re-test is one site, at the first test, with the re-test line in evidence", () => {
+    const r = dup(`  if (o.ready && !o.hold) return "go";
+  else if (!(o.ready && !o.hold)) return "stop";
+  return "x";`);
+    expect(r.dup).toHaveLength(1);
+    expect(r.dup[0]).toMatchObject({ line: 6, cost: { sites: 2 } });
+    expect(r.dup[0]!.evidence.map((e) => e.message)).toContain("the same decision is re-tested at line 7 of the same chain");
+  });
+
+  it("separate if statements stay separate sites", () => {
+    const r = dup(`  if (o.ready && !o.hold) return "go";
+  if (!(o.ready && !o.hold)) return "stop";
+  return "x";`);
+    expect(r.dup.map((f) => f.line)).toEqual([6, 7]);
+    expect(r.dup[0]!.cost).toEqual({ sites: 3 });
+  });
+
+  it("ternary arms of one chain are one site", () => {
+    const r = dup(`  return o.ready && !o.hold ? "go" : !(o.ready && !o.hold) ? "stop" : "x";`);
+    expect(r.dup).toHaveLength(1);
+    expect(r.dup[0]!.evidence.map((e) => e.message).join("\n")).toContain("re-tested at line 6");
+  });
+
+  it("a const alias of the condition is already unfolded", () => {
+    const r = dup(`  const allowed = o.ready && !o.hold;
+  if (allowed) return "go";
+  return "x";`);
+    expect(r.dup.map((f) => f.line)).toEqual([7]);
+  });
+
+  it("DUP-002 groups re-tests of a drifted decision the same way", () => {
+    const chained = fn(`  if (!o.ready) return "stop";
+  else if (o.ready) return "go";
+  return "x";`);
+    const { facts, dir } = factsFor({ ...BASE, "src/helper.ts": chained });
+    const out = driftOutcomes(policySitesIn(config, facts, "canDispatch"), config, facts, dir);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.finding.line).toBe(6);
+    expect(out[0]!.finding.evidence.map((e) => e.message)).toContain("the same decision is re-tested at line 7 of the same chain");
+    const split = factsFor({ ...BASE, "src/helper.ts": fn(`  if (!o.ready) return "stop";
+  if (o.ready) return "go";
+  return "x";`) });
+    expect(driftOutcomes(policySitesIn(config, split.facts, "canDispatch"), config, split.facts, split.dir)).toHaveLength(2);
   });
 });

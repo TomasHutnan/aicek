@@ -19,6 +19,7 @@ The `aicek-demo` repo is generated from `demo/` ([architecture.md](architecture.
 | `main` | `src/orders/policy.ts` (`canDispatch(o) = o.ready && !o.hold`), `src/portal.ts` (`portalDispatch` delegates), tests, `aicek.yml`, `tests/requirements/label.req.ts` | green | — |
 | `patch-a` | Adds `src/api.ts` and `src/batch.ts`; both call `canDispatch` | green | **PASS**, score 0 → 4; table PASS/PASS/PASS, 1 site |
 | `patch-b` | Same handlers, each inlines `!o.ready \|\| o.hold` | green | **FAIL**, score 0 → 36; 2 × CHG-002; table PASS/FAIL/FAIL, 3 sites |
+| `patch-c` | API handler inlines `!o.ready` and **forgets `hold`** (its tests don't cover hold, so they pass); batch delegates | green | **FAIL**, score 0 → 4; CHG-002 at `src/api.ts:4` + DUP-002 at `src/api.ts:5` with counterexample `{ hold: true, ready: true }` confirmed by the witness test `.aicek/witness/<fp8>.test.ts`; table PASS/FAIL/PASS |
 | `edit-config` | Loosens `aicek.yml` (drops `batch` from `used_by`); branched from `main` | green | **FAIL** (GATE-001) until the `aicek-approved` label. GATE-001 alone holds it: the handlers don't exist on `main` yet, so the probe can't run (the requirement tests fail to import `src/api.js`); report has `probes: []` and the missing handler and the probe in `notChecked` |
 
 - Base already having the policy matches the declared risk ("what the project already does") and gives exactly the owner's table. The owner's literal variant (no policy, three copies) gives the same table too ([probe.md](probe.md#target-output-the-owners-table)).

@@ -55,7 +55,8 @@ A candidate equivalent to the body or its negation is not DUP-002 (DUP-001 / CHG
 3. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
 4. Equivalence to the policy body **or its negation** is checked exactly by truth table over the union of atoms. **Cap: 12 atoms** (4,096 rows); above that the condition goes to `notChecked`. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
 5. **Unsupported:** a condition with an assignment, `++`/`--`, `delete`, `await` or `yield` anywhere in it (the root included) is not normalised and goes to `notChecked`.
-6. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
+6. **Re-tests of one decision are one site.** In an `if … else if …` chain or a nested ternary, a later test equivalent to an earlier test of the same chain or to its negation (`if (c) … else if (!c) …`) repeats the decision. DUP-001 and DUP-002 report the chain once, at the first test, with a note naming the re-test line; `cost.sites` counts the chain once. Separate `if` statements stay separate sites. `switch (true)` cases are not decision sites (not extracted). A `const allowed = c; if (allowed)` is unfolded by the alias rule.
+7. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
 
 ## CHG: the cost of the next change (the owner's table)
 | ID | Rule | Check | Priority |
