@@ -126,6 +126,10 @@ The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2
 - TST-001 needs no settings beyond `tests`.
 - GATE-001's protected set is **derived**, so nobody has to keep a list up to date: `aicek.yml`, every file it references (requirement tests, ast-grep rules, the dependency-cruiser config), plus `builtins.protected`. In diff mode it is the **union of base and head**, so a PR can't unprotect a file by dropping its reference.
 - **How a reviewed change passes:** `verify --approve <hash>`, where `<hash>` is the head config hash. CI sets it when the PR has the review label. The approved hash is recorded in the report, so the input that changed the verdict is visible.
+  - A matching hash downgrades every GATE-001 finding to `info` with message `approved` (same fingerprint, no `fix`, a note naming the hash). The findings stay in the report as the audit trail; `info` never fails, so the verdict can pass. `config.approved` holds the hash.
+  - A hash that doesn't match the head config hash approves nothing: the findings stay blockers with a note, and `config.approved` is not set.
+- **Who can switch GATE-001 off:** the base config, never the head of the same change. If a base `aicek.yml` exists and validates, its `gate_integrity` applies (when it is `false`, the head may switch the check on). If it exists but doesn't validate, GATE-001 runs at `blocker`. Only a PR that adds `aicek.yml` takes the head's setting. Deleting or moving `aicek.yml` is itself a GATE-001 blocker, and the files the base config references stay protected.
+- **Paths in the protected set** are canonical repo-relative: `//` and `/./` collapse, `..` resolves, a leading `./` and a trailing `/` are dropped. A path that is absolute or leaves the repo is a config error.
 
 ### `gate`
 - `fail_on`: `blocker` (default) or `high`. Severities are `blocker > high > medium > low`, plus `info` for tool notes. The same four levels as the `patch -B/-H/-M/-L` flags.
