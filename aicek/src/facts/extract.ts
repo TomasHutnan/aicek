@@ -429,8 +429,6 @@ function classifyTestCall(call: CallExpression): TestCall | undefined {
   return { kind, modifier, title, fn };
 }
 
-const ASSERT_ROOTS = new Set(["expect", "assert"]);
-
 function assertionOf(call: CallExpression, file: string, x: Extractor): AssertionFact | undefined {
   const parent = call.getParent();
   if (Node.isPropertyAccessExpression(parent) && parent.getExpression() === call) return undefined; // not outermost
@@ -460,7 +458,7 @@ function assertionOf(call: CallExpression, file: string, x: Extractor): Assertio
   if (Node.isCallExpression(cur) && names.length > 0) {
     matcher = names.at(-1);
     negated = names.includes("not");
-  } else if (Node.isIdentifier(cur) && cur.getText() === "assert" && ASSERT_ROOTS.has("assert")) {
+  } else if (Node.isIdentifier(cur) && cur.getText() === "assert") {
     matcher = names.at(-1) ?? "assert";
     negated = /^not|Not/.test(matcher);
   }
