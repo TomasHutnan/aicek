@@ -161,7 +161,10 @@ export const PROBE_STAGE: ProbeStage | null = async (input) => {
     for (const col of out.probe.columns) {
       if (out.probe.oneEdit[col] !== "FAIL") continue;
       const handler = ps.handlers.find((h) => h.label === col);
-      if (!handler) continue;
+      if (!handler) {
+        notChecked.push({ site: name, reason: `CHG-003 ${name}: probe column ${col} matches no used_by handler; not checked` });
+        continue;
+      }
       const explained = input.findings.some(
         (f) => (f.rule === "CHG-002" || f.rule === "DUP-001") && f.subject === name && f.symbol !== undefined && within(f.symbol, handler.fn.id),
       );
