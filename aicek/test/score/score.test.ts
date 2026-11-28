@@ -130,6 +130,20 @@ describe("scored functions", () => {
     expect(ids(s.head)).toEqual(["src/web.ts#portalDispatch"]);
   });
 
+  it("a deleted file and a rename onto its path don't collide", () => {
+    const a = fn("src/a.ts", "f", 1, 3, 2, "h-a");
+    const b = fn("src/b.ts", "f", 1, 3, 3, "h-b");
+    const movedB = fn("src/a.ts", "f", 1, 3, 3, "h-b");
+    const diff: ChangedFile[] = [
+      { path: "src/a.ts", status: "renamed", oldPath: "src/b.ts" },
+      { path: "src/a.ts", status: "deleted" },
+    ];
+    const s = scoredFunctions({ baseFns: [a, b], headFns: [movedB], diff, mode: "diff" });
+    // b.ts#f moved unchanged → not scored; the deleted a.ts#f is scored on base only.
+    expect(s.base).toEqual([a]);
+    expect(s.head).toEqual([]);
+  });
+
   it("full scan: every head function, base 0", () => {
     for (const mode of ["at", "tree"] as const) {
       const d = scoreDetail(input({ mode, baseFns: [], diff: [], coverageBase: null }));

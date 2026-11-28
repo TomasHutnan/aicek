@@ -108,9 +108,10 @@ export function scoredFunctions(input: Pick<ScoreInput, "baseFns" | "headFns" | 
 
   const headFiles = new Set<string>();
   const baseFiles = new Set<string>();
+  const deletedFiles = new Set<string>();
   const renames = new Map<string, string>();   // base path → head path
   for (const d of input.diff) {
-    if (d.status === "deleted") baseFiles.add(d.path);
+    if (d.status === "deleted") deletedFiles.add(d.path);
     else if (d.status === "renamed" && d.oldPath !== undefined) {
       headFiles.add(d.path);
       baseFiles.add(d.oldPath);
@@ -120,16 +121,21 @@ export function scoredFunctions(input: Pick<ScoreInput, "baseFns" | "headFns" | 
       baseFiles.add(d.path);
     }
   }
-  // Base functions keyed by their head-side id.
+  const head: FunctionFact[] = [];
+  const base: FunctionFact[] = [];
+  // Base functions keyed by their head-side id. Functions of deleted files never get a head id: a
+  // deleted `a.ts` and a rename `b.ts → a.ts` in one diff would otherwise collide.
   const baseByHeadId = new Map<string, FunctionFact>();
   for (const fn of input.baseFns) {
+    if (deletedFiles.has(fn.file)) {
+      base.push(fn);   // deleted at head: base only
+      continue;
+    }
     const to = renames.get(fn.file);
     baseByHeadId.set(to !== undefined ? rebase(fn.id, fn.file, to) : fn.id, fn);
   }
   const headIds = new Set(input.headFns.map((f) => f.id));
 
-  const head: FunctionFact[] = [];
-  const base: FunctionFact[] = [];
   for (const fn of input.headFns) {
     if (!headFiles.has(fn.file)) continue;
     const old = baseByHeadId.get(fn.id);
