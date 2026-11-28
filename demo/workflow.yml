@@ -1,8 +1,6 @@
 # aicek gate for the aicek-demo repo. Installed as .github/workflows/aicek.yml by scripts/make-demo-repo.sh.
 # Image pinned by digest (v0.1.0). To update: push a new v* tag and copy the digest from the image run summary.
 #   GHCR owner: tomashutnan (GitHub user TomasHutnan; GHCR names are lowercase)
-#   <IMAGE_DIGEST>   digest of ghcr.io/tomashutnan/aicek:0.1.0 (sha256:...), printed in the summary of
-#                    this repo's image.yml run
 # The image defaults to the non-root `node` user; the runner's workspace and _temp mounts are not
 # writable by it, so the job runs as root (git safe.directory '*' is set in the image).
 name: aicek
