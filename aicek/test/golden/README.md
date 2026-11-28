@@ -26,7 +26,7 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
 - `tool.name`, `tool.version`: `aicek`, `0.1.0` from `aicek/package.json` and `requires: aicek 0.1.0`.
 - `tool.deps`: the analysers verify runs, at the pinned versions: ts-morph 28.0.0, typescript 6.0.2 and dependency-cruiser 18.9.0 from `aicek/package.json`; `@ast-grep/cli` 0.51.1 from architecture.md (not yet in package.json); vitest 5.1.2 from the demo repo's `package.json` (the probe and the coverage command run the repo's vitest). **Decision D4.**
 - `config.path`: `aicek.yml`; `config.approved` is absent because no `--approve` was given.
-- `input.mode`: `diff`. `input.base` and `input.head` hold the resolved commit SHAs, not the refs as typed, so `main..HEAD` and `main..patch-b` give the same report. **D5.**
+- `input.mode`: `diff`. `input.base` (the merge-base) and `input.head` hold resolved commit SHAs, not the refs as typed, so `main..HEAD` and `main..patch-b` give the same report. **D5.**
 - `input.treeHash`: the head git tree, `<sha>`.
 - `coverage.base` / `coverage.head`: in diff mode the coverage command runs in both snapshots, so both hold `<hash>`. **D6.**
 - `score.formula`: `crap_dup_sites`, the formula name from `metrics.score.formula`. **D7.**
@@ -43,12 +43,11 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
 **patch-b**
 - Score 36: each handler (lines 4–7) has complexity 3 (1 + `if` + `||`), 100 % line coverage, so CRAP 3, dup 1, sites 3 and risk 3 × 2 × 3 = 18. Two handlers give 36.
 - Findings: one CHG-002 blocker per handler, sorted by file: `src/api.ts` then `src/batch.ts`.
-  - `line` is 4, the handler's name node (`apiDispatch` at 4:17), as in cli.md's target output. **D1.**
+  - `line` is 5, the inline condition `!o.ready || o.hold` (at 5:7 in both files). The organizers asked for that condition's line when the parser finds it, and the handler start (line 4) only otherwise (challenge.md). **D1.**
   - `symbol` is the FunctionFact id `src/api.ts#apiDispatch`; the terminal prints the name part. **D2.**
   - `subject` is the policy name `canDispatch`; `message` comes from the rules.md and cli.md finding format.
-  - Evidence 1 (`location`) is the inline condition `!o.ready || o.hold` at `src/api.ts:5:7` / `src/batch.ts:5:7`.
-  - Evidence 2 (`equivalence`) is ≡ ¬canDispatch, pointing at the policy body at `src/orders/policy.ts:3:57`.
-  - Evidence 3 (`probe`) is the one-edit row from the cost line in cli.md.
+  - Evidence 1 (`equivalence`): inline `!o.ready || o.hold` ≡ ¬canDispatch, pointing at the policy body at `src/orders/policy.ts:3:57`. No separate location item, because the finding's own line is the inline condition.
+  - Evidence 2 (`probe`) is the one-edit row from the cost line in cli.md.
   - `cost.sites` 3: the policy plus 2 copies.
   - `fix` is copied verbatim from `policies.canDispatch.fix`.
 - Probe matrix, three sites sorted by site:
@@ -72,15 +71,15 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
   - `tests/requirements/label.req.ts`: on main this file imports `src/api.js`, which doesn't exist. vitest fails with `Cannot find module '../../src/api.js'` and reports no tests, so the experiment is invalid. A table of FAILs here would be a guess and would raise a false CHG-003.
 - Verdict FAIL. With `--approve-head` the same report would have `config.approved` set, no GATE-001 and verdict PASS.
 
-## Decisions taken here (to confirm)
+## Decisions (open ones still to confirm)
 | # | Decision | Alternative |
 | :--- | :--- | :--- |
-| D1 | CHG-002 is reported at the handler start (line 4), with the inline condition (line 5) as evidence. This follows the cli.md and rules.md examples and the roadmap demo facts | rules.md prose: "an inline condition gets its own line" (line 5) |
+| D1 | **Decided:** CHG-002 is reported at the inline condition's line (5); the handler start only when there is no inline condition (challenge.md, organizers) | — |
 | D2 | `Finding.symbol` = FunctionFact id (`src/api.ts#apiDispatch`) | The bare name `apiDispatch` |
-| D3 | `ProbeFailure.input` = test title; `expected`/`actual` = assertion values (`rejected`/`dispatched`) | The types.ts examples `order without shippingLabel` / `reject` (not derivable mechanically) |
-| D4 | `tool.deps` = the analysers that ran (5 keys above) | All of aicek's dependencies, or only aicek's own (no demo vitest) |
-| D5 | `input.base`/`head` = commit SHAs | The refs as typed (`main`, `patch-b`) |
-| D6 | Coverage runs in both snapshots in diff mode | Skip base when it has no scored functions (`base` absent) |
+| D3 | **Decided:** `ProbeFailure.input` = test title; `expected`/`actual` = assertion values (`rejected`/`dispatched`); recorded in architecture.md and types.ts | — |
+| D4 | **Decided:** `tool.deps` = the analysers that ran (5 keys above) | — |
+| D5 | **Decided:** `input.base`/`head` = resolved commit SHAs, base = merge-base | — |
+| D6 | **Decided:** coverage runs in both snapshots in diff mode | — |
 | D7 | `score.formula` = `crap_dup_sites` | The expanded formula text |
 | D8 | GATE-001 line = the nearest head YAML node of the change | Line 1 (the whole file) |
-| D9 | edit-config: a missing handler and a requirement-test load error go to `notChecked`; `probes` is empty | Run the probe anyway (all FAIL, CHG-003), or base `edit-config` on `patch-b` |
+| D9 | **Decided:** edit-config: a missing handler and a requirement-test load error go to `notChecked`; `probes` is empty; GATE-001 alone holds it (roadmap.md#demo-setup) | — |

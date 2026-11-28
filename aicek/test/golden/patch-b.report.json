@@ -7,15 +7,9 @@
       "cost": { "sites": 3 },
       "evidence": [
         {
-          "kind": "location",
-          "loc": { "column": 7, "file": "src/api.ts", "line": 5 },
-          "message": "inline copy of canDispatch",
-          "snippet": "!o.ready || o.hold"
-        },
-        {
           "kind": "equivalence",
           "loc": { "column": 57, "file": "src/orders/policy.ts", "line": 3 },
-          "message": "`!o.ready || o.hold` ≡ ¬canDispatch",
+          "message": "inline `!o.ready || o.hold` ≡ ¬canDispatch",
           "snippet": "o.ready && !o.hold"
         },
         {
@@ -26,7 +20,7 @@
       "file": "src/api.ts",
       "fingerprint": "<hash>",
       "fix": "if (!canDispatch(o)) return reject(o)",
-      "line": 4,
+      "line": 5,
       "message": "handler does not use the shared canDispatch",
       "rule": "CHG-002",
       "severity": "blocker",
@@ -37,15 +31,9 @@
       "cost": { "sites": 3 },
       "evidence": [
         {
-          "kind": "location",
-          "loc": { "column": 7, "file": "src/batch.ts", "line": 5 },
-          "message": "inline copy of canDispatch",
-          "snippet": "!o.ready || o.hold"
-        },
-        {
           "kind": "equivalence",
           "loc": { "column": 57, "file": "src/orders/policy.ts", "line": 3 },
-          "message": "`!o.ready || o.hold` ≡ ¬canDispatch",
+          "message": "inline `!o.ready || o.hold` ≡ ¬canDispatch",
           "snippet": "o.ready && !o.hold"
         },
         {
@@ -56,7 +44,7 @@
       "file": "src/batch.ts",
       "fingerprint": "<hash>",
       "fix": "if (!canDispatch(o)) return reject(o)",
-      "line": 4,
+      "line": 5,
       "message": "handler does not use the shared canDispatch",
       "rule": "CHG-002",
       "severity": "blocker",
