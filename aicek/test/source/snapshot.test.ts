@@ -180,6 +180,16 @@ describe("working-tree snapshots", () => {
     expect(gitc(repo, "diff", "--cached", "--name-only")).toBe("");
   });
 
+  it("leaves excludeDirs out silently, so the output dir never feeds the next run", async () => {
+    const repo = initRepo();
+    write(repo, { "src/a.ts": "a\n" });
+    commit(repo, "c1");
+    write(repo, { ".aicek/report.json": "{}\n", "out/x.json": "x\n", ".aicek2/y": "y\n" });
+    const { files, skipped } = await materializeWithFiles(repo, "worktree", { cacheRoot: tempDir(), excludeDirs: [".aicek"] });
+    expect(files).toEqual([".aicek2/y", "out/x.json", "src/a.ts"]);
+    expect(skipped).toEqual([]);
+  });
+
   it("skips and reports paths that go through a symlinked directory", async () => {
     const repo = initRepo();
     const outside = tempDir();

@@ -71,7 +71,9 @@ function handlersOf(policy: PolicyConfig, facts: Facts): Ctx["handlers"] {
     const fileMatch = picomatch(e.file);
     const symMatch = picomatch(e.symbol);
     for (const fn of facts.functions) {
-      if (fileMatch(fn.file) && symMatch(fn.name) && !out.some((h) => h.label === fn.name)) out.push({ label: fn.name, file: fn.file, symbol: fn.name });
+      // Same label and match rule as rules/own/policy.ts (the symbol path after `file#`), so columns line up with handlers.
+      const path = fn.id.slice(fn.file.length + 1);
+      if (fileMatch(fn.file) && symMatch(path) && !out.some((h) => h.label === path)) out.push({ label: path, file: fn.file, symbol: fn.name });
     }
   }
   return out;
@@ -286,4 +288,9 @@ export async function replaySite(input: ReplayInput): Promise<ReplayOutput> {
   } finally {
     await ws.close();
   }
+}
+
+/** The owner's-table columns runProbe would use (used_by labels, config order); empty without an experiment. */
+export function probeColumns(input: Pick<ProbeInput, "policyName" | "config" | "headFacts">): string[] {
+  return context(input)?.columns ?? [];
 }
