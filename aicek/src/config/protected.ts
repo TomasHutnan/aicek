@@ -6,7 +6,9 @@
  * Works on the document as written (JSON form, before validation), so a base config that no longer
  * validates still protects what it references. Policy and handler files are not protected.
  */
+import { posix } from "node:path";
 import picomatch from "picomatch";
+import { ConfigError } from "../errors.js";
 import { byteCompare, sortBytes } from "../util/sort.js";
 
 export const CONFIG_PATH = "aicek.yml";
@@ -19,19 +21,27 @@ export interface ProtectedPattern {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** `./a/b` → `a/b`; backslashes stay as written (paths are `/`-separated by contract). */
-function normalizePath(p: string): string {
-  let s = p.trim();
-  while (s.startsWith("./")) s = s.slice(2);
-  return s;
+/**
+ * Canonical repo-relative form of a path or glob: `//` and `/./` collapsed, `..` resolved,
+ * leading `./` and trailing `/` stripped, so `./rules//x.yml` and `rules/x.yml` protect the same file.
+ * A path that is absolute or escapes the repo is a ConfigError (`where` names the config key).
+ */
+export function canonicalRepoPath(p: string, where: string, configPath = CONFIG_PATH): string {
+  const s = p.trim();
+  if (s.startsWith("/")) throw new ConfigError(`${where}: path must be repo-relative, got ${JSON.stringify(p)}`, configPath);
+  const n = posix.normalize(s).replace(/\/+$/, "");
+  if (n === ".." || n.startsWith("../")) throw new ConfigError(`${where}: path escapes the repo: ${JSON.stringify(p)}`, configPath);
+  if (n === "." || n === "") throw new ConfigError(`${where}: path must name a file or glob, got ${JSON.stringify(p)}`, configPath);
+  return n;
 }
 
 /** The patterns one config document protects, in a fixed order (config, then by source key). */
 export function protectedPatterns(raw: unknown, configPath = CONFIG_PATH): ProtectedPattern[] {
-  const out: ProtectedPattern[] = [{ pattern: configPath, source: "config" }];
+  const cfg = canonicalRepoPath(configPath, "config path", configPath);
+  const out: ProtectedPattern[] = [{ pattern: cfg, source: "config" }];
   if (!isObject(raw)) return out;
   const add = (value: unknown, source: string): void => {
-    if (typeof value === "string" && value.trim() !== "") out.push({ pattern: normalizePath(value), source });
+    if (typeof value === "string" && value.trim() !== "") out.push({ pattern: canonicalRepoPath(value, source, cfg), source });
   };
   const policies = raw["policies"];
   if (isObject(policies)) {

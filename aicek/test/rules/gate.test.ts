@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { configHash } from "../../src/config/hash.js";
 import { loadConfig } from "../../src/config/load.js";
-import { protectedFiles, protectedPatterns, unionPatterns } from "../../src/config/protected.js";
+import { canonicalRepoPath, protectedFiles, protectedPatterns, unionPatterns } from "../../src/config/protected.js";
+import { ConfigError } from "../../src/errors.js";
 import { approvedHash, gateIntegrity, gateSeverity, type GateRuleConfig } from "../../src/rules/own/gate.js";
 import { diffConfigs, parseSide } from "../../src/rules/own/config-diff.js";
 import { emptyFacts, type ChangedFile, type Finding, type RuleContext } from "../../src/types.js";
@@ -138,6 +139,22 @@ describe("GATE-001 protected set", () => {
     const c = ctx(BASE, BASE, [{ path: "aicek.yml", status: "added" }]);
     delete c.baseDir;
     expect(await gateIntegrity.check(c)).toEqual([]);
+  });
+
+  it("canonicalises patterns before matching", async () => {
+    expect(canonicalRepoPath("./rules//./x/../no-console.yml", "k")).toBe("rules/no-console.yml");
+    expect(canonicalRepoPath(".//.github/workflows//**/", "k")).toBe(".github/workflows/**");
+    const base = BASE.replace("rule: rules/no-console.yml", "rule: ./rules//sub/../no-console.yml").replace('[".github/workflows/**"]', '["./.github/./workflows/**"]');
+    const findings = await gateIntegrity.check(ctx(base, base, [modified("rules/no-console.yml"), modified(".github/workflows/ci.yml")]));
+    expect(findings.map((f) => f.evidence[0]!.message)).toEqual([
+      '.github/workflows/ci.yml modified; protected: matches builtins.protected ".github/workflows/**"',
+      "rules/no-console.yml modified; protected: referenced by conventions.no-console.rule",
+    ]);
+  });
+
+  it.each(["../outside.yml", "rules/../../x", "/etc/passwd", "./"])("rejects %j as a ConfigError", (p) => {
+    expect(() => canonicalRepoPath(p, "conventions.x.rule")).toThrow(ConfigError);
+    expect(() => protectedPatterns({ builtins: { protected: [p] } })).toThrow(ConfigError);
   });
 
   it("unions patterns without duplicates", () => {

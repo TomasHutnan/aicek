@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { configHash } from "../../config/hash.js";
 import type { AicekConfig } from "../../config/schema.js";
-import { CONFIG_PATH, protectedPatterns, protectionMatcher, unionPatterns, type ProtectedPattern } from "../../config/protected.js";
+import { canonicalRepoPath, CONFIG_PATH, protectedPatterns, protectionMatcher, unionPatterns, type ProtectedPattern } from "../../config/protected.js";
 import { fingerprint } from "../../report/assemble.js";
 import type { ChangedFile, Evidence, Finding, RuleContext, RuleKind, Severity } from "../../types.js";
 import { byteCompare } from "../../util/sort.js";
@@ -115,7 +115,7 @@ export const gateIntegrity: RuleKind<GateRuleConfig> = {
   configSchema: gateConfigSchema,
   async check(ctx: RuleContext<GateRuleConfig>): Promise<Finding[]> {
     if (ctx.baseDir === undefined) return [];
-    const cfgPath = ctx.rule.config.configPath ?? CONFIG_PATH;
+    const cfgPath = canonicalRepoPath(ctx.rule.config.configPath ?? CONFIG_PATH, "config path");
 
     const headText = ctx.rule.config.headConfigText ?? (await readOrNull(ctx.headDir, cfgPath));
     const baseText = ctx.rule.config.baseConfigText !== undefined ? ctx.rule.config.baseConfigText : await readOrNull(ctx.baseDir, cfgPath);
