@@ -508,12 +508,9 @@ function localHelpers(sf: SourceFile): Map<string, Node> {
 
 const HELPER_HOPS = 2;
 
-/** Any assertion in `fn`, following calls to same-file helpers up to `hops` levels deep. */
-function bodyAsserts(fn: Node, helpers: Map<string, Node>, hops: number, seen: Set<Node>): boolean {
-  if (seen.has(fn)) return false;
-  seen.add(fn);
+/** Does `fn` itself (nested callbacks included) contain an assertion? Collects the same-file helpers it calls. */
+function scanBody(fn: Node, helpers: Map<string, Node>, calls: Node[]): boolean {
   let found = false;
-  const next: Node[] = [];
   fn.forEachDescendant((d, traversal) => {
     if (found) return traversal.stop();
     if (Node.isPropertyAccessExpression(d) && d.getName() === "should") found = true;
@@ -521,10 +518,23 @@ function bodyAsserts(fn: Node, helpers: Map<string, Node>, hops: number, seen: S
     if (isAssertionLike(d)) found = true;
     const callee = d.getExpression();
     const h = Node.isIdentifier(callee) ? helpers.get(callee.getText()) : undefined;
-    if (h) next.push(h);
+    if (h) calls.push(h);
   });
-  if (found) return true;
-  return hops > 0 && next.some((h) => bodyAsserts(h, helpers, hops - 1, seen));
+  return found;
+}
+
+/** Any assertion in `fn` or in same-file helpers within `hops` calls, searched breadth-first so each helper is seen at its shallowest depth. */
+function bodyAsserts(fn: Node, helpers: Map<string, Node>, hops: number): boolean {
+  const seen = new Set<Node>([fn]);
+  let level: Node[] = [fn];
+  for (let depth = 0; depth <= hops && level.length > 0; depth++) {
+    const next: Node[] = [];
+    for (const n of level) {
+      if (scanBody(n, helpers, next)) return true;
+    }
+    level = next.filter((h) => !seen.has(h) && seen.add(h));
+  }
+  return false;
 }
 
 function testFacts(x: Extractor, sf: SourceFile, rel: string): TestFact[] {
@@ -564,7 +574,7 @@ function testFacts(x: Extractor, sf: SourceFile, rel: string): TestFact[] {
       loc: x.loc(node, rel),
       modifier: t.modifier ?? inherited,
       assertions,
-      asserts: t.fn ? bodyAsserts(t.fn, helpers, HELPER_HOPS, new Set()) : null,
+      asserts: t.fn ? bodyAsserts(t.fn, helpers, HELPER_HOPS) : null,
     });
   });
   return out;

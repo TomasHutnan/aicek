@@ -45,6 +45,15 @@ describe("TST-006 empty tests", () => {
     expect(f.map((x) => [x.rule, x.severity, x.line, x.message])).toEqual([["TST-006", "medium", 4, 'test "api > does nothing" makes no assertion']]);
   });
 
+  it("finds a helper at its shallowest depth", async () => {
+    const head = spec(`
+const h3 = () => { expect(1).toBe(1); };
+const h2 = () => h3();
+const h1 = () => h2();
+it("t", () => { h1(); h2(); });`);
+    expect(await empty(withExpect, head)).toEqual([]);
+  });
+
   it("flags .each tests", async () => {
     const f = await empty(withExpect, spec(`it("works", () => { expect(1).toBe(1); });\nit.each([1, 2])("n %i", (n) => { void n; });`));
     expect(f.map((x) => x.message)).toEqual(['test "n %i" makes no assertion']);
@@ -172,12 +181,22 @@ describe("TST-005 diff coverage", () => {
 });
 
 describe("git hunks", () => {
+  it("does not take an added `++ x` line for a file header, handles CRLF and quoted names", () => {
+    const out = [
+      "diff --git a/a.ts b/a.ts", "--- a/a.ts", "+++ b/a.ts",
+      "@@ -1,2 +1,2 @@", " keep", "+++ counter", "-old", "@@ -9 +10 @@", "-w", "+z",
+      'diff --git "a/a\\"b.ts" "b/a\\"b.ts"', '--- "a/a\\"b.ts"', '+++ "b/a\\"b.ts"', "@@ -0,0 +1 @@", "+x",
+      "+++ b/c.ts\r", "@@ -0,0 +1 @@", "+y",
+    ].join("\n");
+    expect([...parseHunks(out)]).toEqual([["a.ts", [[1, 2], [10, 10]]], ['a"b.ts', [[1, 1]]], ["c.ts", [[1, 1]]]]);
+  });
+
   it("parses head-side ranges from -U0 output", () => {
     const out = [
       "diff --git a/src/a.ts b/src/a.ts", "--- a/src/a.ts", "+++ b/src/a.ts",
-      "@@ -3,0 +4,2 @@ fn", "@@ -10 +12 @@", "@@ -20,2 +21,0 @@",
-      "diff --git a/old b/old", "--- a/old", "+++ /dev/null", "@@ -1,3 +0,0 @@",
-      "diff --git a/n.ts b/n.ts", "--- /dev/null", "+++ b/n.ts\t", "@@ -0,0 +1,5 @@",
+      "@@ -3,0 +4,2 @@ fn", "+a", "+b", "@@ -10 +12 @@", "-c", "+d", "@@ -20,2 +21,0 @@", "-e", "-f",
+      "diff --git a/old b/old", "--- a/old", "+++ /dev/null", "@@ -1,3 +0,0 @@", "-1", "-2", "-3",
+      "diff --git a/n.ts b/n.ts", "--- /dev/null", "+++ b/n.ts\t", "@@ -0,0 +1,5 @@", "+1", "+2", "+3", "+4", "+5",
     ].join("\n");
     expect([...parseHunks(out)]).toEqual([["src/a.ts", [[4, 5], [12, 12]]], ["n.ts", [[1, 5]]]]);
   });

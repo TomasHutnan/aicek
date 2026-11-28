@@ -140,23 +140,66 @@ export async function changedFiles(repoRoot: string, baseCommit: string, headCom
 export function parseHunks(out: string): Map<string, [number, number][]> {
   const res = new Map<string, [number, number][]>();
   let cur: [number, number][] | null = null;
-  for (const line of out.split("\n")) {
-    if (line.startsWith("+++ ")) {
-      const p = line.slice(4).replace(/\t.*$/, "");
-      if (p === "/dev/null") cur = null;
-      else {
-        cur = [];
-        res.set(p.startsWith("b/") ? p.slice(2) : p, cur);
+  let oldLeft = 0;
+  let newLeft = 0;
+  for (const raw of out.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (oldLeft > 0 || newLeft > 0) {
+      // Inside a hunk: content lines are counted off, so `+++ x` (an added `++ x`) is never a header.
+      if (line.startsWith("+")) newLeft--;
+      else if (line.startsWith("-")) oldLeft--;
+      else if (!line.startsWith("\\")) {
+        oldLeft--;
+        newLeft--;
       }
       continue;
     }
-    const m = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (line.startsWith("+++ ")) {
+      const p = headerPath(line.slice(4));
+      if (p === null) cur = null;
+      else {
+        cur = [];
+        res.set(p, cur);
+      }
+      continue;
+    }
+    const m = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (!m || !cur) continue;
-    const start = Number(m[1]);
-    const count = m[2] === undefined ? 1 : Number(m[2]);
+    const start = Number(m[2]);
+    const count = m[3] === undefined ? 1 : Number(m[3]);
+    oldLeft = m[1] === undefined ? 1 : Number(m[1]);
+    newLeft = count;
     if (count > 0) cur.push([start, start + count - 1]);
   }
   return res;
+}
+
+const C_ESCAPES: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, "\\": 92 };
+
+/** Git's C-style quoted name (`"a\"b\303\251"`) as UTF-8 text. */
+export function unquoteC(q: string): string {
+  const bytes: number[] = [];
+  for (let i = 1; i < q.length - 1; i++) {
+    const ch = q[i]!;
+    if (ch !== "\\") {
+      bytes.push(...Buffer.from(ch));
+      continue;
+    }
+    const n = q[++i]!;
+    const oct = /^[0-7]{3}/.exec(q.slice(i, i + 3));
+    if (oct) {
+      bytes.push(parseInt(oct[0], 8));
+      i += 2;
+    } else bytes.push(C_ESCAPES[n] ?? n.charCodeAt(0));
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+/** Head path from the text after `+++ `, or null for /dev/null. */
+function headerPath(rest: string): string | null {
+  const t = rest.startsWith('"') ? unquoteC(rest.slice(0, rest.lastIndexOf('"') + 1)) : rest.replace(/\t.*$/, "");
+  if (t === "/dev/null") return null;
+  return t.startsWith("b/") ? t.slice(2) : t;
 }
 
 /** Changed head lines per head path between two commits (`-U0`, same rename detection as changedFiles). */
