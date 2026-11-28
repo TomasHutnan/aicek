@@ -1,0 +1,30 @@
+# aicek gate for the aicek-demo repo. Installed as .github/workflows/aicek.yml by scripts/make-demo-repo.sh.
+# PLACEHOLDERS to fill before publishing:
+#   <IMAGE_DIGEST>   digest of ghcr.io/<team>/aicek:0.1.0 (sha256:...)
+#   <CHECKOUT_SHA>   commit SHA of actions/checkout
+#   <SARIF_SHA>      commit SHA of github/codeql-action (upload-sarif)
+name: aicek
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    container: ghcr.io/<team>/aicek@<IMAGE_DIGEST>
+    steps:
+      - uses: actions/checkout@<CHECKOUT_SHA>
+        with:
+          fetch-depth: 0
+      - run: npm ci                       # network here, never inside verify
+      - run: >
+          aicek verify origin/${{ github.base_ref }}..HEAD
+          ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') && '--approve-head' || '' }}
+      - uses: github/codeql-action/upload-sarif@<SARIF_SHA>
+        if: always()
+        with:
+          sarif_file: .aicek/report.sarif

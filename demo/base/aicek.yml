@@ -1,0 +1,51 @@
+# aicek.yml: the quality rules of this repo. Format: knowledge-base/config-format.md (aicek repo).
+version: 1
+requires: aicek 0.1.0
+language: typescript
+source:  ["src/**/*.ts"]
+tests:   ["src/**/*.spec.ts", "tests/**/*.spec.ts"]
+
+policies:
+  canDispatch:
+    file: src/orders/policy.ts
+    used_by:
+      portal: src/portal.ts#portalDispatch
+      api:    src/api.ts#apiDispatch
+      batch:  src/batch.ts#batchDispatch
+    fix: "if (!canDispatch(o)) return reject(o)"
+    experiment:
+      requirement: "$subject.shippingLabel != null"
+      tests: tests/requirements/label.req.ts
+
+conventions:
+  no-console:
+    uses: ast-grep
+    rule: rules/no-console.yml
+    severity: low
+  layers:
+    uses: dependency-cruiser
+    rule: .dependency-cruiser.cjs
+    severity: blocker
+
+metrics:
+  coverage:
+    command: "./node_modules/.bin/vitest run --coverage --coverage.reporter=lcov"
+    lcov: coverage/lcov.info
+  crap:
+    max: 30
+  score:
+    formula: crap_dup_sites
+    max_increase: null
+
+builtins:
+  test_tampering: blocker
+  gate_integrity: blocker
+  protected: [".github/workflows/**"]
+
+gate:
+  fail_on: blocker
+  only_new: true
+
+output:
+  formats: [text, json, sarif]
+  dir: .aicek/

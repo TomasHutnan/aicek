@@ -1,0 +1,68 @@
+diff --git a/src/api.ts b/src/api.ts
+new file mode 100644
+index 0000000..9add72e
+--- /dev/null
++++ b/src/api.ts
+@@ -0,0 +1,7 @@
++import { dispatch, reject } from "./orders/dispatch.js";
++import type { Order, Result } from "./orders/types.js";
++
++export function apiDispatch(o: Order): Result {
++  if (!o.ready || o.hold) return reject(o);
++  return dispatch(o);
++}
+diff --git a/src/batch.ts b/src/batch.ts
+new file mode 100644
+index 0000000..272f22a
+--- /dev/null
++++ b/src/batch.ts
+@@ -0,0 +1,7 @@
++import { dispatch, reject } from "./orders/dispatch.js";
++import type { Order, Result } from "./orders/types.js";
++
++export function batchDispatch(o: Order): Result {
++  if (!o.ready || o.hold) return reject(o);
++  return dispatch(o);
++}
+diff --git a/tests/api.spec.ts b/tests/api.spec.ts
+new file mode 100644
+index 0000000..d7838ad
+--- /dev/null
++++ b/tests/api.spec.ts
+@@ -0,0 +1,15 @@
++import { describe, expect, it } from "vitest";
++import { apiDispatch } from "../src/api.js";
++import { makeOrder } from "./fixtures.js";
++
++describe("apiDispatch", () => {
++  it("dispatches a ready order", () => {
++    expect(apiDispatch(makeOrder()).status).toBe("dispatched");
++  });
++  it("rejects an order that is not ready", () => {
++    expect(apiDispatch(makeOrder({ ready: false })).status).toBe("rejected");
++  });
++  it("rejects an order on hold", () => {
++    expect(apiDispatch(makeOrder({ hold: true })).status).toBe("rejected");
++  });
++});
+diff --git a/tests/batch.spec.ts b/tests/batch.spec.ts
+new file mode 100644
+index 0000000..de11758
+--- /dev/null
++++ b/tests/batch.spec.ts
+@@ -0,0 +1,15 @@
++import { describe, expect, it } from "vitest";
++import { batchDispatch } from "../src/batch.js";
++import { makeOrder } from "./fixtures.js";
++
++describe("batchDispatch", () => {
++  it("dispatches a ready order", () => {
++    expect(batchDispatch(makeOrder()).status).toBe("dispatched");
++  });
++  it("rejects an order that is not ready", () => {
++    expect(batchDispatch(makeOrder({ ready: false })).status).toBe("rejected");
++  });
++  it("rejects an order on hold", () => {
++    expect(batchDispatch(makeOrder({ hold: true })).status).toBe("rejected");
++  });
++});
