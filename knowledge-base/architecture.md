@@ -146,6 +146,8 @@ interface RuleKind<C> {
 // Probe (CHG-003)
 interface ProbeSiteRow { site: string; direction: "allow" | "reject"; injected: string; results: Record<string, "PASS" | "FAIL"> }
 interface ProbeFailure { column: string; test: string; input: string; expected: string; actual: string }
+// test = `${file}#${label} > ${title}` from vitest's ancestorTitles; input = the test title;
+// expected / actual = the failed assertion's values ("rejected" / "dispatched")
 interface ProbeResult {
   policy: string;
   canonicalSite: string;         // "src/orders/policy.ts:3"
@@ -159,10 +161,10 @@ interface ProbeResult {
 // Report (.aicek/report.json)
 interface NotChecked { site: string; reason: string }
 interface Report {
-  tool: { name: "aicek"; version: string; deps: Record<string, string> };
+  tool: { name: "aicek"; version: string; deps: Record<string, string> };   // deps: the analysers verify ran (ts-morph, typescript, dependency-cruiser, @ast-grep/cli, the repo's vitest)
   config: { path: string; hash: string; approved?: string };
-  input: { mode: "diff" | "at" | "tree"; base?: string; head: string; treeHash: string };
-  coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };
+  input: { mode: "diff" | "at" | "tree"; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base), never the refs as typed
+  coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode runs coverage in both snapshots
   verdict: "PASS" | "FAIL";
   score: { base: number; head: number; delta: number; formula: string };
   findings: Finding[];           // sorted severity → file → line → rule; index + 1 = finding number

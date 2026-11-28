@@ -219,10 +219,10 @@ export interface ProbeSiteRow {
 
 export interface ProbeFailure {
   column: string;               // used_by label
-  test: string;                 // TestFact.id of the failing requirement test
-  input: string;                // e.g. "order without shippingLabel"
-  expected: string;             // e.g. "reject"
-  actual: string;               // e.g. "dispatched"
+  test: string;                 // `${file}#${label} > ${title}`, from vitest's ancestorTitles (describes may be built in a loop)
+  input: string;                // the failing test's title, e.g. "rejects a ready order without a label"
+  expected: string;             // the failed assertion's expected value, e.g. "rejected"
+  actual: string;               // the failed assertion's actual value, e.g. "dispatched"
 }
 
 export interface ProbeResult {
@@ -248,10 +248,10 @@ export interface NotChecked {
 }
 
 export interface Report {
-  tool: { name: "aicek"; version: string; deps: Record<string, string> };
+  tool: { name: "aicek"; version: string; deps: Record<string, string> };   // the analysers verify ran, exact versions
   config: { path: string; hash: string; approved?: string };   // approved = --approve hash
-  input: { mode: InputMode; base?: string; head: string; treeHash: string };
-  coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };
+  input: { mode: InputMode; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base)
+  coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode: both snapshots
   verdict: "PASS" | "FAIL";
   score: { base: number; head: number; delta: number; formula: string };
   findings: Finding[];          // sorted (severity → file → line → rule); index + 1 = finding number
