@@ -63,7 +63,7 @@ FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low
 Probe canDispatch (one edit at src/orders/policy.ts:3)
            Portal  API   Batch  sites needed
            PASS    FAIL  FAIL   3
-   API accepted an order without a label (expected reject)   tests/requirements/label.req.ts:17
+   api  rejects a ready order without a label → expected rejected, got dispatched   tests/requirements/label.req.ts
 
 score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
 next:  ./aicek patch -B      or   ./aicek patch -n1

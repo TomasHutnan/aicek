@@ -22,7 +22,7 @@ describe("terminal output", () => {
         "Probe canDispatch (one edit at src/orders/policy.ts:3)",
         "           Portal  API   Batch  sites needed",
         "           PASS    FAIL  FAIL   3",
-        "   API accepted an order without a label (expected reject)   tests/requirements/label.req.ts",
+        "   API  an order without a label → expected reject, got accepted   tests/requirements/label.req.ts",
         "",
         "score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)",
         "next:  ./aicek patch -B      or   ./aicek patch -n1",
@@ -31,6 +31,14 @@ describe("terminal output", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("prints the probe row once (cost), not also under why", () => {
+    const r = reportB();
+    r.findings[0]!.evidence.push({ kind: "probe", message: "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL" });
+    const out = renderTerminal(r);
+    expect(out).not.toContain("after 1 edit at");
+    expect(out).toContain("probe after 1 edit: Portal PASS, API FAIL, Batch FAIL");
   });
 
   it("renders Patch A with the all-PASS table and no findings", () => {

@@ -125,6 +125,35 @@ export function a(o: Order): Result {
     expect(f).toEqual({ fix: "call canDispatch(…) instead of repeating its condition" });
   });
 
+  it("a parameter or local in an enclosing scope that shadows the policy gives the fallback", () => {
+    const msg = { fix: "call canDispatch(…) instead of repeating its condition" };
+    const [a] = fixesOf(`${HEAD}
+export function a(o: Order, canDispatch: boolean): Result {
+  if (!o.ready || o.hold) return reject(o);
+  return canDispatch ? dispatch(o) : reject(o);
+}
+`);
+    expect(a).toEqual(msg);
+    const [b] = fixesOf(`${HEAD}
+export function b(o: Order): Result {
+  try {
+    return dispatch(o);
+  } catch (canDispatch) {
+    if (!o.ready || o.hold) return reject(o);
+    throw canDispatch;
+  }
+}
+`);
+    expect(b).toEqual(msg);
+    const [c] = fixesOf(`import { canDispatch } from "./orders/policy.js";\n${HEAD}
+export function c(o: Order): Result {
+  for (const canDispatch of [1]) { if (!o.ready || o.hold) return reject(o); void canDispatch; }
+  return dispatch(o);
+}
+`);
+    expect(c).toEqual(msg);
+  });
+
   it("no directory: fallback", () => {
     const { facts } = factsFor({ ...BASE, "src/api.ts": `${HEAD}export function apiDispatch(o: Order): Result {\n  if (!o.ready || o.hold) return reject(o);\n  return dispatch(o);\n}\n` });
     const p = policySitesIn(config, facts, "canDispatch");

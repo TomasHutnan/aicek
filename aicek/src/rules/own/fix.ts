@@ -66,6 +66,30 @@ function extensionStyle(imports: readonly ImportDeclaration[]): string {
   return ".js";
 }
 
+/** Local name the file already imports the policy under, if any. */
+function importedAs(sf: SourceFile, file: string, policyFile: string, symbol: string): string | undefined {
+  const target = stripExt(policyFile);
+  for (const d of sf.getImportDeclarations()) {
+    const spec = d.getModuleSpecifierValue();
+    if (d.isTypeOnly() || !spec.startsWith(".") || stripExt(posix.normalize(posix.join(posix.dirname(file), spec))) !== target) continue;
+    const hit = d.getNamedImports().find((n) => n.getName() === symbol && !n.isTypeOnly());
+    if (hit) return (hit.getAliasNode() ?? hit.getNameNode()).getText();
+  }
+  return undefined;
+}
+
+/**
+ * True when a value named like the callee is visible at the node and is not the policy import itself:
+ * a parameter, local, catch or loop variable of any enclosing scope, or a top-level declaration.
+ * Then the generated call would not reach the policy.
+ */
+function shadowed(node: Node, symbol: string, imported: string | undefined): boolean {
+  const name = imported ?? symbol;
+  return node
+    .getSymbolsInScope(ts.SymbolFlags.Value)
+    .some((s) => s.getName() === name && !s.getDeclarations().every((d) => Node.isImportSpecifier(d) && imported !== undefined));
+}
+
 /** Top-level names the file already binds (imports and declarations). */
 function boundNames(sf: SourceFile): Set<string> {
   const names = new Set<string>();
@@ -148,6 +172,7 @@ export function generateFix(dir: string | undefined, p: PolicySites, s: PolicySi
   if (!sf) return fallback;
   const loc = locateCondition(sf, s.cond.loc.line, s.cond.loc.column);
   if (!loc || loc.node.getText() !== s.cond.text) return fallback;
+  if (shadowed(loc.node, policySymbol(p.policy, p.config), importedAs(sf, file, p.config.file, policySymbol(p.policy, p.config)))) return fallback;
   const plan = importPlan(sf, file, p.config.file, policySymbol(p.policy, p.config));
   if (!plan) return fallback;
 
