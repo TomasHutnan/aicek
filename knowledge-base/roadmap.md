@@ -36,9 +36,15 @@ Updated after every merge. Branches live in `.worktrees/`.
 | M1 W1 source and snapshots | `feat/source` | in progress |
 | M1 W2 facts and condition normaliser | `feat/facts` | in progress |
 | M1 W6 report, hashes, terminal, SARIF | `feat/report` | in progress |
-| M1 W8 Dockerfile, image workflow, local demo script | `feat/delivery` | in progress (local builds only, nothing pushed) |
+| M1 W8 Dockerfile, image workflow, local demo script | `feat/delivery` | **merged** (Gemini: base_ref injection fixed via env; apt pins documented, not pinned) |
 | M1 wave 2: W3 policy rules, W5 score, W7 builtins, engine + `verify` wiring | — | after wave 1 |
 | M1 wave 3: W4 probe | — | after W1 + W2 |
+
+**Waiting for the user (publishing):**
+- GHCR owner for the image (`<team>` in `demo/workflow.yml`), and pushing the first `v0.1.0` tag, which fills `<IMAGE_DIGEST>`.
+- Making the GHCR package public, or giving the demo repo access.
+- Creating the public `aicek-demo` GitHub repo and pushing the generated branches.
+- The demo CI job runs as root (the runner's mounts aren't writable by the image's `node` user). Accept or try `--user 1001`.
 
 **Demo facts (from the merged code):** `canDispatch` at `src/orders/policy.ts:3`. Patch B's inline condition at `src/api.ts:5` and `src/batch.ts:5` (handlers start on line 4). Patch A's handlers start on line 5 (extra import). `edit-config.diff` drops `batch` from `used_by`.
 
