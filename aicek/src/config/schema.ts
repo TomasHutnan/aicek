@@ -7,13 +7,14 @@ import { z } from "zod";
 export const SEVERITIES = ["blocker", "high", "medium", "low", "info"] as const;
 export const severitySchema = z.enum(SEVERITIES);
 
-export const POLICY_CHECK_CODES = ["CHG-002", "DUP-001", "CHG-003"] as const;
+export const POLICY_CHECK_CODES = ["CHG-002", "DUP-001", "DUP-002", "CHG-003"] as const;
 export const policyCheckCodeSchema = z.enum(POLICY_CHECK_CODES);
 
 /** Default severity per policy check (config-format.md#policiesname). */
 export const POLICY_CHECK_DEFAULTS: Readonly<Record<(typeof POLICY_CHECK_CODES)[number], (typeof SEVERITIES)[number]>> = {
   "CHG-002": "blocker",
   "DUP-001": "high",
+  "DUP-002": "blocker",
   "CHG-003": "blocker",
 };
 

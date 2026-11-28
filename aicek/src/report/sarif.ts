@@ -15,6 +15,7 @@ const RULE_TEXT: Record<string, string> = {
   "CHG-003": "Probe: an edit at the policy does not reach an entry point",
   "CHG-005": "Change risk (CRAP) above the limit",
   "DUP-001": "Copy of a policy's condition outside its handlers",
+  "DUP-002": "Copy of a policy's condition that already disagrees with it",
   "TST-001": "Tests weakened or removed",
   "GATE-001": "Gate config or protected file changed without approval",
 };

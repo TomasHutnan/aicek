@@ -33,7 +33,9 @@ import { writeOutputs, type WrittenOutputs } from "./report/write.js";
 import { gateIntegrity, gateSeverity, approvedHash, GATE_RULE, type GateRuleConfig } from "./rules/own/gate.js";
 import { delegationRule } from "./rules/own/delegation.js";
 import { conditionCloneRule } from "./rules/own/condition-clone.js";
+import { driftRule } from "./rules/own/drift.js";
 import { dupSitesByFunction, policyNotChecked, policySitesIn, within } from "./rules/own/policy.js";
+import { runWitnesses, writeWitnessFiles, type WitnessFile, type WitnessStageInput, type WitnessStageOutput } from "./probe/witness.js";
 import { replaySite, runProbe, type ProbeSite, type ReplayOutput } from "./probe/index.js";
 import { testTamper, TST_RULE } from "./rules/own/test-tamper.js";
 import { astGrep } from "./rules/conventions/ast-grep.js";
@@ -74,6 +76,7 @@ export const KIND = {
   testTamper: "test-tamper",              // TST-001
   delegation: "policy-delegation",        // CHG-002, one instance per policy
   conditionClone: "condition-clone",      // DUP-001, one instance per policy
+  drift: "drift",                         // DUP-002, one instance per policy
   astGrep: "ast-grep",                    // conventions.<name> with `uses: ast-grep`
   dependencyCruiser: "dependency-cruiser",// conventions.<name> with `uses: dependency-cruiser`
 } as const;
@@ -88,6 +91,7 @@ export const DEFAULT_REGISTRY: Registry = new Map<string, RegistryEntry>([
   [KIND.testTamper, { rule: testTamper, scope: "diff" }],
   [KIND.delegation, { rule: delegationRule, scope: "state" }],         // CHG-002
   [KIND.conditionClone, { rule: conditionCloneRule, scope: "state" }], // DUP-001
+  [KIND.drift, { rule: driftRule, scope: "state" }],                   // DUP-002
   // Convention adapters: the pinned binaries run on the snapshot; their installed versions go into tool.deps.
   [KIND.astGrep, { rule: astGrep, scope: "state", deps: depsOf("@ast-grep/cli") }],
   [KIND.dependencyCruiser, { rule: depCruise, scope: "state", deps: depsOf("dependency-cruiser") }],
@@ -168,7 +172,7 @@ export const PROBE_STAGE: ProbeStage | null = async (input) => {
         continue;
       }
       const explained = input.findings.some(
-        (f) => (f.rule === "CHG-002" || f.rule === "DUP-001") && f.subject === name && f.symbol !== undefined && within(f.symbol, handler.fn.id),
+        (f) => (f.rule === "CHG-002" || f.rule === "DUP-001" || f.rule === "DUP-002") && f.subject === name && f.symbol !== undefined && within(f.symbol, handler.fn.id),
       );
       if (explained) continue;
       const failure = out.probe.failures.find((f) => f.column === col);
@@ -194,13 +198,17 @@ export const PROBE_STAGE: ProbeStage | null = async (input) => {
   return { probes, findings, notChecked, deps };
 };
 
+/** DUP-002 witnesses: run the generated tests, confirm or drop (probe/witness.ts). */
+export type WitnessStage = (input: WitnessStageInput) => Promise<WitnessStageOutput>;
+
 export interface Stages {
   registry: Registry;
   policy: PolicyStage | null;
   probe: ProbeStage | null;
+  witness: WitnessStage | null;
 }
 
-export const DEFAULT_STAGES: Stages = { registry: DEFAULT_REGISTRY, policy: POLICY_STAGE, probe: PROBE_STAGE };
+export const DEFAULT_STAGES: Stages = { registry: DEFAULT_REGISTRY, policy: POLICY_STAGE, probe: PROBE_STAGE, witness: runWitnesses };
 
 // ---------------------------------------------------------------------------
 // Options and results
@@ -229,6 +237,8 @@ export interface BuiltReport {
   /** sha256 of report.json's bytes (canonical JSON + "\n"). */
   reportSha: string;
   config: LoadedConfig;
+  /** Confirmed DUP-002 witness files (repo-relative path + text), written by `verify`. */
+  witnesses: WitnessFile[];
 }
 
 export interface VerifyResult extends BuiltReport {
@@ -280,6 +290,7 @@ export function planRules(config: AicekConfig, opts: { mode: ResolvedInput["mode
     const cfg: PolicyRuleConfig = { policy: name };
     out.push({ kind: KIND.delegation, instance: { id: "CHG-002", severity: policySeverity(p, "CHG-002"), config: cfg }, source: `policies.${name}` });
     out.push({ kind: KIND.conditionClone, instance: { id: "DUP-001", severity: policySeverity(p, "DUP-001"), config: cfg }, source: `policies.${name}` });
+    out.push({ kind: KIND.drift, instance: { id: "DUP-002", severity: policySeverity(p, "DUP-002"), config: cfg }, source: `policies.${name}` });
   }
   for (const name of Object.keys(config.conventions)) {
     const c = config.conventions[name]!;
@@ -549,6 +560,27 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     }
   }
 
+  // 7b. DUP-002 witnesses: run the generated counterexample tests (skipped with --no-tests).
+  let witnesses: WitnessFile[] = [];
+  if (stages.witness) {
+    const w = await stages.witness({
+      config,
+      head: headFacts,
+      headSnapshot: input.head,
+      findings: staticFindings,
+      outDir: outputDir(config),
+      tests: opts.tests !== false,
+      ...cacheOpt,
+    });
+    staticFindings = w.findings;
+    witnesses = w.files;
+    notChecked.push(...w.notChecked);
+    if (w.ran) {
+      const pv = await packageVersion(input.head.dir, "vitest");
+      if (pv) deps["vitest"] = pv;
+    }
+  }
+
   // 8. Score.
   const detail = scoreDetail({
     baseFns: baseFacts.functions,
@@ -591,7 +623,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     gate: gateFromConfig(config, opts.failOn),
     ...(input.mode === "diff" ? { baseFindings } : {}),
   });
-  return { report, reportSha: sha256Hex(reportText(report)), config: loaded };
+  return { report, reportSha: sha256Hex(reportText(report)), config: loaded, witnesses };
 }
 
 /** Output directory from the config, repo-relative and canonical. */
@@ -616,6 +648,7 @@ export async function verify(opts: VerifyOptions & { selfCheck?: boolean; format
   const outDirRel = outputDir(first.config.config);
   const outDir = join(opts.repoRoot, outDirRel);
   const written = writeOutputs(outDir, first.report, opts.formats ?? first.config.config.output.formats);
+  await writeWitnessFiles(opts.repoRoot, outDirRel, first.witnesses);
   if (written.reportSha !== first.reportSha) throw new ToolError("report.json hash differs from the built report");
   return { ...first, outDir, outDirRel, written, ...(selfCheck ? { selfCheck } : {}) };
 }

@@ -30,7 +30,7 @@ export function fallbackFix(policy: string): string {
 
 const projects = new Map<string, Project>();
 
-function sourceFileOf(dir: string, file: string): SourceFile | undefined {
+export function sourceFileOf(dir: string, file: string): SourceFile | undefined {
   let project = projects.get(dir);
   if (!project) {
     project = new Project({
@@ -57,7 +57,7 @@ const EXT = /\.[cm]?[jt]sx?$/;
 const stripExt = (p: string): string => p.replace(EXT, "");
 
 /** Extension style of the file's relative imports: ".js" (default), ".ts" or "" (extensionless). */
-function extensionStyle(imports: readonly ImportDeclaration[]): string {
+export function extensionStyle(imports: readonly ImportDeclaration[]): string {
   const rel = imports.map((d) => d.getModuleSpecifierValue()).filter((s) => s.startsWith("."));
   const ext = rel.map((s) => /\.(js|ts)$/.exec(s)?.[1]);
   if (ext.includes("js")) return ".js";

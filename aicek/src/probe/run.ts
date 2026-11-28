@@ -66,6 +66,7 @@ async function writeInside(dir: string, file: string, text: string): Promise<voi
     if (st && !st.isDirectory()) throw new ToolError(`refusing to write ${file}: it goes through a symlink`);
   }
   const target = join(dir, ...parts);
+  await mkdir(dirname(target), { recursive: true });
   await rm(target, { force: true });
   await writeFile(target, text, "utf8");
 }

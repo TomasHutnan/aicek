@@ -21,7 +21,7 @@ export type Severity = "blocker" | "high" | "medium" | "low" | "info";
 export const SEVERITY_ORDER: readonly Severity[] = ["blocker", "high", "medium", "low", "info"];
 
 /** Built-in check codes a policy entry switches on (config-format.md#policiesname). */
-export type PolicyCheckCode = "CHG-002" | "DUP-001" | "CHG-003";
+export type PolicyCheckCode = "CHG-002" | "DUP-001" | "DUP-002" | "CHG-003";
 
 // ---------------------------------------------------------------------------
 // Source
