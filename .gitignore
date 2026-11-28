@@ -5,3 +5,4 @@ dist/
 coverage/
 .aicek/cache/
 *.log
+.worktrees/
