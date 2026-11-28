@@ -62,7 +62,7 @@ export type ParsedCommand =
       agent: "claude" | "opencode";
       dryRun: boolean;
     }
-  | { cmd: "reconfig"; global: GlobalOptions; acceptAll: boolean; llm: boolean }
+  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; drafts: string[] }
   | { cmd: "help"; output: string }
   | { cmd: "version"; output: string };
 
@@ -206,11 +206,15 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
 
   program
     .command("reconfig")
-    .description("propose new rules for the owner to accept or reject")
-    .option("--accept-all", "accept every proposal", false)
-    .option("--no-llm", "mining only, no LLM drafting")
-    .action((o: { acceptAll: boolean; llm: boolean }) => {
-      result = { cmd: "reconfig", global: global(), acceptAll: o.acceptAll, llm: o.llm };
+    .description("propose new rules (mining, optional LLM drafting) for the owner to accept or reject")
+    .argument("[target...]", "at <commit> (default: the working tree)")
+    .option("--accept <id...>", "write these proposals into the config", [] as string[])
+    .option("--accept-all", "write every proposal into the config", false)
+    .option("--draft <prose>", "draft a rule from prose with the LLM (repeatable)", (v: string, prev: string[] = []) => [...prev, v], [] as string[])
+    .action((target: string[], o: { accept: string[]; acceptAll: boolean; draft: string[] }) => {
+      const t = parseVerifyTarget(target);
+      if (t.mode === "diff") throw new InvalidArgumentError("usage: aicek reconfig [at <commit>]");
+      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, drafts: o.draft };
     });
 
   try {
@@ -294,6 +298,24 @@ async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Pro
   return res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective ? EXIT.PASS : EXIT.FAIL;
 }
 
+/** `aicek reconfig`: write the proposals; 1 when a draft was rejected or an --accept id is unknown. */
+async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): Promise<ExitCode> {
+  const { reconfig, renderProposals, perunClient } = await import("./reconfig/index.js");
+  const repoRoot = await repoRootOf(process.cwd());
+  const res = await reconfig({
+    repoRoot,
+    target: p.target as { mode: "tree" } | { mode: "at"; commit: string },
+    configPath: p.global.config,
+    accept: p.accept,
+    acceptAll: p.acceptAll,
+    ...(p.drafts.length > 0 ? { drafts: p.drafts, client: perunClient() } : {}),
+  });
+  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel));
+  if (res.accepted.length > 0) process.stderr.write(`aicek: accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review\n`);
+  for (const id of res.unknownIds) process.stderr.write(`aicek: unknown proposal ${id}; nothing accepted\n`);
+  return res.rejectedDrafts.length > 0 || res.unknownIds.length > 0 ? EXIT.FAIL : EXIT.PASS;
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -316,6 +338,8 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return await runProbeCmd(parsed);
       case "perturb":
         return await runPerturbCmd(parsed);
+      case "reconfig":
+        return await runReconfigCmd(parsed);
       default:
         process.stderr.write(`aicek ${parsed.cmd}: not implemented\n`);
         return EXIT.ERROR;
