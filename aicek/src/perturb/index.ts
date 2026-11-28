@@ -25,6 +25,8 @@ export interface PerturbOptions {
   base: string;
   head: string;
   runs: number;
+  /** false: pass --no-tests to every verify run. Default true. */
+  tests?: boolean;
   /** Absolute path of the built CLI (`dist/cli.js`). */
   cliPath: string;
   configPath?: string;
@@ -101,7 +103,7 @@ async function buildVariantRepo(opts: PerturbOptions, v: Variant, commits: { bas
 interface Verified { report: Report; reportHash: string }
 
 async function verifyIn(dir: string, opts: PerturbOptions): Promise<Verified> {
-  const args = [opts.cliPath, ...(opts.configPath ? ["--config", opts.configPath] : []), "--json", "verify", "pt-base..pt-head"];
+  const args = [opts.cliPath, ...(opts.configPath ? ["--config", opts.configPath] : []), "--json", "verify", ...(opts.tests === false ? ["--no-tests"] : []), "pt-base..pt-head"];
   const r = await run(process.execPath, args, { cwd: dir });
   if (r.exitCode !== 0 && r.exitCode !== 1) throw new ToolError(`verify failed in ${dir} (exit ${r.exitCode}): ${r.stderr.trim().split("\n")[0] ?? ""}`);
   let report: Report;
@@ -151,7 +153,7 @@ export async function perturb(opts: PerturbOptions): Promise<PerturbResult> {
   const first = runs[0];
   const exactRows = runs.filter((r) => r.variant === EXACT);
   return {
-    command: `aicek perturb ${opts.base}..${opts.head} --runs ${opts.runs}`,
+    command: `aicek perturb ${opts.base}..${opts.head} --runs ${opts.runs}${opts.tests === false ? " --no-tests" : ""}`,
     runs,
     exactReportsMatch: exactRows.every((r) => r.reportHash === first?.reportHash),
     allDecisionsMatch: runs.every((r) => r.decisionHash === first?.decisionHash),

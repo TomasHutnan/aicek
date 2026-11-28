@@ -21,6 +21,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - `--fail-on high`: overrides `gate.fail_on`.
 - `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
 - `--approve-head`: the same, for the head config's hash. CI passes it only when the PR has the `aicek-approved` label.
+- `--no-tests`: do not run the repo's tests: coverage is not measured (cov = 100 % in CRAP, no COV-001) and the probe is skipped like `--no-probe`, with notChecked reason `CHG-003 skipped (--no-tests)`. `perturb` accepts and forwards it. The terminal header then reads `score 36  (base 0, +36) · coverage not measured`.
 - `--no-probe`: skips CHG-003 for a fast static-only run; each skipped experiment is listed in `notChecked`.
 - `--format text,sarif`: overrides `output.formats` (`text` = terminal view, `sarif` = `.aicek/report.sarif`; `report.json` is always written; `html` is not implemented yet). `--json` prints `report.json`'s exact bytes to stdout instead of the terminal view.
 - Errors (config, git, tool) print one line `aicek: …` to stderr and exit 2. `--verify` prints the shared report hash to stderr; on a mismatch it writes nothing and exits 2.

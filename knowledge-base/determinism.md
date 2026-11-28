@@ -16,7 +16,7 @@ A reformat or rebase legitimately changes line numbers, the tree hash and code s
 | Hash | Over | Must match across |
 | :--- | :--- | :--- |
 | **Report hash** | The whole canonical `report.json` | Exact reruns on the same input (`--verify`, the 10× part of `perturb`) |
-| **Decision hash** | Verdict, score, and the sorted multiset of (rule, severity, fingerprint) | Every `perturb` variant: reformatted, rebased, file-reordered, local renamed |
+| **Decision hash** | Verdict, score (`base`, `head`, `delta`, `formula`; not `coverage`), and the sorted multiset of (rule, severity, fingerprint) | Every `perturb` variant: reformatted, rebased, file-reordered, local renamed |
 
 ## Mechanisms
 | Threat | Where handled | Mechanism |

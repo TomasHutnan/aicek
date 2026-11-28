@@ -32,7 +32,7 @@ flowchart LR
 ## What `verify main..HEAD` does
 1. **Load config** from head (and base, for GATE-001). Validate, hash the canonical form. Errors or a different `requires` version exit 2.
 2. **Snapshots.** `git rev-parse` both refs; `git diff --name-status -z` for changed files; `git archive <ref>` into `$TMPDIR/aicek/snap-<treeHash>` (reused if it exists). Working-tree mode copies `git ls-files -co --exclude-standard`. The repo's `node_modules` is symlinked in. Every later step reads these directories, so there is one code path. `base..head` diffs **merge-base(base, head)** against head (what a PR shows); `...` is rejected. Full scans (`at`, working tree) have no base and list every head file as `added`. The working-tree tree hash is a real git tree hash built in a throwaway index, so a clean tree equals `HEAD^{tree}`. A snapshot is built in a temp dir and renamed into place; it is complete when the sibling marker `snap-<treeHash>.ok` exists (written after the rename, outside the tree). Stale dirs are renamed aside before deletion; trees with unsafe paths are refused, and working-tree paths through a symlinked dir are skipped and reported. `Report.input.base`/`head` hold the resolved SHAs (base = the merge base; head = `WORKTREE` for the working tree), never ref names, so local `main..patch-b` and CI `origin/main..HEAD` give byte-identical reports.
-3. **Coverage:** run `metrics.coverage.command` in each snapshot that needs a score; parse its LCOV.
+3. **Coverage:** run `metrics.coverage.command` in each snapshot that needs a score; parse its LCOV. Skipped (not measured) when `metrics.coverage` is absent or with `--no-tests`.
 4. **Facts** for base and head with ts-morph: functions and spans, conditions as normalised trees, call edges, imports, test blocks and assertions, complexity.
 5. **Checked set:** changed files, their reverse importers, and **always** every policy file and every `used_by` handler file, so a delegation broken 3 hops away is still seen.
 6. **Run rules** in config order: look up each kind in the registry, call `check(ctx)`. Third-party kinds run pinned binaries on the snapshot and parse their JSON. Each finding gets a fingerprint.
@@ -171,7 +171,7 @@ interface Report {
   input: { mode: "diff" | "at" | "tree"; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base), never the refs as typed
   coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode runs coverage in both snapshots
   verdict: "PASS" | "FAIL";
-  score: { base: number; head: number; delta: number; formula: string };
+  score: { base: number; head: number; delta: number; formula: string; coverage: "measured" | "not-measured" };   // not-measured: no metrics.coverage or --no-tests; every function counts cov = 100 % (score.md). Not part of decisionHash
   findings: Finding[];           // sorted severity → file → line → rule; index + 1 = finding number
   probes: ProbeResult[];         // printed even when there are no findings
   notChecked: NotChecked[];

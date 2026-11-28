@@ -108,7 +108,7 @@
       "sitesNeeded": 3
     }
   ],
-  "score": { "base": 0, "delta": 36, "formula": "crap_dup_sites", "head": 36 },
+  "score": { "base": 0, "delta": 36, "coverage": "measured", "formula": "crap_dup_sites", "head": 36 },
   "tool": {
     "deps": {
       "@ast-grep/cli": "0.51.1",

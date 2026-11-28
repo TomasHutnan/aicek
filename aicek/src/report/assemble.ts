@@ -114,14 +114,14 @@ export function computeVerdict(findings: readonly Finding[], score: Report["scor
 }
 
 /**
- * sha256 over the canonical {verdict, score, decisions}, where decisions is the sorted multiset of
+ * sha256 over the canonical {verdict, score (without its `coverage` mode), decisions}, where decisions is the sorted multiset of
  * [rule, severity, fingerprint]. Independent of lines, evidence, snippets, tree hash and finding order.
  */
 export function decisionHash(report: Pick<Report, "verdict" | "score" | "findings">): string {
   const decisions = report.findings
     .map((f) => [f.rule, f.severity, f.fingerprint] as const)
     .sort((a, b) => byteCompare(a[0], b[0]) || byteCompare(a[1], b[1]) || byteCompare(a[2], b[2]));
-  return canonicalHash({ verdict: report.verdict, score: report.score, decisions });
+  return canonicalHash({ verdict: report.verdict, score: { base: report.score.base, head: report.score.head, delta: report.score.delta, formula: report.score.formula }, decisions });
 }
 
 /** Throws unless `path` is a non-empty repo-relative path with `/` and no `.`/`..`/empty segments or drive letter. */

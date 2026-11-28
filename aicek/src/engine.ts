@@ -216,6 +216,8 @@ export interface VerifyOptions {
   approveHead?: boolean;
   /** false with --no-probe. Default true. */
   probe?: boolean;
+  /** false with --no-tests: coverage is not measured and the probe is skipped. Default true. */
+  tests?: boolean;
   /** Snapshot cache; default `$TMPDIR/aicek`. */
   cacheRoot?: string;
   /** Override registry and stages (tests). Missing keys fall back to DEFAULT_STAGES. */
@@ -444,8 +446,12 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   const approve = opts.approveHead ? loaded.hash : opts.approve;
 
   // 3. Coverage per snapshot (sequential: both copies share the repo's node_modules).
-  const covHead = await runCoverage(input.head, config, { side: "head", ...cacheOpt });
-  const covBase: CoverageResult | null = input.base ? await runCoverage(input.base, config, { side: "base", ...cacheOpt }) : null;
+  // Not measured (no metrics.coverage, or --no-tests): the command never runs and cov counts as 100 %.
+  // A configured command that fails is different: it stays 0 % + COV-001 (score.md).
+  const measured = opts.tests !== false && config.metrics.coverage !== undefined;
+  const noCoverage: CoverageResult = { lcovPath: null, lcovHash: null, lcov: null, notes: [] };
+  const covHead = measured ? await runCoverage(input.head, config, { side: "head", ...cacheOpt }) : noCoverage;
+  const covBase: CoverageResult | null = input.base ? (measured ? await runCoverage(input.base, config, { side: "base", ...cacheOpt }) : noCoverage) : null;
 
   // 4. Facts.
   const headFacts = extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash });
@@ -521,7 +527,9 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   let staticFindings = findings;
   const experiments = Object.keys(config.policies).filter((n) => config.policies[n]!.experiment);
   if (experiments.length > 0) {
-    if (opts.probe === false) {
+    if (opts.tests === false) {
+      for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: "CHG-003 skipped (--no-tests)" });
+    } else if (opts.probe === false) {
       for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: "CHG-003 skipped (--no-probe)" });
     } else if (!stages.probe) {
       for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: `CHG-003 ${PENDING_REASON}` });
@@ -552,6 +560,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     dupSites,
     dupSitesBase,
     formula: config.metrics.score.formula,
+    coverageMeasured: measured,
   });
   const allFindings = [...staticFindings, ...scoreFindings(detail.head, scoreFindingOptions(config, covHead.notes))];
   if (input.base) baseFindings.push(...scoreFindings(detail.base, scoreFindingOptions(config, covBase?.notes ?? [])));
@@ -560,7 +569,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   const pins = await ownPins();
   if (pins["ts-morph"]) deps["ts-morph"] = pins["ts-morph"];
   deps["typescript"] = ts.version;
-  const covTool = coverageTool(config);
+  const covTool = measured ? coverageTool(config) : null;
   if (covTool) {
     const v = await packageVersion(input.head.dir, covTool);
     if (v) deps[covTool] = v;

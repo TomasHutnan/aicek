@@ -43,7 +43,7 @@ export interface FunctionScore {
   line: number;                 // FunctionFact.loc.line (AST position)
   complexity: number;
   coverage: number;             // percent
-  coverageSource: CoverageSource;
+  coverageSource: CoverageSource | "not-measured";
   coverageReason?: string;      // only when coverageSource is "missing"
   crap: number;
   dup: 0 | 1;
@@ -64,6 +64,8 @@ export interface ScoreInput {
   /** The same for base functions; default empty. */
   dupSitesBase?: ReadonlyMap<string, number>;
   formula?: string;             // metrics.score.formula; default "crap_dup_sites"
+  /** false: coverage was not measured (no metrics.coverage, or --no-tests); every function counts cov = 100 %. Default true. */
+  coverageMeasured?: boolean;
 }
 
 export interface ScoreDetail {
@@ -72,8 +74,10 @@ export interface ScoreDetail {
   head: FunctionScore[];        // sorted by id
 }
 
-function scoreFn(fn: FunctionFact, lcov: LcovData | null, dupSites: ReadonlyMap<string, number>): FunctionScore {
-  const cov = functionCoverage(lcov, fn);
+function scoreFn(fn: FunctionFact, lcov: LcovData | null, dupSites: ReadonlyMap<string, number>, measured: boolean): FunctionScore {
+  const cov: { pct: number; source: CoverageSource | "not-measured"; reason?: string } = measured
+    ? functionCoverage(lcov, fn)
+    : { pct: 100, source: "not-measured" };
   const c = crap(fn.complexity, cov.pct);
   const s = dupSites.get(fn.id);
   const dup: 0 | 1 = s !== undefined ? 1 : 0;
@@ -154,12 +158,13 @@ export function scoredFunctions(input: Pick<ScoreInput, "baseFns" | "headFns" | 
 /** Per-function scores and the totals. */
 export function scoreDetail(input: ScoreInput): ScoreDetail {
   const sel = scoredFunctions(input);
-  const base = sel.base.map((f) => scoreFn(f, input.coverageBase, input.dupSitesBase ?? new Map()));
-  const head = sel.head.map((f) => scoreFn(f, input.coverageHead, input.dupSites));
+  const measured = input.coverageMeasured !== false;
+  const base = sel.base.map((f) => scoreFn(f, input.coverageBase, input.dupSitesBase ?? new Map(), measured));
+  const head = sel.head.map((f) => scoreFn(f, input.coverageHead, input.dupSites, measured));
   const sum = (xs: FunctionScore[]): number => roundScore(xs.reduce((acc, x) => acc + x.risk, 0));
   const b = sum(base);
   const h = sum(head);
-  return { score: { base: b, head: h, delta: roundScore(h - b), formula: input.formula ?? "crap_dup_sites" }, base, head };
+  return { score: { base: b, head: h, delta: roundScore(h - b), formula: input.formula ?? "crap_dup_sites", coverage: measured ? "measured" : "not-measured" }, base, head };
 }
 
 /** `Report.score` for the input. */

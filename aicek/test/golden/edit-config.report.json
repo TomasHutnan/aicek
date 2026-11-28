@@ -31,7 +31,7 @@
     { "reason": "CHG-003 canDispatch: requirement tests failed to load; experiment not run", "site": "tests/requirements/label.req.ts" }
   ],
   "probes": [],
-  "score": { "base": 0, "delta": 0, "formula": "crap_dup_sites", "head": 0 },
+  "score": { "base": 0, "delta": 0, "coverage": "measured", "formula": "crap_dup_sites", "head": 0 },
   "tool": {
     "deps": {
       "@ast-grep/cli": "0.51.1",

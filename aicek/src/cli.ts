@@ -48,10 +48,11 @@ export type ParsedCommand =
       approve?: string;
       approveHead: boolean;
       probe: boolean;                 // false with --no-probe
+      tests: boolean;                 // false with --no-tests
       formats?: OutputFormat[];       // --format, overrides output.formats
     }
   | { cmd: "probe"; global: GlobalOptions; site: { file: string; line: number }; target: VerifyTarget }
-  | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number }
+  | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number; tests: boolean }
   | {
       cmd: "patch";
       global: GlobalOptions;
@@ -133,8 +134,9 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--approve <hash>", "approve a config change for GATE-001")
     .option("--approve-head", "approve the head config's hash", false)
     .option("--no-probe", "skip the change experiment (CHG-003)")
+    .option("--no-tests", "do not run the repo's tests: coverage not measured (cov = 100 %), probe skipped")
     .option("--format <list>", "comma-separated output formats (text, json, sarif, html); overrides output.formats", parseFormats)
-    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; format?: OutputFormat[] }) => {
+    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; tests: boolean; format?: OutputFormat[] }) => {
       if (o.approve && o.approveHead) throw new InvalidArgumentError("--approve and --approve-head are mutually exclusive");
       result = {
         cmd: "verify",
@@ -145,6 +147,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         ...(o.approve ? { approve: o.approve } : {}),
         approveHead: o.approveHead,
         probe: o.probe,
+        tests: o.tests,
         ...(o.format ? { formats: o.format } : {}),
       };
     });
@@ -163,8 +166,9 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .description("rerun verify on harmless variants and print both hashes per run")
     .argument("<range>", "<base>..<head>", parseRange)
     .option("--runs <n>", "exact reruns", positiveInt("--runs"), 10)
-    .action((range: { base: string; head: string }, o: { runs: number }) => {
-      result = { cmd: "perturb", global: global(), ...range, runs: o.runs };
+    .option("--no-tests", "pass --no-tests to every verify run")
+    .action((range: { base: string; head: string }, o: { runs: number; tests: boolean }) => {
+      result = { cmd: "perturb", global: global(), ...range, runs: o.runs, tests: o.tests };
     });
 
   program
@@ -239,6 +243,7 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
     ...(p.approve ? { approve: p.approve } : {}),
     approveHead: p.approveHead,
     probe: p.probe,
+    tests: p.tests,
     selfCheck: p.selfCheck,
     ...(p.formats ? { formats: p.formats } : {}),
   });
@@ -280,6 +285,7 @@ async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Pro
     base: p.base,
     head: p.head,
     runs: p.runs,
+    tests: p.tests,
     cliPath: fileURLToPath(import.meta.url),
     configPath: p.global.config,
   });

@@ -264,7 +264,7 @@ export interface Report {
   input: { mode: InputMode; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base)
   coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode: both snapshots
   verdict: "PASS" | "FAIL";
-  score: { base: number; head: number; delta: number; formula: string };
+  score: { base: number; head: number; delta: number; formula: string; coverage: "measured" | "not-measured" };   // not-measured: every function counts cov = 100 %
   findings: Finding[];          // sorted (severity → file → line → rule); index + 1 = finding number
   probes: ProbeResult[];        // printed even when there are no findings
   notChecked: NotChecked[];

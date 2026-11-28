@@ -123,6 +123,7 @@ The key is the rule ID shown in findings. In v1 a convention is a third-party ru
 The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2** (see [roadmap.md](roadmap.md)). The two engines cover the demo's structural and layer rules, and the decorator examples didn't fit the demo app, which uses plain functions.
 
 ### `metrics`
+- `coverage` is **optional**. Without it (or with `verify --no-tests`) coverage is not measured: no command runs, every function counts cov = 100 % and the report says `score.coverage: "not-measured"`. A configured command that fails is not the same thing: it counts 0 % with an INFO finding (score.md).
 - `coverage.command` runs in each snapshot (base and head) that needs a score. `coverage.lcov` is where it writes LCOV. aicek never reads a coverage file lying around in the working tree, so local runs and CI get the same numbers. Function coverage is computed from the line hits inside each function's span; the LCOV hash goes into the report. No command, or it fails: 0 % and an INFO finding.
 - `crap.max` is a per-function limit (CHG-005, default severity medium). `score` defines the single reported number; see [score.md](score.md).
 
