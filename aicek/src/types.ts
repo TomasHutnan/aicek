@@ -263,3 +263,8 @@ export interface Report {
 /** Exit codes (cli.md#exit-codes). */
 export const EXIT = { PASS: 0, FAIL: 1, ERROR: 2 } as const;
 export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
+
+/** Facts for a side that doesn't exist (full scans have no base). */
+export function emptyFacts(ref = "EMPTY", treeHash = ""): Facts {
+  return { snapshot: { ref, treeHash }, files: [], functions: [], conditions: [], calls: [], imports: [], tests: [] };
+}
