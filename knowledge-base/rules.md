@@ -96,6 +96,7 @@ Reaching the policy is not enough: a "fake fix" calls it and then ignores the an
 | Result ignored | `handler calls canDispatch but ignores the result` (`helper f calls …` when the helper is the frame). `guard-ignored` | `canDispatch(o); return dispatch(o);` |
 | Work before the check | `dispatch(o) at src/x.ts:9 runs before the canDispatch check`. `guard-before:<call text>` | `const ok = canDispatch(o); dispatch(o); if (!ok) return reject(o);` |
 | Verdict can't change the outcome | `the canDispatch result can't change the outcome of `canDispatch(o) \|\| true``. `guard-independent:<condition text>` | `if (canDispatch(o) \|\| true) …`, `false && canDispatch(o)` |
+| Work in the test on the "no" path | `dispatch(o) at src/x.ts:9 runs when canDispatch says no`. `guard-onNo:<call text>` | `if (canDispatch(o) \|\| dispatch(o)) …`, `if (!canDispatch(o) && dispatch(o)) …` (`canDispatch(o) && dispatch(o)` is clean) |
 | Check controls nothing | `dispatch(o) at src/x.ts:9 runs whichever way the canDispatch check goes`. `guard-regardless:<call text>` | `if (canDispatch(o)) log("ok"); return dispatch(o);` |
 
 **What counts as deciding.** The call (through `!`, parentheses, `await`, `as`) is the test of an `if` or ternary, the left operand of `&&` / `||`, or returned; or it is stored in a single `const` and that name is used in one of those ways (its first deciding use is the guard).
