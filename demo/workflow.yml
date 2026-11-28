@@ -1,5 +1,5 @@
 # aicek gate for the aicek-demo repo. Installed as .github/workflows/aicek.yml by scripts/make-demo-repo.sh.
-# PLACEHOLDER to fill before publishing:
+# Image pinned by digest (v0.1.0). To update: push a new v* tag and copy the digest from the image run summary.
 #   GHCR owner: tomashutnan (GitHub user TomasHutnan; GHCR names are lowercase)
 #   <IMAGE_DIGEST>   digest of ghcr.io/tomashutnan/aicek:0.1.0 (sha256:...), printed in the summary of
 #                    this repo's image.yml run
@@ -18,7 +18,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tomashutnan/aicek@<IMAGE_DIGEST>
+      image: ghcr.io/tomashutnan/aicek@sha256:87293362672526c0a1c0113c9a15900669702eccfad4deed46c5773412616524   # v0.1.0
       options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

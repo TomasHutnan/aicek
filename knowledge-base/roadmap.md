@@ -51,7 +51,7 @@ Updated after every merge. Branches live in `.worktrees/`.
 | UX brief for the HTML report | — | written for the designer: [Claude doc](https://claude.ai/artifact/TS2Np9ySFeBUuSAevXv4rM) (private until shared) |
 
 **Waiting for the user (publishing):**
-- GHCR owner: **decided, `tomashutnan`** (GitHub user TomasHutnan). Still open: pushing the first `v0.1.0` tag, which fills `<IMAGE_DIGEST>` in `demo/workflow.yml`.
+- GHCR owner: **decided, `tomashutnan`** (GitHub user TomasHutnan). `v0.1.0` pushed; image `ghcr.io/tomashutnan/aicek@sha256:87293362…16524` is public and pinned in `demo/workflow.yml`. Demo repo: `TomasHutnan/aicek-demo` (public).
 - Making the GHCR package public, or giving the demo repo access.
 - Creating the public `aicek-demo` GitHub repo and pushing the generated branches.
 - The demo CI job runs as root (the runner's mounts aren't writable by the image's `node` user). Accept or try `--user 1001`.
