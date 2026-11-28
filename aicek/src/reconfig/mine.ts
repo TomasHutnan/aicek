@@ -233,7 +233,7 @@ function importLine(dir: string, file: string, specifier: string): number {
 
 function mineLayers(input: MineInput, inSource: (f: string) => boolean, taken: Set<string>, out: MineResult): void {
   const { facts, dir } = input;
-  const files = facts.files.filter(inSource);
+  const files = facts.files.filter((f) => inSource(f) && moduleOf(f) !== "");   // root-level files have no module
   const modFiles = new Map<string, string[]>();
   for (const f of files) (modFiles.get(moduleOf(f)) ?? modFiles.set(moduleOf(f), []).get(moduleOf(f))!).push(f);
   const fileSet = new Set(files);
