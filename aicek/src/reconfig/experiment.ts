@@ -157,10 +157,10 @@ export function testPathProblem(path: string, ctx: Pick<DraftContext, "loaded" |
     return `test path ${JSON.stringify(path)} is not inside the repo (${e instanceof ConfigError ? e.message.split(":").slice(-1)[0]!.trim() : "invalid"})`;
   }
   if (canon !== path) return `test path ${JSON.stringify(path)} is not canonical (${canon})`;
-  if (!path.endsWith(".req.ts")) return `test path ${path} must end in .req.ts`;
-  if (picomatch.scan(path).isGlob) return `test path ${path} must not contain glob characters`;
   const { config } = ctx.loaded;
   if (picomatch(config.tests, { dot: true })(path)) return `test path ${path} matches the normal test globs (${config.tests.join(", ")}); the requirement tests must fail on purpose`;
+  if (!path.endsWith(".req.ts")) return `test path ${path} must end in .req.ts`;
+  if (picomatch.scan(path).isGlob) return `test path ${path} must not contain glob characters`;
   if (picomatch(config.source, { dot: true })(path) && !(config.exclude.length > 0 && picomatch(config.exclude, { dot: true })(path))) {
     return `test path ${path} matches the source globs; put requirement tests outside source`;
   }
