@@ -42,7 +42,7 @@ export const SEED = 1;
 /** PERUN client: bare model id, temperature 0, fixed seed, JSON-schema output. Key from the environment only. */
 export function perunClient(env: NodeJS.ProcessEnv = process.env): LlmClient {
   const apiKey = env.LLM_API_KEY;
-  if (!apiKey) throw new ConfigError("--draft needs LLM_API_KEY in the environment");
+  if (!apiKey) throw new ConfigError("drafting needs LLM_API_KEY in the environment");
   const model = env.LLM_MODEL_FAST || DEFAULT_MODEL;
   const client = new OpenAI({ apiKey, baseURL: env.LLM_BASE_URL || DEFAULT_BASE_URL, maxRetries: 5, timeout: 300_000 });
   return {

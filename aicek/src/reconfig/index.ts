@@ -12,6 +12,7 @@ import { extractFacts } from "../facts/index.js";
 import { writeCanonical } from "../report/canonical.js";
 import { readSnapshotFile, resolveInput, type InputSpec } from "../source/index.js";
 import { draftRule, type LlmClient } from "./draft.js";
+import { draftExperiment } from "./experiment.js";
 import { mine } from "./mine.js";
 import { applyProposals } from "./render.js";
 import type { NotProposed, Proposal, ProposalsFile } from "./types.js";
@@ -32,6 +33,10 @@ export interface ReconfigOptions {
   /** Prose rules to draft; needs `client`. */
   drafts?: readonly string[];
   client?: LlmClient;
+  /** Experiment drafts: policy name + prose of the next requirement; needs `client`. */
+  experimentDrafts?: readonly { policy: string; prose: string }[];
+  /** Per-run time limit of the requirement tests in an experiment draft. */
+  timeoutMs?: number;
   /** Proposal ids to write into aicek.yml. */
   accept?: readonly string[];
   acceptAll?: boolean;
@@ -63,7 +68,8 @@ export async function reconfig(opts: ReconfigOptions): Promise<ReconfigResult> {
   // Drafts from earlier runs stay until accepted or deleted; mined ones are always recomputed.
   const outDir = join(opts.repoRoot, outRel, RECONFIG_DIR);
   for (const p of readPreviousDrafts(join(outDir, PROPOSALS_JSON))) {
-    const taken = p.kind === "policy" ? p.name in loaded.config.policies : p.name in loaded.config.conventions;
+    const taken =
+      p.kind === "policy" ? p.name in loaded.config.policies : p.kind === "experiment" ? loaded.config.policies[p.name] === undefined || loaded.config.policies[p.name]!.experiment !== undefined : p.name in loaded.config.conventions;
     if (!taken && !proposals.some((q) => q.id === p.id)) proposals.push(p);
   }
   const rejectedDrafts: NotProposed[] = [];
@@ -73,6 +79,18 @@ export async function reconfig(opts: ReconfigOptions): Promise<ReconfigResult> {
     if (!r.ok) rejectedDrafts.push({ site: `draft: ${prose}`, reason: r.reason });
     else if (proposals.some((q) => q.id === r.proposal.id)) rejectedDrafts.push({ site: `draft: ${prose}`, reason: `${r.proposal.id} is already proposed` });
     else proposals.push(r.proposal);
+  }
+  for (const { policy, prose } of opts.experimentDrafts ?? []) {
+    const site = `draft-experiment: ${policy}: ${prose}`;
+    if (!opts.client) throw new ConfigError("--draft-experiment needs an LLM client");
+    const ectx = { facts, loaded, configText, dir: input.head.dir, snapshot: input.head, ...(opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {}), ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}) };
+    const r = await draftExperiment(policy, prose, ectx, opts.client);
+    if (!r.ok) rejectedDrafts.push({ site, reason: r.reason });
+    else {
+      const at = proposals.findIndex((q) => q.id === r.proposal.id);
+      if (at >= 0) proposals[at] = r.proposal;      // a newer draft replaces the stored one
+      else proposals.push(r.proposal);
+    }
   }
 
   const file: ProposalsFile = {
@@ -109,9 +127,18 @@ export function safeRulePath(p: string): string {
   return c;
 }
 
+/** A stored or accepted test file path: repo-relative, canonical, `.req.ts`. */
+export function safeTestPath(p: string): string {
+  const c = canonicalRepoPath(p, "test file");
+  if (c !== p || !c.endsWith(".req.ts") || c.includes("\\") || c.includes("\0")) throw new ConfigError(`test file ${JSON.stringify(p)} must be a canonical repo-relative .req.ts path`);
+  return c;
+}
+
 function validRuleFiles(p: Proposal): boolean {
   try {
     p.ruleFiles.forEach((rf) => safeRulePath(rf.path));
+    if (p.kind === "experiment") safeTestPath(p.testFile?.path ?? "");
+    else if (p.testFile !== undefined) return false;
     return true;
   } catch {
     return false;
@@ -129,6 +156,7 @@ function readPreviousDrafts(path: string): Proposal[] {
 
 function writeOutputs(outDir: string, file: ProposalsFile, configText: string): void {
   rmSync(join(outDir, "rules"), { recursive: true, force: true });
+  rmSync(join(outDir, "files"), { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
   writeCanonical(join(outDir, PROPOSALS_JSON), file);
   writeFileSync(join(outDir, PROPOSED_YML), applyProposals(configText, file.proposals, { comments: true }));
@@ -137,6 +165,11 @@ function writeOutputs(outDir: string, file: ProposalsFile, configText: string): 
       const dest = join(outDir, safeRulePath(rf.path));
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, rf.content);
+    }
+    if (p.testFile) {
+      const dest = join(outDir, "files", safeTestPath(p.testFile.path));
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, p.testFile.content);
     }
   }
 }
@@ -173,6 +206,12 @@ function acceptInto(repoRoot: string, cfgPath: string, chosen: readonly Proposal
       if (existsSync(dest) && readFileSync(dest, "utf8") !== rf.content) throw new ConfigError(`${rf.path} already exists with other content; not overwritten`);
       writes.push({ dest, content: rf.content });
     }
+  }
+  for (const p of chosen) {
+    if (!p.testFile) continue;
+    const dest = safeTarget(realRoot, safeTestPath(p.testFile.path));
+    if (existsSync(dest)) throw new ConfigError(`${p.testFile.path} already exists; not overwritten`);
+    writes.push({ dest, content: p.testFile.content });
   }
   for (const w of writes) {
     mkdirSync(dirname(w.dest), { recursive: true });

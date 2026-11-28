@@ -110,7 +110,7 @@ async function repoConfigIn(dir: string): Promise<string | null> {
 
 /** Outcome of one requirement-test run. */
 export type TestRun =
-  | { status: "ran"; results: Record<string, ProbeOutcome>; failures: ProbeFailure[]; testsPerColumn: Record<string, number> }
+  | { status: "ran"; results: Record<string, ProbeOutcome>; failures: ProbeFailure[]; testsPerColumn: Record<string, number>; otherTitles: string[] }
   | { status: "load-error"; reason: string }
   | { status: "error"; reason: string };
 
@@ -161,6 +161,7 @@ export function parseVitestJson(json: unknown, copyDirs: string[], columns: read
   const counts: Record<string, number> = {};
   const failed: Record<string, boolean> = {};
   const failures: ProbeFailure[] = [];
+  const other = new Set<string>();
   for (const c of columns) {
     counts[c] = 0;
     failed[c] = false;
@@ -169,7 +170,14 @@ export function parseVitestJson(json: unknown, copyDirs: string[], columns: read
     const file = rel(f.name);
     for (const a of f.assertionResults ?? []) {
       const col = a.ancestorTitles?.[0];
-      if (col === undefined || !Object.hasOwn(counts, col)) continue;
+      if (col === undefined) {
+        other.add("");                          // a test outside any describe
+        continue;
+      }
+      if (!Object.hasOwn(counts, col)) {
+        other.add(col);                         // a top-level describe that is no used_by label
+        continue;
+      }
       if (a.status === "skipped" || a.status === "pending" || a.status === "todo" || a.status === "disabled") continue;
       counts[col]! += 1;
       if (a.status !== "passed") {
@@ -183,7 +191,7 @@ export function parseVitestJson(json: unknown, copyDirs: string[], columns: read
   const results: Record<string, ProbeOutcome> = {};
   for (const c of columns) results[c] = counts[c]! > 0 && !failed[c] ? "PASS" : "FAIL";
   failures.sort((a, b) => columns.indexOf(a.column) - columns.indexOf(b.column) || byteCompare(a.test, b.test));
-  return { status: "ran", results, failures, testsPerColumn: counts };
+  return { status: "ran", results, failures, testsPerColumn: counts, otherTitles: [...other].sort(byteCompare) };
 }
 
 export interface RunTestsOptions {
