@@ -31,12 +31,16 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | DUP-006 | Same `if status == …` chain in several places | Normalised branch structure | later |
 
 **How DUP-001 normalises a condition** (`if`, `return`, `filter`/`some`/`every` callbacks, ternaries):
-1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased. A single-assignment `const` alias (`const r = o.ready`) is unfolded first.
+1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
+   - **Receivers stay distinct.** The type name stands for the receiver only when the condition has a single receiver of that type; otherwise receivers are numbered by first occurrence: `a.ready && b.ready` → `Order#1.ready && Order#2.ready`, never `Order.ready`. Aliases of one receiver count once (`const ord = job.order` and `job.order` are the same receiver). Locals without a named type become `$N`, numbered over the whole top-level function, so two declarations never share a name. Module-level and imported names are qualified by their module (`src/orders/policy.ts#canDispatch`, `src/defA.ts#default`).
+   - **Single-assignment `const` aliases** (`const r = o.ready`, `const { ready } = o`) are unfolded first, but only when every binding the initializer reads is never written in its scope (`o = …`, `o.ready = …`, `o++`, `for (o of …)`). Otherwise the alias stays an opaque `$N` atom.
+   - **Optional chaining is kept:** `o?.ready` is the atom `Order?.ready`, a different atom from `Order.ready`.
 2. **Atoms are canonicalised** before anything else, or the truth table treats `x === "READY"` and `x !== "READY"` as unrelated variables:
    `a !== b` → `!(a === b)`, `a != null` → `!(a == null)`, `a >= b` → `!(a < b)`, `a > b` → `b < a`; literals go on the right of `===`; a bare `o.ready` is the atom `Order.ready`.
 3. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
 4. Equivalence to the policy body **or its negation** is checked exactly by truth table over the union of atoms. **Cap: 12 atoms** (4,096 rows); above that the condition goes to `notChecked`. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
-5. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
+5. **Unsupported:** a condition with an assignment, `++`/`--`, `delete`, `await` or `yield` anywhere in it (the root included) is not normalised and goes to `notChecked`.
+6. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
 
 ## CHG: the cost of the next change (the owner's table)
 | ID | Rule | Check | Priority |
@@ -91,5 +95,11 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | Owner declarations | Where rules live, entry points, invariants | Only as good as what's written down; the report lists what isn't covered |
 | Execution | Change propagation (the table), mutation on changed lines | Needs tests per entry point; slower; diff only |
 | History (git) | Hotspots, co-change coupling, drift trend | Trends, not a gate |
+
+**DUP-001 normalisation limits** (all err towards *not* equivalent, never a false match):
+- Atoms are independent truth-table variables, so exclusive atoms (`status === "A"`, `status === "B"`) can hide a real equivalence. NaN is ignored in the `>=` → `!(<)` rewrite.
+- With several receivers of one type, numbering follows source order, so a reordered copy (`!b.hold && a.ready`) may not match.
+- A binding mutated through a call (`mutate(o)`) is not seen as written; only direct writes block alias unfolding.
+- Type names are unqualified: two different types both called `Order` share atoms.
 
 **Out of scope, stated in the report:** whether a requirement was understood, whether a name is meaningful, whether an abstraction is "right".
