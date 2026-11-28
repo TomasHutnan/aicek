@@ -35,7 +35,8 @@ The judges only watch the demo: it runs in CI on a separate `aicek-demo` repo ge
 - **ESM only:** `"type": "module"`; execa is ESM-only.
 - **Zod 4:** use `z.toJSONSchema()`; no `zod-to-json-schema`, no `_def` internals.
 - **Vitest 5:** no `poolOptions`. Use `--pool=forks --maxWorkers=1 --no-file-parallelism` and `--outputFile` for JSON.
-- **ast-grep:** run `sg scan` from `@ast-grep/cli` on the snapshot; `@ast-grep/napi` can't run rule files.
+- **ast-grep:** run `ast-grep scan` (the `sg` alias is deprecated and prints a banner) from `@ast-grep/cli` on the snapshot; `@ast-grep/napi` can't run rule files. With `npm ci --ignore-scripts` the binary still works: the launcher falls back to the platform package (`@ast-grep/cli-linux-x64-gnu`, an optional dependency) and prints a `[warn] postinstall…` line on stderr, which the adapter ignores. Matches use 0-based lines/columns.
+- **dependency-cruiser is a runtime dependency** (the Docker image prunes devDependencies). Both analysers resolve from aicek's own `node_modules/.bin` (`binRoots`), not from the analysed repo.
 - **No `npx` inside verify:** call `node_modules/.bin/*` directly.
 - **PERUN model IDs:** `perun/` prefix in opencode only; bare IDs in API calls.
 - **npm here blocks install scripts** (esbuild's postinstall was skipped). vitest still works; check the Docker build for the same.

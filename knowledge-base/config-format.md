@@ -118,6 +118,8 @@ The key is the rule ID shown in findings. In v1 a convention is a third-party ru
 
 **Styling checks are conventions too** (team decision, 2026-11-28): a linter or formatter plugs in as another `uses:` engine (e.g. `uses: eslint` with the repo's config file), with its own severity, not as a separate config section. Only `ast-grep` and `dependency-cruiser` adapters exist so far.
 
+**Rule-file safety and failures:** the `rule` file must be a regular file whose real path stays inside the analysed snapshot (a symlink leaving the tree is refused, since a dependency-cruiser config is executed JS). A refused, missing or invalid rule file, a failed analyser run or unparseable output is a `notChecked` entry for `conventions.<name>` (not a config error; the verdict is unaffected). A run that exceeds its timeout is also `notChecked`; an analyser that cannot start at all is a tool error (exit 2). **Declared limit:** only the entry rule file is contained in the snapshot. A dependency-cruiser config is JS from the analysed repo and may `require` or extend anything, so it runs at the same trust level as the repo's own tests for coverage.
+
 The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2** (see [roadmap.md](roadmap.md)). The two engines cover the demo's structural and layer rules, and the decorator examples didn't fit the demo app, which uses plain functions.
 
 ### `metrics`

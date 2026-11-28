@@ -54,6 +54,7 @@ export async function run(command: string, args: readonly string[], opts: RunOpt
       ...(opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs } : {}),
     });
     if (r.failed && r.exitCode === undefined) {
+      if (r.timedOut) throw new ToolError(`${command} timed out after ${(opts.timeoutMs ?? 0) / 1000} s`, { timedOut: true });
       throw new ToolError(`${command} failed to start: ${r.shortMessage}`);
     }
     return { exitCode: r.exitCode ?? 1, stdout: String(r.stdout), stderr: String(r.stderr) };

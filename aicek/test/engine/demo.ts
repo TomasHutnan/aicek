@@ -28,7 +28,7 @@ export const goldenPath = (branch: string): string => join(AICEK, "test", "golde
 export const POLICY_AND_PROBE_PENDING = false;
 
 /** Separate and longer-lived: the ast-grep / dependency-cruiser adapters are not in M1. */
-export const ADAPTERS_PENDING = true;
+export const ADAPTERS_PENDING = false;
 
 const POLICY_RULES = new Set(["CHG-002", "DUP-001", "CHG-003"]);
 /** Head score without dup/sites from the policy stage: 2 handlers × CRAP 3 (B); A and edit-config are unaffected. */

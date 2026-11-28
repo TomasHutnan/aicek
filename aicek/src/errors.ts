@@ -13,4 +13,19 @@ export class ConfigError extends Error {
 /** The tool itself failed (git missing, a child tool crashed). Always exit code 2. */
 export class ToolError extends Error {
   override readonly name = "ToolError";
+  /** True when a child process was killed for exceeding its timeout (as opposed to failing to start). */
+  readonly timedOut: boolean;
+  constructor(message: string, opts: { timedOut?: boolean } = {}) {
+    super(message);
+    this.timedOut = opts.timedOut ?? false;
+  }
+}
+
+/**
+ * A rule could not run on this input (tool missing, rule file unreadable or invalid, output unparseable).
+ * The engine records one `notChecked` entry with this message; the verdict is not affected
+ * (declare limits instead of guessing).
+ */
+export class NotCheckedError extends Error {
+  override readonly name = "NotCheckedError";
 }

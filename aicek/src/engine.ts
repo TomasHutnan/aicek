@@ -25,7 +25,7 @@ import { ts } from "ts-morph";
 import { loadConfig, type LoadedConfig } from "./config/load.js";
 import { canonicalRepoPath, CONFIG_PATH } from "./config/protected.js";
 import { policySeverity, type AicekConfig, type ConventionConfig } from "./config/schema.js";
-import { ConfigError, ToolError } from "./errors.js";
+import { ConfigError, NotCheckedError, ToolError } from "./errors.js";
 import { extractFacts } from "./facts/index.js";
 import { finalizeReport, fingerprint, gateFromConfig, type PartialReport } from "./report/assemble.js";
 import { canonicalJson, sha256Hex } from "./report/canonical.js";
@@ -36,6 +36,9 @@ import { conditionCloneRule } from "./rules/own/condition-clone.js";
 import { dupSitesByFunction, policyNotChecked, policySitesIn, within } from "./rules/own/policy.js";
 import { replaySite, runProbe, type ProbeSite, type ReplayOutput } from "./probe/index.js";
 import { testTamper, TST_RULE } from "./rules/own/test-tamper.js";
+import { astGrep } from "./rules/conventions/ast-grep.js";
+import { depCruise } from "./rules/conventions/dependency-cruiser.js";
+import { depsOf } from "./rules/conventions/common.js";
 import { runCoverage, scoreDetail, scoreFindingOptions, scoreFindings, type CoverageResult } from "./score/index.js";
 import { checkedSet, readSnapshotFile, reportInput, resolveInput, type InputSpec, type ResolvedInput } from "./source/index.js";
 import {
@@ -85,10 +88,9 @@ export const DEFAULT_REGISTRY: Registry = new Map<string, RegistryEntry>([
   [KIND.testTamper, { rule: testTamper, scope: "diff" }],
   [KIND.delegation, { rule: delegationRule, scope: "state" }],         // CHG-002
   [KIND.conditionClone, { rule: conditionCloneRule, scope: "state" }], // DUP-001
-  // TODO(adapters, not in M1): ast-grep and dependency-cruiser RuleKind<ConventionRuleConfig>, scope "state",
-  // running the pinned binaries on ctx.headDir; set `deps` to their versions:
-  //   [KIND.astGrep, { rule: astGrep, scope: "state", deps: { "@ast-grep/cli": "0.51.1" } }],
-  //   [KIND.dependencyCruiser, { rule: depCruise, scope: "state", deps: { "dependency-cruiser": "18.9.0" } }],
+  // Convention adapters: the pinned binaries run on the snapshot; their installed versions go into tool.deps.
+  [KIND.astGrep, { rule: astGrep, scope: "state", deps: depsOf("@ast-grep/cli") }],
+  [KIND.dependencyCruiser, { rule: depCruise, scope: "state", deps: depsOf("dependency-cruiser") }],
 ]);
 
 /** notChecked reason for a planned rule or stage that this build doesn't have yet. */
@@ -482,10 +484,22 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
       notChecked.push({ site: planned.source, reason: `${planned.instance.id} (${planned.kind}) ${PENDING_REASON}` });
       continue;
     }
-    findings.push(...(await runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff)));
+    try {
+      findings.push(...(await runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff)));
+    } catch (e) {
+      // A rule that can't run on this input is declared, not guessed: no findings, verdict unaffected.
+      if (!(e instanceof NotCheckedError)) throw e;
+      notChecked.push({ site: planned.source, reason: e.message });
+      continue;
+    }
     if (entry.scope === "state" && baseSide) {
       // The same rule on base alone, for only_new: base plays both sides, so nothing in it is "changed".
-      baseFindings.push(...(await runRule(entry, planned, config, baseFacts, baseSide, baseSide.dir, [])));
+      try {
+        baseFindings.push(...(await runRule(entry, planned, config, baseFacts, baseSide, baseSide.dir, [])));
+      } catch (e) {
+        if (!(e instanceof NotCheckedError)) throw e;
+        notChecked.push({ site: planned.source, reason: `at base: ${e.message}` });
+      }
     }
     Object.assign(deps, entry.deps);
   }
