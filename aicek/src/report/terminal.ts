@@ -87,9 +87,9 @@ function header(r: Report, c: Colors): string[] {
   const info = r.findings.filter((f) => f.severity === "info").length;
   if (info > 0) counts.push(`${info} info`);
   const score =
-    r.input.mode === "diff"
+    (r.input.mode === "diff"
       ? `score ${fmtNum(r.score.head)}  (base ${fmtNum(r.score.base)}, ${fmtDelta(r.score.delta)})`
-      : `score ${fmtNum(r.score.head)}`;
+      : `score ${fmtNum(r.score.head)}`) + (r.score.coverage === "not-measured" ? " · coverage not measured" : "");
   const verdict = r.verdict === "PASS" ? c.bold(c.green("PASS")) : c.bold(c.red("FAIL"));
   return [`${left.padEnd(36)}  ${c.dim(right)}`, `${verdict}   ${score}   ${counts.join(" · ")}`];
 }
