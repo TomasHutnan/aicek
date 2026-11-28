@@ -1,4 +1,5 @@
 /** The convention adapters (ast-grep, dependency-cruiser) on small on-disk repos, plus the engine's notChecked path. */
+import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { afterAll, describe, expect, it } from "vitest";
@@ -116,6 +117,33 @@ describe("dependency-cruiser adapter", () => {
     expect(await depCruise.check(ctxOf({ ...files, "src/orders/policy.ts": "export const x = 1;\n" }, "dependency-cruiser", "rules/layers.cjs"))).toEqual([]);
     await expect(depCruise.check(ctxOf({ ...files, "rules/layers.cjs": "module.exports = {" }, "dependency-cruiser", "rules/layers.cjs"))).rejects.toThrow(NotCheckedError);
     await expect(depCruise.check(ctxOf(files, "dependency-cruiser", "rules/none.cjs"))).rejects.toThrow(/not found/);
+  });
+});
+
+describe("rule file containment", () => {
+  it("rejects a rule file that is a symlink leaving the snapshot, or a directory", async () => {
+    const outside = tempDir("aicek-outside-");
+    writeFiles(outside, { "evil.cjs": "module.exports = {};\n" });
+    const ctx = ctxOf({ "src/a.ts": "export const a = 1;\n" }, "dependency-cruiser", "rules/evil.cjs");
+    mkdirSync(join(ctx.headDir, "rules"));
+    symlinkSync(join(outside, "evil.cjs"), join(ctx.headDir, "rules", "evil.cjs"));
+    await expect(depCruise.check(ctx)).rejects.toThrow(/outside the snapshot/);
+    const dirCtx = ctxOf({ "rules/d.cjs/x": "", "src/a.ts": "export const a = 1;\n" }, "ast-grep", "rules/d.cjs");
+    await expect(astGrep.check(dirCtx)).rejects.toThrow(/not a regular file/);
+  });
+
+  it("allows a symlink that stays inside the snapshot", async () => {
+    const ctx = ctxOf({ "rules/real.cjs": LAYERS, "src/a.ts": "export const a = 1;\n" }, "dependency-cruiser", "rules/link.cjs");
+    symlinkSync(join(ctx.headDir, "rules", "real.cjs"), join(ctx.headDir, "rules", "link.cjs"));
+    expect(await depCruise.check(ctx)).toEqual([]);
+  });
+});
+
+describe("ast-grep output validation", () => {
+  it("rejects output whose columns are not numbers", async () => {
+    const mod = await import("../../src/rules/conventions/ast-grep.js");
+    const bad = JSON.stringify({ text: "x", file: "src/a.ts", range: { start: { line: 0, column: null }, end: { line: 0, column: 1 } } });
+    expect(() => mod.parseMatches(bad)).toThrow(NotCheckedError);
   });
 });
 

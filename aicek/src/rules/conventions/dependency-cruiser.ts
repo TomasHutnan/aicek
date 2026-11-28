@@ -93,8 +93,6 @@ export const depCruise: RuleKind<ConventionRuleConfig> = {
       cwd: ctx.headDir,
       binRoots: [AICEK_ROOT],
       timeoutMs: TIMEOUT_MS,
-    }).catch((e: unknown) => {
-      throw new NotCheckedError(`${name}: dependency-cruiser could not run: ${(e as Error).message}`);
     });
     // The exit code counts error-level violations, so a non-zero code with a JSON report is a normal run.
     let violations: DcViolation[];

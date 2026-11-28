@@ -1,6 +1,6 @@
 /** Shared pieces of the convention adapters (ast-grep, dependency-cruiser). */
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import picomatch from "picomatch";
 import { z } from "zod";
@@ -49,7 +49,17 @@ export function ruleFilePath(dir: string, rule: string): { path: string } | { pr
     throw e;
   }
   const path = join(dir, rel);
-  return existsSync(path) ? { path } : { problem: `rule file ${rel} not found in the snapshot` };
+  if (!existsSync(path)) return { problem: `rule file ${rel} not found in the snapshot` };
+  // A dependency-cruiser config is executed JS: it must be a regular file whose real path stays inside the snapshot.
+  try {
+    const root = realpathSync(dir);
+    const real = realpathSync(path);
+    if (real !== root && !real.startsWith(root + sep)) return { problem: `rule file ${rel} resolves outside the snapshot (symlink); not run` };
+    if (!statSync(real).isFile()) return { problem: `rule file ${rel} is not a regular file` };
+  } catch {
+    return { problem: `rule file ${rel} cannot be resolved in the snapshot` };
+  }
+  return { path };
 }
 
 /** Files a convention applies to: (source − exclude) ∪ tests, the same set facts are extracted from. */

@@ -35,7 +35,7 @@ interface AgMatch {
   replacement?: string;
 }
 
-function parseMatches(stdout: string): AgMatch[] {
+export function parseMatches(stdout: string): AgMatch[] {
   const out: AgMatch[] = [];
   for (const line of stdout.split("\n")) {
     if (line.trim() === "") continue;
@@ -47,7 +47,7 @@ function parseMatches(stdout: string): AgMatch[] {
     }
     const m = v as Partial<AgMatch>;
     const r = m.range;
-    if (typeof m.text !== "string" || typeof m.file !== "string" || !r || typeof r.start?.line !== "number" || typeof r.end?.line !== "number") {
+    if (typeof m.text !== "string" || typeof m.file !== "string" || !r || ![r.start?.line, r.start?.column, r.end?.line, r.end?.column].every((n) => typeof n === "number" && Number.isInteger(n) && n >= 0)) {
       throw new NotCheckedError("ast-grep output had an unexpected shape");
     }
     out.push(m as AgMatch);
@@ -83,8 +83,6 @@ export const astGrep: RuleKind<ConventionRuleConfig> = {
       cwd: ctx.headDir,
       binRoots: [AICEK_ROOT],
       timeoutMs: TIMEOUT_MS,
-    }).catch((e: unknown) => {
-      throw new NotCheckedError(`${name}: ast-grep could not run: ${(e as Error).message}`);
     });
     // Exit 0 = ok, 1 = matches of error-level rules. Anything else is a failed run (bad rule file, crash, timeout).
     if (r.exitCode > 1) throw new NotCheckedError(`${name}: ast-grep failed (exit ${r.exitCode}): ${stderrSummary(r.stderr) || "no message"}`);
