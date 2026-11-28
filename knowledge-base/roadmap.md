@@ -34,12 +34,14 @@ Updated after every merge. Branches live in `.worktrees/`.
 | M0 `aicek/` scaffold, contracts (`src/types.ts`), config schema, CLI skeleton | `feat/scaffold` | **merged** (Gemini found 3 bugs, fixed, re-review LGTM) |
 | M0 golden reports for patch-a / patch-b / edit-config | `feat/golden` | **merged** in `aicek/test/golden/` (Gemini LGTM). Decisions D1–D9 in its README |
 | M1 W1 source and snapshots | `feat/source` | **merged** (Gemini: 5 bugs incl. symlink escapes and a rename race, fixed; input uses commit SHAs) |
-| M1 W2 facts and condition normaliser | `feat/facts` | Gemini found 6 false-equivalence bugs in the normaliser; fixing |
+| M1 W2 facts and condition normaliser | `feat/facts` | **merged** (Gemini: 11 false-equivalence bugs over 2 rounds, fixed; remaining limits listed in rules.md) |
 | M1 W6 report, hashes, terminal, SARIF | `feat/report` | **merged** (Gemini: 2 path/SARIF bugs fixed, re-review LGTM) |
 | M1 W8 Dockerfile, image workflow, local demo script | `feat/delivery` | **merged** (Gemini: base_ref injection fixed via env; apt pins documented, not pinned) |
-| M1 W5 coverage + score | `feat/score` | in progress |
-| M1 W7 builtins (TST-001, GATE-001) | `feat/builtins` | in progress |
-| M1 W3 policy rules, engine + `verify` wiring | — | after facts merges |
+| M1 W5 coverage + score | `feat/score` | **merged** (Gemini: 3 bugs fixed; COV-001 info rule added) |
+| M1 W7 builtins (TST-001, GATE-001) | `feat/builtins` | **merged** (Gemini: gate-off bypass and path canonicalisation fixed; approved change stays as an info finding) |
+| M1 W3 policy rules CHG-002, DUP-001 | `feat/policy-rules` | in progress |
+| M1 W4 probe CHG-003 | `feat/probe` | in progress |
+| M1 engine + `verify` wiring | `feat/engine` | in progress (policy rules and probe plugged in after they merge) |
 | M1 wave 3: W4 probe | — | after W1 + W2 |
 
 **Waiting for the user (publishing):**
