@@ -30,6 +30,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -f .aicek/report.md         # never post a report.md committed on the PR branch
           args=("origin/${BASE_REF}..HEAD")
           if [ "$APPROVED" = "true" ]; then args+=(--approve-head); fi
           aicek verify "${args[@]}" --format text,json,sarif,md   # md = .aicek/report.md, the PR comment body
@@ -49,6 +50,6 @@ jobs:
             const { owner, repo } = context.repo;
             const issue_number = context.payload.pull_request.number;
             const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-            const mine = comments.find((c) => c.body && c.body.includes(marker) && c.user && c.user.type === 'Bot');
+            const mine = comments.find((c) => c.body && c.body.includes(marker) && c.user && c.user.login === 'github-actions[bot]');
             if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
             else await github.rest.issues.createComment({ owner, repo, issue_number, body });

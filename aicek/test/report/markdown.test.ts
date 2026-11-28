@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../golden/compare.js";
 import { finalizeReport } from "../../src/report/assemble.js";
-import { MD_MARKER, MD_MAX_FINDINGS, escapeMd, renderMarkdown } from "../../src/report/markdown.js";
+import { MD_MARKER, MD_MAX_CHARS, MD_MAX_FINDINGS, escapeMd, renderMarkdown } from "../../src/report/markdown.js";
 import { writeOutputs } from "../../src/report/write.js";
 import { parseCli } from "../../src/cli.js";
 import { GATE, partialA, partialB, reportB } from "./fixtures.js";
@@ -65,6 +65,27 @@ describe("markdown report: edge cases", () => {
     expect(md).toContain("**Coverage** not measured");
     expect(md).not.toContain("Owner's table");
     expect(md).toContain("<summary>Not checked (1)</summary>");
+  });
+
+  it("a backslash before a pipe in a code span can't end the table cell", () => {
+    const p = partialB();
+    p.findings = [{ ...(p.findings[0] as Finding), subject: "a\\|b" }];
+    const md = renderMarkdown(finalizeReport(p, { gate: GATE }));
+    const row = md.split("\n").find((l) => l.startsWith("| 1 |")) as string;
+    expect(row).toContain("a\\\\\\|b`");
+    // cmark-gfm cell scan: `\\x` is one escaped char, a bare `|` ends the cell.
+    const cells = row.replace(/\\./g, "xx").split("|").length - 2;
+    expect(cells).toBe(5);
+  });
+
+  it("caps the comment length at a line boundary and closes open blocks", () => {
+    const p = partialB();
+    const f = p.findings[0] as Finding;
+    p.findings = Array.from({ length: 10 }, (_, i) => ({ ...f, fingerprint: `${i}`.padStart(64, "0"), evidence: Array.from({ length: 200 }, () => ({ kind: "note", message: "x".repeat(400) })) as Finding["evidence"] }));
+    const md = renderMarkdown(finalizeReport(p, { gate: GATE }));
+    expect(md.length).toBeLessThanOrEqual(MD_MAX_CHARS);
+    expect(md).toContain("Report truncated");
+    expect((md.match(/^<details>$/gm) ?? []).length).toBe((md.match(/^<\/details>$/gm) ?? []).length);
   });
 
   it("escapes pipes, backticks and HTML in messages; never emits raw HTML from report text", () => {

@@ -25,7 +25,9 @@ function code(text: string): string {
   const n = Math.max(0, ...runs.map((r) => r.length)) + 1;
   const fence = "`".repeat(n);
   const pad = t.startsWith("`") || t.endsWith("`") ? " " : "";
-  return `${fence}${pad}${t}${pad}${fence}`.replace(/\|/g, "\\|");
+  // GFM splits cells before parsing code spans, and `\\` is itself an escape there: double a backslash
+  // that precedes a pipe, so `\|` can't turn the escaped pipe back into a cell separator.
+  return `${fence}${pad}${t}${pad}${fence}`.replace(/\\(?=\|)/g, "\\\\").replace(/\|/g, "\\|");
 }
 
 /** Fenced block whose fence is longer than any backtick run inside. */
@@ -113,8 +115,28 @@ function probeSection(p: ProbeResult): string[] {
   return out;
 }
 
+/** GitHub rejects comments over 65,536 characters; stay well below and cut at a line boundary. */
+export const MD_MAX_CHARS = 60_000;
+
+function capLength(md: string): string {
+  if (md.length <= MD_MAX_CHARS) return md;
+  const note = "\n\n_Report truncated; the full report is in `.aicek/report.json`._\n";
+  let cut = md.slice(0, MD_MAX_CHARS - note.length);
+  cut = cut.slice(0, cut.lastIndexOf("\n"));
+  // Close an open fence or <details> so the note renders as text.
+  const fences = cut.split("\n").filter((l) => /^`{3,}$/.test(l)).length;
+  if (fences % 2 === 1) cut += "\n" + (cut.split("\n").reverse().find((l) => /^`{3,}$/.test(l)) as string);
+  const open = (cut.match(/^<details>$/gm) ?? []).length - (cut.match(/^<\/details>$/gm) ?? []).length;
+  for (let i = 0; i < open; i++) cut += "\n\n</details>";
+  return cut + note;
+}
+
 /** The full Markdown report, ending with a newline. */
 export function renderMarkdown(r: Report): string {
+  return capLength(renderMarkdownUncapped(r));
+}
+
+function renderMarkdownUncapped(r: Report): string {
   const counts = new Map<string, number>();
   for (const f of r.findings) counts.set(f.severity, (counts.get(f.severity) ?? 0) + 1);
   const countText = ["blocker", "high", "medium", "low", "info"]
