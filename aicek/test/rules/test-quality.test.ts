@@ -6,7 +6,7 @@ import { planRules } from "../../src/engine.js";
 import { diffCoverage, formatLines } from "../../src/rules/own/diff-coverage.js";
 import { emptyTest } from "../../src/rules/own/empty-test.js";
 import { parseLcov } from "../../src/score/lcov.js";
-import { parseHunks } from "../../src/source/git.js";
+import { parseHunks, unquoteC } from "../../src/source/git.js";
 import { emptyFacts, type ChangedFile, type Facts, type FunctionFact, type RuleContext } from "../../src/types.js";
 import { cleanupTemps, factsFor } from "./helpers.js";
 
@@ -199,5 +199,13 @@ describe("git hunks", () => {
       "diff --git a/n.ts b/n.ts", "--- /dev/null", "+++ b/n.ts\t", "@@ -0,0 +1,5 @@", "+1", "+2", "+3", "+4", "+5",
     ].join("\n");
     expect([...parseHunks(out)]).toEqual([["src/a.ts", [[4, 5], [12, 12]]], ["n.ts", [[1, 5]]]]);
+  });
+});
+
+describe("unquoteC", () => {
+  it("keeps non-BMP characters next to escapes", () => {
+    expect(unquoteC('"b/a\\tb😀.ts"')).toBe("b/a\tb😀.ts");
+    expect(unquoteC('"b/\\303\\251.ts"')).toBe("b/é.ts");
+    expect(unquoteC('"b/a\\"b.ts"')).toBe('b/a"b.ts');
   });
 });

@@ -182,7 +182,10 @@ export function unquoteC(q: string): string {
   for (let i = 1; i < q.length - 1; i++) {
     const ch = q[i]!;
     if (ch !== "\\") {
-      bytes.push(...Buffer.from(ch));
+      // Whole code point, so a surrogate pair (emoji etc.) encodes as one UTF-8 sequence.
+      const cp = String.fromCodePoint(q.codePointAt(i)!);
+      bytes.push(...Buffer.from(cp));
+      i += cp.length - 1;
       continue;
     }
     const n = q[++i]!;
