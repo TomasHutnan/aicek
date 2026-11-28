@@ -29,7 +29,7 @@ describe("config schema", () => {
     expect(config.exclude).toEqual([]);
     expect(config.metrics.score).toEqual({ formula: "crap_dup_sites", max_increase: null, w_entropy: 0 });
     expect(config.metrics.coverage).toBeUndefined();
-    expect(config.builtins).toEqual({ test_tampering: "blocker", gate_integrity: "blocker", protected: [] });
+    expect(config.builtins).toEqual({ test_tampering: "blocker", gate_integrity: "blocker", empty_tests: "medium", diff_coverage: "low", protected: [] });
     expect(config.output).toEqual({ formats: ["text", "json", "sarif"], dir: ".aicek/" });
   });
 
