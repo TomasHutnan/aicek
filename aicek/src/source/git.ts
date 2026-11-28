@@ -162,5 +162,5 @@ export async function readFileAt(repoRoot: string, commit: string | null, path: 
   const ls = await git(repoRoot, ["ls-tree", "-z", "--full-tree", "--end-of-options", commit, "--", path]);
   const rec = ls.split("\0")[0] ?? "";
   if (!rec || rec.split(" ")[1] !== "blob") return null;
-  return git(repoRoot, ["cat-file", "blob", `${commit}:${path}`]);
+  return git(repoRoot, ["cat-file", "blob", "--end-of-options", `${commit}:${path}`]);
 }

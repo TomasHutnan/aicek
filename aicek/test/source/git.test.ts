@@ -109,4 +109,13 @@ describe("files at a ref", () => {
     expect(await readFileAt(repo, c1, "[x].ts")).toBe("lit\n");
     expect(await readFileAt(repo, null, "missing.yml")).toBeNull();
   });
+
+  it("never lets a ref or path be parsed as an option", async () => {
+    const repo = initRepo();
+    write(repo, { "-p.yml": "dash\n" });
+    const c1 = commit(repo, "c1");
+    expect(await readFileAt(repo, c1, "-p.yml")).toBe("dash\n");
+    await expect(readFileAt(repo, "--output=/dev/null", "-p.yml")).rejects.toThrow();
+    await expect(readFileAt(repo, "-p", "x")).rejects.toThrow();
+  });
 });
