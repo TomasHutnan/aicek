@@ -1,0 +1,74 @@
+# CLI: `aicek`
+
+`./aicek` is a shell wrapper around `node aicek/dist/cli.js`, so the demo and CI run the same command.
+Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
+
+## Commands
+| Command | Deterministic | What it does |
+| :--- | :--- | :--- |
+| `aicek verify <from>..<to>` | Yes | Checks a **diff** (e.g. `main..HEAD`): changed files plus their importers. Score shown as base → head |
+| `aicek verify at <commit>` | Yes | Checks the **whole codebase at a commit** |
+| `aicek verify` | Yes | Checks the **current working tree**, fully |
+| `aicek probe --site <file:line>` | Yes | Replays one experiment injection and reruns its tests ([probe.md](probe.md)) |
+| `aicek perturb <from>..<to> --runs 10` | Yes | Reproducibility demo: reruns verify 10× plus reformatted, rebased and file-reordered variants, one line per run with the report hash |
+| `aicek patch [selection]` | No (the agents) | Agents fix findings, then `verify` reruns on the result |
+| `aicek reconfig` | Proposal step yes | Proposes new rules for the owner to accept or reject ([reconfig.md](reconfig.md)) |
+
+### `verify` flags
+- `--verify`: run twice in-process and compare report hashes; a mismatch is exit 2.
+- `--fail-on high`: overrides `gate.fail_on`.
+- `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
+- `--no-probe`: skips CHG-003 for a fast static-only run.
+
+### Exit codes
+`0` PASS · `1` FAIL (a blocker, or the score limit exceeded) · `2` tool or config error.
+
+## `patch`
+**Selection:**
+- `-a` / `--all`: the default, every finding.
+- `-B` / `--blocker`, `-H` / `--high`, `-M` / `--medium`, `-L` / `--low`: a threshold, that level or higher. `-B` = blockers only; `-L` = everything. If several are given, the lowest threshold wins. Upper case keeps `-h` free for `--help`.
+- `-nX`: finding number X from the last `verify`. Findings are sorted (severity → file → line → rule), so numbers repeat between runs; each also shows its fingerprint, which never changes.
+  **`patch` refuses `-nX` if the code changed since the last `verify`** (tree hash in the report) and asks for a rerun.
+- `--max-iter N`: repeat fix → verify up to N times until the selected findings are gone. **Default: one pass.**
+- `--agent claude|opencode`, `--dry-run` (print the tasks only).
+
+**Behaviour:**
+- Each finding becomes a task: rule, location, evidence, fix hint, the files the agent must not touch, and (stretch) the matching excerpt from the reference package.
+- **One commit per fix**, naming the findings it addresses, so each can be reviewed or reverted.
+- **The agent may not edit the config or weaken tests.** GATE-001 and TST-001 block that on the rerun.
+- Agents: Claude Code headless (`claude -p`), or opencode on the PERUN API with `gpt-oss-120b` (see `.agents/skills/perun-inference/`).
+- The same pattern as AlphaEvolve and GenProg: a non-deterministic generator, a deterministic evaluator.
+
+## Workflow
+1. The developer runs `verify` and fixes the issues by hand, or runs `patch`.
+2. The developer reviews the commits and opens the PR when satisfied.
+3. **CI reruns `./aicek verify base..head` and confirms**, uploads SARIF and comments on the PR. A PR that edits `aicek.yml` is held by GATE-001 until approved.
+
+## Terminal output (target)
+```
+aicek verify main..feature            aicek.yml@a3f9  aicek 0.1.0
+FAIL   score 36  (base 2, +34)   2 blocker · 1 high · 0 medium · 1 low
+
+#1 BLOCKER  CHG-002 canDispatch  api/orders.ts:42 (apiDispatch)     fp 7c1e…
+   handler does not use the shared canDispatch
+   why:  inline `o.ready && !o.hold` (api/orders.ts:47) ≡ canDispatch (orders/policy.ts:12)
+   cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
+   fix:  return canDispatch(o)
+#2 BLOCKER  CHG-002 canDispatch  batch/run.ts:88 (batchDispatch)  … same rule   fp 41ad…
+#3 HIGH     DUP-001 canDispatch  3 copies of the dispatch condition  (risk 36)  fp 0b9f…
+#4 LOW      INFO    coverage missing for batch/run.ts; CRAP assumes 0 %
+
+Probe (one edit at the policy site)
+           Portal  API   Batch  sites
+Patch      PASS    FAIL  FAIL   3
+
+score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (see aicek.yml → metrics.score)
+next:  ./aicek patch -B      or   ./aicek patch -n1
+report: .aicek/report.json  sha256 9c2e…
+```
+
+## Output files
+- `.aicek/report.json`: canonical JSON (sorted keys, relative paths, no timestamps). The source for everything else; `patch` reads it.
+- `.aicek/report.sarif`: for VS Code and GitHub code scanning.
+- `.aicek/report.html`: optional.
+- `.aicek/patch-log.json`: what each `patch` iteration did.

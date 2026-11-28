@@ -1,0 +1,93 @@
+# Rule catalog
+
+Every check aicek can run, with its code, method and priority. How a check is switched on is in [config-format.md](config-format.md).
+**MVP** = build in the 24 h; **next** = if time allows; **later** = pitch only. ★ = especially relevant to AI-written code.
+
+## Rule interface
+A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`. Each finding carries
+`{rule, severity, file, line, symbol, message, evidence[], cost, fix, fingerprint}`.
+- **The line comes from an AST node.** An inline condition gets its own line. A missing call has no line of its own, so it is flagged at the handler start:
+  `FAIL api.ts:42 (apiDispatch) – handler does not use the shared canDispatch`.
+- **The fingerprint** hashes rule + symbol path + normalised code, never the line, so it survives moves and reformatting.
+- **Adapters wrap either our own checks or third-party tools.** The TypeScript interface is in [architecture.md](architecture.md#contracts).
+
+**Finding format** (what, where, why, cost, fix, versions):
+```
+#1 BLOCKER  CHG-002 canDispatch  api/orders.ts:42 (apiDispatch)        fp 7c1e…
+   handler does not use the shared canDispatch
+   why:  inline `o.ready && !o.hold` (api/orders.ts:47) ≡ canDispatch (orders/policy.ts:12)
+   cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
+   fix:  return canDispatch(o)
+```
+
+## DUP: a second way to do what the project already does (the core risk)
+| ID | Rule | Check | Priority |
+| :--- | :--- | :--- | :--- |
+| DUP-001 ★ | A condition is equivalent to a named policy's body, **or to its negation** (a reject-form copy) | Normalise, then compare by truth table (below) | **MVP** |
+| DUP-002 | New function near-identical to an existing one | jscpd baseline + own AST hash | next |
+| DUP-003 | Same business constant in several places (VAT `0.21` ×3) | Literal values + where they're used | later |
+| DUP-004 | New dependency duplicates an existing one (`axios` next to `fetch` wrapper) | Lockfile diff + owner's map of which library does which job | later |
+| DUP-005 ★ | Own copy of a shared concern (retry, `process.env`, logging) when a project helper exists | Usage counts ("94 % go through `config`") | later |
+| DUP-006 | Same `if status == …` chain in several places | Normalised branch structure | later |
+
+**How DUP-001 normalises a condition** (`if`, `return`, `filter`/`some`/`every` callbacks, ternaries):
+1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
+2. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
+3. Atoms are compared to the policy's atoms. Equivalence is checked exactly by truth table over the shared atoms. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
+4. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3.
+
+## CHG: the cost of the next change (the owner's table)
+| ID | Rule | Check | Priority |
+| :--- | :--- | :--- | :--- |
+| CHG-001 ★ | A policy has more decision sites than `max_sites` | Sites from DUP-001 + field reads | **MVP** |
+| CHG-002 ★ | A `used_by` handler doesn't delegate to its policy | Call graph from the handler (≤ 3 hops) and no inline decision | **MVP** |
+| CHG-003 ★ | One edit doesn't reach all entry points | The experiment, see [probe.md](probe.md) | **MVP** |
+| CHG-004 | A small feature touches more than N modules | Diff statistics | next |
+| CHG-005 | CRAP, complexity or nesting over the limit in a changed function | ts-morph facts + coverage | **MVP** (feeds the score) |
+
+## ARC: architecture
+| ID | Rule | Check | Priority |
+| :--- | :--- | :--- | :--- |
+| ARC-001 | An import breaks the owner's layer map | dependency-cruiser (`uses:` convention) | **MVP** |
+| ARC-002 | New import cycle | dependency-cruiser | next |
+| ARC-003 | Business condition outside the domain layer | Pattern + layer map | later |
+| ARC-004 | DB access outside repositories | ast-grep pattern | later |
+| ARC-005 | Coupling or god-class growth (fan-in/fan-out, classes gaining many methods) | Import graph + facts | later |
+
+## CON: project conventions
+| ID | Rule | Check | Priority |
+| :--- | :--- | :--- | :--- |
+| `conventions.<key>` | Owner's structural rule (`where` / `must` / `except`) | Own vocabulary over facts | **MVP** (one or two) |
+| PAT-* | Owner pattern rule ("no raw SQL outside `repo/`") | ast-grep (`uses:` convention) | **MVP** |
+| CON-001 ★ | Implicit rule broken ("handlers with `@auth` call `checkPermissions`", 47/50) | Co-occurrence mining, see [reconfig.md](reconfig.md) | next |
+| CON-002 | Error convention broken (domain exceptions vs. returning `null`) | Mined usage | later |
+| CON-003 | Money is not `number` | Type facts + ast-grep | later |
+| CON-005 | Name breaks the project's naming pattern | Name statistics | later |
+
+## TST: tests
+| ID | Rule | Check | Priority |
+| :--- | :--- | :--- | :--- |
+| TST-001 ★ | Assertion removed or loosened; `skip` / `only` / `todo` added | AST diff of test files | **MVP** |
+| TST-002 | A changed line can change without any test failing | Stryker on changed lines | next |
+| TST-003 | New entry point without a test | Call graph + test map | later |
+| TST-004 | Code changed without a matching test change | Diff rule | later |
+| TST-005 | Changed lines that no test executes (diff coverage) | lcov + diff | next |
+
+## GATE: the gate's own integrity (requested by the owner)
+| ID | Rule | Check | Priority |
+| :--- | :--- | :--- | :--- |
+| GATE-001 | The PR changes the gate's config, rule files, requirement tests or protected paths. Blocks until approved, and shows what is checked before vs. after | Path diff against the derived protected set + config hash | **MVP** |
+
+**The gate polices its own fixer:** an agent in `patch` that edits `aicek.yml` or weakens a test is caught by GATE-001 or TST-001 on the rerun.
+
+## What these methods can and can't see
+| Method | Detects | Limit |
+| :--- | :--- | :--- |
+| AST facts | Rule clones, complexity, test tampering | Syntax only, no meaning |
+| Graphs (import, call) | Layer violations, cycles, rule sites per entry point | Dynamic dispatch, reflection, DI: we under-approximate and say so |
+| Mined conventions | "This project does X like this"; a deviation is a second way | Needs consensus in the repo; the owner accepts each rule |
+| Owner declarations | Where rules live, entry points, invariants | Only as good as what's written down; the report lists what isn't covered |
+| Execution | Change propagation (the table), mutation on changed lines | Needs tests per entry point; slower; diff only |
+| History (git) | Hotspots, co-change coupling, drift trend | Trends, not a gate |
+
+**Out of scope, stated in the report:** whether a requirement was understood, whether a name is meaningful, whether an abstraction is "right".

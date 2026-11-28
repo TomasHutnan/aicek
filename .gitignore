@@ -1,2 +1,7 @@
 .env
 .obsidian/
+node_modules/
+dist/
+coverage/
+.aicek/cache/
+*.log
