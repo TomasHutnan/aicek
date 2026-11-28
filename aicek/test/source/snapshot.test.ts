@@ -1,0 +1,160 @@
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { materialize, materializeWithFiles, SNAPSHOT_MARKER, WORKTREE_REF } from "../../src/source/snapshot.js";
+import { cleanupTemps, commit, gitc, initRepo, makeExecutable, tempDir, write } from "./helpers.js";
+
+afterAll(cleanupTemps);
+
+function tree(repo: string, rev = "HEAD"): string {
+  return gitc(repo, "rev-parse", `${rev}^{tree}`).trim();
+}
+
+describe("commit snapshots", () => {
+  it("extracts git archive into snap-<treeHash> with a marker", async () => {
+    const repo = initRepo();
+    write(repo, { "src/a.ts": "a\n", "bin/run.sh": "#!/bin/sh\n" });
+    makeExecutable(repo, "bin/run.sh");
+    const c1 = commit(repo, "c1");
+    const cache = tempDir();
+    const { snapshot: s, files } = await materializeWithFiles(repo, "main", { cacheRoot: cache });
+
+    expect(s).toEqual({ ref: "main", commit: c1, treeHash: tree(repo), dir: join(cache, `snap-${tree(repo)}`) });
+    expect(isAbsolute(s.dir)).toBe(true);
+    expect(files).toEqual(["bin/run.sh", "src/a.ts"]);
+    expect(readFileSync(join(s.dir, "src/a.ts"), "utf8")).toBe("a\n");
+    expect(statSync(join(s.dir, "bin/run.sh")).mode & 0o111).not.toBe(0);
+    expect(readFileSync(join(s.dir, SNAPSHOT_MARKER), "utf8")).toBe(`${s.treeHash}\n`);
+    // Only the snapshot dir remains in the cache: temp dirs and tarballs are gone.
+    expect(readdirSync(cache)).toEqual([`snap-${s.treeHash}`]);
+  });
+
+  it("reuses a complete snapshot, also for another commit with the same tree", async () => {
+    const repo = initRepo();
+    write(repo, { "a.ts": "a\n" });
+    commit(repo, "c1");
+    const cache = tempDir();
+    const s1 = await materialize(repo, "HEAD", { cacheRoot: cache });
+    writeFileSync(join(s1.dir, "sentinel"), "kept\n");
+    const c2 = commit(repo, "empty commit, same tree");
+    const s2 = await materialize(repo, "HEAD", { cacheRoot: cache });
+    expect(s2.commit).toBe(c2);
+    expect(s2.dir).toBe(s1.dir);
+    expect(existsSync(join(s2.dir, "sentinel"))).toBe(true);
+  });
+
+  it("rebuilds a snapshot directory without a valid marker", async () => {
+    const repo = initRepo();
+    write(repo, { "a.ts": "a\n" });
+    commit(repo, "c1");
+    const cache = tempDir();
+    const dir = join(cache, `snap-${tree(repo)}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "junk"), "half-written\n");
+    const s = await materialize(repo, "HEAD", { cacheRoot: cache });
+    expect(s.dir).toBe(dir);
+    expect(existsSync(join(dir, "junk"))).toBe(false);
+    expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe("a\n");
+  });
+
+  it("handles concurrent materialisations of the same tree", async () => {
+    const repo = initRepo();
+    write(repo, Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`f${i}.ts`, `${i}\n`])));
+    commit(repo, "c1");
+    const cache = tempDir();
+    const all = await Promise.all([1, 2, 3, 4].map(() => materialize(repo, "HEAD", { cacheRoot: cache })));
+    expect(new Set(all.map((s) => s.dir)).size).toBe(1);
+    expect(readdirSync(cache)).toEqual([`snap-${tree(repo)}`]);
+  });
+});
+
+describe("working-tree snapshots", () => {
+  it("copies tracked and untracked-but-not-ignored files, not ignored or deleted ones", async () => {
+    const repo = initRepo();
+    write(repo, { ".gitignore": "dist/\n*.log\n", "src/a.ts": "a\n", "src/gone.ts": "g\n" });
+    commit(repo, "c1");
+    write(repo, { "src/new.ts": "untracked\n", "dist/out.js": "ignored\n", "debug.log": "ignored\n", "src/a.ts": "edited\n" });
+    rmSync(join(repo, "src/gone.ts"));
+    const cache = tempDir();
+    const { snapshot: s, files } = await materializeWithFiles(repo, "worktree", { cacheRoot: cache });
+
+    expect(s.ref).toBe(WORKTREE_REF);
+    expect(s.commit).toBeNull();
+    expect(files).toEqual([".gitignore", "src/a.ts", "src/new.ts"]);
+    expect(readFileSync(join(s.dir, "src/a.ts"), "utf8")).toBe("edited\n");
+    expect(readFileSync(join(s.dir, "src/new.ts"), "utf8")).toBe("untracked\n");
+    expect(existsSync(join(s.dir, "dist"))).toBe(false);
+    expect(existsSync(join(s.dir, "debug.log"))).toBe(false);
+    expect(existsSync(join(s.dir, "src/gone.ts"))).toBe(false);
+    // The working tree itself is untouched (no files staged).
+    expect(gitc(repo, "diff", "--cached", "--name-only")).toBe("");
+  });
+
+  it("gives a clean working tree the same tree hash as HEAD, including modes and symlinks", async () => {
+    const repo = initRepo();
+    write(repo, { "src/a.ts": "a\n", "run.sh": "#!/bin/sh\n" });
+    makeExecutable(repo, "run.sh");
+    symlinkSync("src/a.ts", join(repo, "link.ts"));
+    commit(repo, "c1");
+    const cache = tempDir();
+    const s = await materialize(repo, "worktree", { cacheRoot: cache });
+    expect(s.treeHash).toBe(tree(repo));
+    expect(readlinkSync(join(s.dir, "link.ts"))).toBe("src/a.ts");
+  });
+
+  it("is stable across materialisations and file creation order, and tracks content", async () => {
+    const files: Record<string, string> = { "src/z.ts": "z\n", "src/a.ts": "a\n", "README.md": "r\n", "src/deep/x.ts": "x\n" };
+    const repoA = initRepo();
+    write(repoA, files);
+    const repoB = initRepo();
+    for (const k of Object.keys(files).reverse()) write(repoB, { [k]: files[k]! });
+    utimesSync(join(repoB, "src/a.ts"), new Date(0), new Date(0));
+    const cache = tempDir();
+
+    const a1 = await materialize(repoA, "worktree", { cacheRoot: cache });
+    const a2 = await materialize(repoA, "worktree", { cacheRoot: cache });
+    const b = await materialize(repoB, "worktree", { cacheRoot: tempDir() });
+    expect(a2.treeHash).toBe(a1.treeHash);
+    expect(b.treeHash).toBe(a1.treeHash);
+
+    write(repoA, { "src/a.ts": "changed\n" });
+    const a3 = await materialize(repoA, "worktree", { cacheRoot: cache });
+    expect(a3.treeHash).not.toBe(a1.treeHash);
+    expect(readFileSync(join(a3.dir, "src/a.ts"), "utf8")).toBe("changed\n");
+  });
+});
+
+describe("node_modules", () => {
+  it("is symlinked into the snapshot, never copied", async () => {
+    const repo = initRepo();
+    write(repo, { ".gitignore": "node_modules/\n", "a.ts": "a\n", "node_modules/pkg/index.js": "x\n" });
+    commit(repo, "c1");
+    for (const ref of ["HEAD", "worktree"]) {
+      const s = await materialize(repo, ref, { cacheRoot: tempDir() });
+      const link = join(s.dir, "node_modules");
+      expect(lstatSync(link).isSymbolicLink(), ref).toBe(true);
+      expect(readlinkSync(link)).toBe(join(repo, "node_modules"));
+      expect(readFileSync(join(link, "pkg/index.js"), "utf8")).toBe("x\n");
+    }
+  });
+
+  it("re-points a shared snapshot's link to the current repo, and drops it when the repo has none", async () => {
+    const write2 = { ".gitignore": "node_modules/\n", "a.ts": "a\n" };
+    const repoA = initRepo();
+    write(repoA, { ...write2, "node_modules/x": "A\n" });
+    commit(repoA, "c1");
+    const repoB = initRepo();
+    write(repoB, { ...write2, "node_modules/x": "B\n" });
+    commit(repoB, "c1");
+    const repoC = initRepo();
+    write(repoC, write2);
+    commit(repoC, "c1");
+    const cache = tempDir();
+    const sa = await materialize(repoA, "HEAD", { cacheRoot: cache });
+    const sb = await materialize(repoB, "HEAD", { cacheRoot: cache });
+    expect(sb.dir).toBe(sa.dir);
+    expect(readFileSync(join(sb.dir, "node_modules/x"), "utf8")).toBe("B\n");
+    const sc = await materialize(repoC, "HEAD", { cacheRoot: cache });
+    expect(existsSync(join(sc.dir, "node_modules"))).toBe(false);
+  });
+});
