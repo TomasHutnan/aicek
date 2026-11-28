@@ -16,6 +16,7 @@ import { policySymbol, usedByEntries, type AicekConfig, type PolicyConfig } from
 import { ATOM_CAP, equivalent, negate } from "../../facts/index.js";
 import type { CallFact, CondNode, ConditionFact, Facts, FunctionFact, Loc, NotChecked } from "../../types.js";
 import { byteCompare, sortBytes } from "../../util/sort.js";
+import { guardNotChecked } from "./guard.js";
 
 /** Delegation may go through helpers: handler → … → policy in at most this many calls. */
 export const MAX_HOPS = 3;
@@ -67,6 +68,8 @@ export interface PolicySites {
   /** The probe's "one edit" site: the policy body; null when there is no usable body (then there are no sites). */
   canonicalSite: PolicySite | null;
   notChecked: NotChecked[];
+  /** Every call of the analysed files (for the guard check). */
+  calls: readonly CallFact[];
 }
 
 /** What policySites needs from a RuleContext. */
@@ -99,9 +102,13 @@ export function allPolicySites(config: AicekConfig, facts: Facts): PolicySites[]
 }
 
 /** notChecked entries of every policy, sorted and deduplicated. */
-export function policyNotChecked(config: AicekConfig, facts: Facts): NotChecked[] {
+export function policyNotChecked(config: AicekConfig, facts: Facts, dir?: string): NotChecked[] {
   const seen = new Map<string, NotChecked>();
-  for (const p of allPolicySites(config, facts)) for (const n of p.notChecked) seen.set(`${n.site}\u0000${n.reason}`, n);
+  for (const p of allPolicySites(config, facts)) {
+    for (const n of p.notChecked) seen.set(`${n.site}\u0000${n.reason}`, n);
+    // Guard check limits (CHG-002): needs the sources, so only when the directory is known.
+    if (dir !== undefined) for (const n of guardNotChecked(p, dir)) seen.set(`${n.site}\u0000${n.reason}`, n);
+  }
   return [...seen.values()].sort((a, b) => byteCompare(a.site, b.site) || byteCompare(a.reason, b.reason));
 }
 
@@ -270,6 +277,7 @@ function compute(config: AicekConfig, facts: Facts, name: string): PolicySites {
     editSites: 1 + copies.length,
     canonicalSite,
     notChecked,
+    calls: facts.calls,
   };
 }
 

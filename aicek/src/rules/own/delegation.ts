@@ -17,6 +17,7 @@ import { condText } from "../../facts/index.js";
 import { occurrenceOrdinals, fingerprint } from "../../report/assemble.js";
 import type { Evidence, Finding, ProbeResult, RuleContext, RuleKind } from "../../types.js";
 import { fallbackFix, generateFix } from "./fix.js";
+import { guardResults, type GuardIssue } from "./guard.js";
 import { MAX_HOPS, policySites, type PolicyHandler, type PolicySite, type PolicySites } from "./policy.js";
 
 export const CHG_002 = "CHG-002";
@@ -69,8 +70,9 @@ function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["seve
     symbol: h.fn.id,
     cost: { sites: p.editSites },
   };
+  const guard = dir !== undefined ? guardDraft(p, h, severity, dir) : [];
   if (h.sites.length > 0) {
-    return h.sites.map((s) => {
+    return [...h.sites.map((s) => {
       const evidence: Evidence[] = [equivalenceEvidence(p, s, "inline")];
       if (h.delegation) evidence.push(pathEvidence(h.delegation));
       evidence.push(...hintEvidence(p));
@@ -90,9 +92,10 @@ function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["seve
         symbolPath: h.fn.id,
         normCode: siteNormCode(p, s),
       };
-    });
+    }), ...guard];
   }
-  if (h.delegation || !p.fn) return [];
+  if (h.delegation) return guard;
+  if (!p.fn) return [];
   return [
     {
       finding: {
@@ -112,6 +115,66 @@ function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["seve
       },
       symbolPath: h.fn.id,
       normCode: `${p.policy}:no-delegation`,
+    },
+  ];
+}
+
+/** CHG-002 findings for a handler that reaches the policy but doesn't use its verdict (guard.ts). */
+function guardDraft(p: PolicySites, h: PolicyHandler, severity: Finding["severity"], dir: string): Draft[] {
+  const r = guardResults(p, dir).get(h.fn.id);
+  if (!r || r.state !== "issue") return [];
+  const issue: GuardIssue = r.issue;
+  const frameName = r.frame === h.fn.id ? "handler" : `helper ${r.frame.slice(r.frame.indexOf("#") + 1)}`;
+  const at = (l: { file: string; line: number }): string => `${l.file}:${l.line}`;
+  const evidence: Evidence[] = [];
+  let message: string;
+  let fix: string;
+  let norm: string;
+  if (issue.kind === "ignored") {
+    message = `${frameName} calls ${p.policy} but ignores the result`;
+    evidence.push({ kind: "location", message: `${p.policy} is called here and its result decides nothing`, loc: { ...issue.call } });
+    fix = `branch on the result before any other work: if (!${p.policy}(…)) return …;`;
+    norm = `${p.policy}:guard-ignored`;
+  } else if (issue.kind === "independent") {
+    message = `the ${p.policy} result can't change the outcome of \`${issue.text}\``;
+    evidence.push({ kind: "location", message: `${p.policy} is called here, but the surrounding condition ignores its value`, loc: { ...issue.call } });
+    fix = `make the condition depend on ${p.policy}(…), e.g. if (!${p.policy}(…)) return …;`;
+    norm = `${p.policy}:guard-independent:${issue.text}`;
+  } else {
+    const how =
+      issue.kind === "before" ? `runs before the ${p.policy} check`
+      : issue.kind === "onNo" ? `runs when ${p.policy} says no`
+      : `runs whichever way the ${p.policy} check goes`;
+    message = `${issue.offenderText} at ${at(issue.offender)} ${how}`;
+    evidence.push(
+      { kind: "location", message: `${issue.offenderText} receives ${issue.subject}`, loc: { ...issue.offender } },
+      { kind: "location", message: `${p.policy}(${issue.subject}) is checked here`, loc: { ...issue.call } },
+    );
+    fix = issue.kind === "onNo"
+      ? `evaluate ${issue.offenderText} only when ${p.policy}(${issue.subject}) is true`
+      : issue.kind === "before"
+      ? `check ${p.policy}(${issue.subject}) before ${issue.offenderText}`
+      : `return early when ${p.policy}(${issue.subject}) is false, before ${issue.offenderText}`;
+    norm = `${p.policy}:guard-${issue.kind}:${issue.offenderText}`;
+  }
+  if (h.delegation) evidence.push(pathEvidence(h.delegation));
+  evidence.push(...hintEvidence(p));
+  return [
+    {
+      finding: {
+        rule: CHG_002,
+        subject: p.policy,
+        severity,
+        symbol: h.fn.id,
+        cost: { sites: p.editSites },
+        file: issue.call.file,
+        line: issue.call.line,
+        message,
+        evidence,
+        fix,
+      },
+      symbolPath: h.fn.id,
+      normCode: norm,
     },
   ];
 }
