@@ -63,7 +63,7 @@ export type ParsedCommand =
       agent?: "claude" | "opencode" | "none";   // absent: none when every selected finding has edits, else claude
       dryRun: boolean;
     }
-  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; drafts: string[] }
+  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; drafts: string[]; experimentDrafts: { policy: string; prose: string }[] }
   | { cmd: "help"; output: string }
   | { cmd: "version"; output: string };
 
@@ -212,10 +212,14 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--accept <id...>", "write these proposals into the config", [] as string[])
     .option("--accept-all", "write every proposal into the config", false)
     .option("--draft <prose>", "draft a rule from prose with the LLM (repeatable)", (v: string, prev: string[] = []) => [...prev, v], [] as string[])
-    .action((target: string[], o: { accept: string[]; acceptAll: boolean; draft: string[] }) => {
+    .option("--draft-experiment <policy-and-prose...>", 'draft a policy\'s experiment (requirement + tests) from the prose of the next requirement: --draft-experiment canDispatch "every order needs a shipping label"')
+    .action((target: string[], o: { accept: string[]; acceptAll: boolean; draft: string[]; draftExperiment?: string[] }) => {
       const t = parseVerifyTarget(target);
       if (t.mode === "diff") throw new InvalidArgumentError("usage: aicek reconfig [at <commit>]");
-      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, drafts: o.draft };
+      const de = o.draftExperiment ?? [];
+      if (de.length % 2 !== 0) throw new InvalidArgumentError('usage: aicek reconfig --draft-experiment <policy> "<prose of the next requirement>"');
+      const experimentDrafts = Array.from({ length: de.length / 2 }, (_, i) => ({ policy: de[2 * i]!, prose: de[2 * i + 1]! }));
+      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, drafts: o.draft, experimentDrafts };
     });
 
   try {
@@ -309,7 +313,9 @@ async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): P
     configPath: p.global.config,
     accept: p.accept,
     acceptAll: p.acceptAll,
-    ...(p.drafts.length > 0 ? { drafts: p.drafts, client: perunClient() } : {}),
+    ...(p.drafts.length > 0 ? { drafts: p.drafts } : {}),
+    ...(p.experimentDrafts.length > 0 ? { experimentDrafts: p.experimentDrafts } : {}),
+    ...(p.drafts.length + p.experimentDrafts.length > 0 ? { client: perunClient() } : {}),
   });
   process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel));
   if (res.accepted.length > 0) process.stderr.write(`aicek: accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review\n`);
