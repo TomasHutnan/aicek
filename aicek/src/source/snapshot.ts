@@ -54,6 +54,8 @@ export interface MaterializeOptions {
   commit?: string;
   /** Where snapshots live; default `$TMPDIR/aicek`. */
   cacheRoot?: string;
+  /** Working tree only: repo-relative directories left out silently (the output dir, so reports don't feed back into the next run). */
+  excludeDirs?: readonly string[];
 }
 
 /** A snapshot plus the repo files it contains (sorted byte-wise; excludes the node_modules link). */
@@ -82,7 +84,7 @@ export async function materializeWithFiles(repoRoot: string, ref: string, opts: 
   await mkdir(cacheRoot, { recursive: true });
 
   if (ref === "worktree" || ref === WORKTREE_REF) {
-    const { entries, skipped } = await worktreeEntries(root);
+    const { entries, skipped } = await worktreeEntries(root, opts.excludeDirs ?? []);
     const treeHash = await worktreeTreeHash(root, entries, cacheRoot);
     const dir = await ensureSnapshot(cacheRoot, treeHash, (tmp) => copyEntries(root, entries, tmp));
     await linkNodeModules(root, dir);
@@ -249,13 +251,14 @@ interface WorktreeEntry {
  * nested repos) are left out silently; paths through a symlinked directory or with unsafe
  * components are left out and reported.
  */
-async function worktreeEntries(repoRoot: string): Promise<{ entries: WorktreeEntry[]; skipped: SkippedPath[] }> {
+async function worktreeEntries(repoRoot: string, excludeDirs: readonly string[]): Promise<{ entries: WorktreeEntry[]; skipped: SkippedPath[] }> {
   const out = await git(repoRoot, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--full-name"]);
   const paths = sortBytes([...new Set(out.split("\0").filter((p) => p !== "" && !p.endsWith("/")))]);
   const entries: WorktreeEntry[] = [];
   const skipped: SkippedPath[] = [];
   const ancestors = new Map<string, boolean>();
   for (const path of paths) {
+    if (excludeDirs.some((d) => path === d || path.startsWith(`${d}/`))) continue;
     if (!isSafeRelPath(path)) {
       skipped.push({ site: path, reason: "unsafe path" });
       continue;

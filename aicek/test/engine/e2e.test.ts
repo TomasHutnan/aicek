@@ -91,10 +91,27 @@ describe("verify flags", () => {
 
   it("full scans run (at <commit>)", () => {
     const r = runCli(demo, ["verify", "at", "patch-b"]);
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(1);   // the inline copies are CHG-002 blockers in a full scan too
     const { report } = readReport(demo);
     expect(report.input.mode).toBe("at");
     expect(report.input.base).toBeUndefined();
     expect(report.coverage.base).toBeUndefined();
+  }, TIMEOUT);
+
+  it("working-tree mode ignores its own output dir: a rerun has the same tree hash", () => {
+    execFileSync("git", ["checkout", "-q", "patch-a"], { cwd: demo.repo });
+    runCli(demo, ["verify"]);
+    const first = readReport(demo).report.input;
+    expect(first.mode).toBe("tree");
+    runCli(demo, ["verify"]);
+    expect(readReport(demo).report.input).toEqual(first);
+  }, TIMEOUT);
+
+  it("probe --site replays one injection: the portal copy passes only the portal", () => {
+    const r = runCli(demo, ["probe", "main..patch-b", "--site", "src/orders/policy.ts:3"]);
+    expect(r.code).toBe(1);
+    expect(r.stdout).toContain("portal PASS, api FAIL, batch FAIL");
+    const bad = runCli(demo, ["probe", "main..patch-b", "--site", "src/nope.ts:1"]);
+    expect(bad.code).toBe(2);
   }, TIMEOUT);
 });

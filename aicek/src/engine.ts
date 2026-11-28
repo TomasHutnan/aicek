@@ -27,10 +27,14 @@ import { canonicalRepoPath, CONFIG_PATH } from "./config/protected.js";
 import { policySeverity, type AicekConfig, type ConventionConfig } from "./config/schema.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { extractFacts } from "./facts/index.js";
-import { finalizeReport, gateFromConfig, type PartialReport } from "./report/assemble.js";
+import { finalizeReport, fingerprint, gateFromConfig, type PartialReport } from "./report/assemble.js";
 import { canonicalJson, sha256Hex } from "./report/canonical.js";
 import { writeOutputs, type WrittenOutputs } from "./report/write.js";
 import { gateIntegrity, gateSeverity, approvedHash, GATE_RULE, type GateRuleConfig } from "./rules/own/gate.js";
+import { delegationRule } from "./rules/own/delegation.js";
+import { conditionCloneRule } from "./rules/own/condition-clone.js";
+import { dupSitesByFunction, policyNotChecked, policySitesIn, within } from "./rules/own/policy.js";
+import { replaySite, runProbe, type ProbeSite, type ReplayOutput } from "./probe/index.js";
 import { testTamper, TST_RULE } from "./rules/own/test-tamper.js";
 import { runCoverage, scoreDetail, scoreFindingOptions, scoreFindings, type CoverageResult } from "./score/index.js";
 import { checkedSet, readSnapshotFile, reportInput, resolveInput, type InputSpec, type ResolvedInput } from "./source/index.js";
@@ -79,9 +83,8 @@ export interface ConventionRuleConfig extends ConventionConfig { name: string }
 export const DEFAULT_REGISTRY: Registry = new Map<string, RegistryEntry>([
   [KIND.gate, { rule: gateIntegrity, scope: "diff" }],
   [KIND.testTamper, { rule: testTamper, scope: "diff" }],
-  // SLOT(W3, feat/policy-rules): register the policy checks here, both scope "state", config PolicyRuleConfig:
-  //   [KIND.delegation, { rule: delegation, scope: "state" }],         // CHG-002 RuleKind<PolicyRuleConfig>
-  //   [KIND.conditionClone, { rule: conditionClone, scope: "state" }], // DUP-001 RuleKind<PolicyRuleConfig>
+  [KIND.delegation, { rule: delegationRule, scope: "state" }],         // CHG-002
+  [KIND.conditionClone, { rule: conditionCloneRule, scope: "state" }], // DUP-001
   // TODO(adapters, not in M1): ast-grep and dependency-cruiser RuleKind<ConventionRuleConfig>, scope "state",
   // running the pinned binaries on ctx.headDir; set `deps` to their versions:
   //   [KIND.astGrep, { rule: astGrep, scope: "state", deps: { "@ast-grep/cli": "0.51.1" } }],
@@ -124,10 +127,69 @@ export interface ProbeStageOutput {
 
 export type ProbeStage = (input: ProbeStageInput) => Promise<ProbeStageOutput>;
 
-// SLOT(W3, feat/policy-rules): `{ dupSites: dupSitesByFunction, notChecked: policyNotChecked }` from rules/own/policy.ts.
-export const POLICY_STAGE: PolicyStage | null = null;
-// SLOT(W4, feat/probe): `runProbe` from src/probe/, adapted to ProbeStage.
-export const PROBE_STAGE: ProbeStage | null = null;
+export const POLICY_STAGE: PolicyStage | null = { dupSites: dupSitesByFunction, notChecked: policyNotChecked };
+
+/** CHG-003 severity when the config doesn't override it (config-format.md). */
+const CHG_003 = "CHG-003";
+
+/**
+ * The change experiment per policy with an `experiment` (probe.md). CHG-003 findings only for an entry
+ * point the canonical one-edit doesn't reach that no CHG-002 / DUP-001 finding of the policy explains.
+ */
+export const PROBE_STAGE: ProbeStage | null = async (input) => {
+  const probes: ProbeResult[] = [];
+  const findings: Finding[] = [];
+  const notChecked: NotChecked[] = [];
+  const deps: Record<string, string> = {};
+  for (const name of Object.keys(input.config.policies)) {
+    const policy = input.config.policies[name]!;
+    if (!policy.experiment) continue;
+    const ps = policySitesIn(input.config, input.head, name);
+    const sites: ProbeSite[] = ps.sites.map((s) => ({
+      file: s.cond.loc.file,
+      line: s.cond.loc.line,
+      column: s.cond.loc.column,
+      conditionId: s.cond.id,
+      ...(s.handler !== undefined ? { inHandler: s.handler } : {}),
+    }));
+    const out = await runProbe({ policyName: name, config: input.config, headSnapshot: input.headSnapshot, headFacts: input.head, sites, ...(input.cacheRoot !== undefined ? { cacheRoot: input.cacheRoot } : {}) });
+    notChecked.push(...out.notChecked);
+    if (!out.probe) continue;
+    probes.push(out.probe);
+    const pv = await packageVersion(input.headSnapshot.dir, "vitest");
+    if (pv) deps["vitest"] = pv;
+    for (const col of out.probe.columns) {
+      if (out.probe.oneEdit[col] !== "FAIL") continue;
+      const handler = ps.handlers.find((h) => h.label === col);
+      if (!handler) {
+        notChecked.push({ site: name, reason: `CHG-003 ${name}: probe column ${col} matches no used_by handler; not checked` });
+        continue;
+      }
+      const explained = input.findings.some(
+        (f) => (f.rule === "CHG-002" || f.rule === "DUP-001") && f.subject === name && f.symbol !== undefined && within(f.symbol, handler.fn.id),
+      );
+      if (explained) continue;
+      const failure = out.probe.failures.find((f) => f.column === col);
+      findings.push({
+        rule: CHG_003,
+        subject: name,
+        severity: policySeverity(policy, CHG_003),
+        file: handler.fn.file,
+        line: handler.fn.loc.line,
+        symbol: handler.fn.id,
+        message: `${col} is not reached by an edit at ${name}, and no static finding explains it`,
+        evidence: [
+          { kind: "probe", message: probeRowMessage(out.probe) },
+          ...(failure ? [{ kind: "note" as const, message: `${failure.input}: expected ${failure.expected}, actual ${failure.actual}` }] : []),
+        ],
+        cost: { sites: ps.editSites },
+        ...(policy.fix !== undefined ? { fix: policy.fix } : {}),
+        fingerprint: fingerprint(CHG_003, handler.fn.id, `${name}:unreached`, 0),
+      });
+    }
+  }
+  return { probes, findings, notChecked, deps };
+};
 
 export interface Stages {
   registry: Registry;
@@ -312,6 +374,43 @@ async function runRule(
   return entry.rule.check(ctx);
 }
 
+/** `aicek probe --site <file:line>`: replay one injection at head of the target and rerun the requirement tests. */
+export async function replayProbe(opts: { repoRoot: string; target: InputSpec; configPath?: string; cacheRoot?: string; site: string }): Promise<ReplayOutput & { policy: string | null }> {
+  const cfgPath = canonicalRepoPath(opts.configPath ?? CONFIG_PATH, "--config");
+  const cacheOpt = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
+  const input = await resolveInput(opts.repoRoot, opts.target, { ...cacheOpt, excludeDirs: await worktreeExcludes(opts.repoRoot, cfgPath) });
+  const text = await readSnapshotFile(input.head, cfgPath);
+  if (text === null) throw new ConfigError(`config file not found at ${input.head.commit ?? "the working tree"}`, cfgPath);
+  const config = loadConfig(cfgPath, { content: text }).config;
+  const facts = extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash });
+  const notChecked: NotChecked[] = [];
+  for (const name of Object.keys(config.policies)) {
+    if (!config.policies[name]!.experiment) continue;
+    const ps = policySitesIn(config, facts, name);
+    const sites: ProbeSite[] = ps.sites.map((s) => ({
+      file: s.cond.loc.file, line: s.cond.loc.line, column: s.cond.loc.column, conditionId: s.cond.id,
+      ...(s.handler !== undefined ? { inHandler: s.handler } : {}),
+    }));
+    if (!sites.some((s) => `${s.file}:${s.line}` === opts.site || `${s.file}:${s.line}:${s.column}` === opts.site)) continue;
+    const out = await replaySite({ policyName: name, config, headSnapshot: input.head, headFacts: facts, sites, site: opts.site, ...cacheOpt });
+    return { ...out, policy: name };
+  }
+  notChecked.push({ site: opts.site, reason: "not a decision site of any policy with an experiment" });
+  return { row: null, failures: [], notChecked, policy: null };
+}
+
+/**
+ * Working-tree mode snapshots the files on disk before the config is read from them, so the output
+ * directory comes from the working-tree config (best effort; ".aicek" when it can't be read).
+ */
+async function worktreeExcludes(repoRoot: string, cfgPath: string): Promise<string[]> {
+  try {
+    return [outputDir(loadConfig(cfgPath, { content: await readFile(join(repoRoot, cfgPath), "utf8") }).config)];
+  } catch {
+    return [".aicek"];
+  }
+}
+
 /** Steps 1–9: everything except writing the outputs. Deterministic for the same input. */
 export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   const stages: Stages = { ...DEFAULT_STAGES, ...opts.stages };
@@ -319,7 +418,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   const cacheOpt = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
 
   // 2. Snapshots first: the config is read from the head snapshot, never the working tree.
-  const input = await resolveInput(opts.repoRoot, opts.target, cacheOpt);
+  const input = await resolveInput(opts.repoRoot, opts.target, { ...cacheOpt, excludeDirs: await worktreeExcludes(opts.repoRoot, cfgPath) });
   const notChecked: NotChecked[] = [...input.skipped];
 
   // 1. Config at head (+ base for GATE-001).
