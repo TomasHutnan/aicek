@@ -31,7 +31,7 @@ flowchart LR
 
 ## What `verify main..HEAD` does
 1. **Load config** from head (and base, for GATE-001). Validate, hash the canonical form. Errors or a different `requires` version exit 2.
-2. **Snapshots.** `git rev-parse` both refs; `git diff --name-status -z` for changed files; `git archive <ref>` into `$TMPDIR/aicek/snap-<treeHash>` (reused if it exists). Working-tree mode copies `git ls-files -co --exclude-standard`. The repo's `node_modules` is symlinked in. Every later step reads these directories, so there is one code path.
+2. **Snapshots.** `git rev-parse` both refs; `git diff --name-status -z` for changed files; `git archive <ref>` into `$TMPDIR/aicek/snap-<treeHash>` (reused if it exists). Working-tree mode copies `git ls-files -co --exclude-standard`. The repo's `node_modules` is symlinked in. Every later step reads these directories, so there is one code path. `base..head` diffs **merge-base(base, head)** against head (what a PR shows); `...` is rejected. Full scans (`at`, working tree) have no base and list every head file as `added`. The working-tree tree hash is a real git tree hash built in a throwaway index, so a clean tree equals `HEAD^{tree}`. A snapshot is complete when its `.aicek-snapshot` marker exists (written before the atomic rename).
 3. **Coverage:** run `metrics.coverage.command` in each snapshot that needs a score; parse its LCOV.
 4. **Facts** for base and head with ts-morph: functions and spans, conditions as normalised trees, call edges, imports, test blocks and assertions, complexity.
 5. **Checked set:** changed files, their reverse importers, and **always** every policy file and every `used_by` handler file, so a delegation broken 3 hops away is still seen.
