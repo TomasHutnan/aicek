@@ -11,7 +11,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChangedFile, InputMode, Report, Snapshot } from "../types.js";
-import { changedFiles, resolveRange } from "./git.js";
+import { changedFiles, changedLines, resolveRange } from "./git.js";
 import { materializeWithFiles, WORKTREE_REF, type MaterializeOptions, type SkippedPath } from "./snapshot.js";
 
 export * from "./git.js";
@@ -49,7 +49,12 @@ export async function resolveInput(repoRoot: string, spec: InputSpec, opts: Reso
     const range = await resolveRange(repoRoot, spec.base, spec.head);
     const base = await materializeWithFiles(repoRoot, range.base.ref, { ...mopts, commit: range.base.commit });
     const head = await materializeWithFiles(repoRoot, range.head.ref, { ...mopts, commit: range.head.commit });
-    const diff = await changedFiles(repoRoot, range.base.commit, range.head.commit);
+    const names = await changedFiles(repoRoot, range.base.commit, range.head.commit);
+    const lines = await changedLines(repoRoot, range.base.commit, range.head.commit);
+    const diff = names.map((c) => {
+      const r = lines.get(c.path);
+      return c.status !== "deleted" && r ? { ...c, addedLines: r } : c;
+    });
     return { mode: "diff", base: base.snapshot, head: head.snapshot, diff, headFiles: head.files, baseFiles: base.files, skipped: [] };
   }
   const head = await materializeWithFiles(repoRoot, spec.mode === "at" ? spec.commit : "worktree", mopts);

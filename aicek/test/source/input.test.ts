@@ -23,8 +23,8 @@ describe("resolveInput", () => {
     expect(r.base?.commit).toBe(base);
     expect(r.head.commit).toBe(head);
     expect(r.diff).toEqual([
-      { path: "aicek.yml", status: "modified" },
-      { path: "src/api.ts", status: "added" },
+      { path: "aicek.yml", status: "modified", addedLines: [[1, 1]] },
+      { path: "src/api.ts", status: "added", addedLines: expect.any(Array) },
     ]);
     expect(r.baseFiles).toEqual(["aicek.yml", "src/policy.ts", "src/portal.ts"]);
     expect(r.headFiles).toEqual(["aicek.yml", "src/api.ts", "src/policy.ts", "src/portal.ts"]);

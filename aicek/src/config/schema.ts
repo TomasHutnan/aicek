@@ -81,6 +81,8 @@ const builtinsSchema = z
   .strictObject({
     test_tampering: builtinSeverity.default("blocker"),
     gate_integrity: builtinSeverity.default("blocker"),
+    empty_tests: builtinSeverity.default("medium"),
+    diff_coverage: builtinSeverity.default("low"),
     protected: globList.default([]),
   })
   .prefault({});

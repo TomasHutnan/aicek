@@ -25,6 +25,7 @@ function t(name: string, line: number, assertions: AssertionFact[], opts: { file
     loc: { file, line, column: 3 },
     modifier: opts.modifier ?? null,
     assertions: assertions.map((x) => ({ ...x, loc: { ...x.loc, file } })),
+    asserts: assertions.length > 0,
   };
 }
 

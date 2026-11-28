@@ -466,6 +466,77 @@ function assertionOf(call: CallExpression, file: string, x: Extractor): Assertio
   return { loc: x.loc(call, file), text: compactText(call), matcher, negated };
 }
 
+const AVA_METHODS = new Set([
+  "is", "not", "deepEqual", "notDeepEqual", "true", "false", "truthy", "falsy", "throws", "throwsAsync", "notThrows",
+  "notThrowsAsync", "pass", "fail", "assert", "snapshot", "regex", "notRegex", "like", "timeout", "plan",
+]);
+
+/** An assertion-like call in any style: expect(…), assert*(…), assert.x(…), x.should…, .expect(…), t.is(…). */
+function isAssertionLike(call: CallExpression): boolean {
+  const callee = call.getExpression();
+  if (Node.isIdentifier(callee)) {
+    const n = callee.getText();
+    return n === "expect" || n === "expectTypeOf" || n === "assertType" || /^assert/.test(n);
+  }
+  if (Node.isPropertyAccessExpression(callee)) {
+    const name = callee.getName();
+    if (name === "expect" || name === "should" || /^assert/.test(name)) return true;
+    let root: Node = callee.getExpression();
+    while (Node.isPropertyAccessExpression(root) || Node.isCallExpression(root) || Node.isNonNullExpression(root)) root = root.getExpression();
+    if (Node.isIdentifier(root)) {
+      const r = root.getText();
+      if (r === "expect" || r === "assert" || r === "chai") return true;
+      if (r === "t" && AVA_METHODS.has(name)) return true;
+    }
+  }
+  return false;
+}
+
+/** Same-file functions by name: declarations and `const f = () => …` / `function` expressions. */
+function localHelpers(sf: SourceFile): Map<string, Node> {
+  const m = new Map<string, Node>();
+  for (const d of sf.getDescendantsOfKind(SyntaxKind.FunctionDeclaration)) {
+    const n = d.getName();
+    if (n && !m.has(n)) m.set(n, d);
+  }
+  for (const d of sf.getDescendantsOfKind(SyntaxKind.VariableDeclaration)) {
+    const init = d.getInitializer();
+    if (init && isFunctionNode(init) && !m.has(d.getName())) m.set(d.getName(), init);
+  }
+  return m;
+}
+
+const HELPER_HOPS = 2;
+
+/** Does `fn` itself (nested callbacks included) contain an assertion? Collects the same-file helpers it calls. */
+function scanBody(fn: Node, helpers: Map<string, Node>, calls: Node[]): boolean {
+  let found = false;
+  fn.forEachDescendant((d, traversal) => {
+    if (found) return traversal.stop();
+    if (Node.isPropertyAccessExpression(d) && d.getName() === "should") found = true;
+    if (!Node.isCallExpression(d)) return;
+    if (isAssertionLike(d)) found = true;
+    const callee = d.getExpression();
+    const h = Node.isIdentifier(callee) ? helpers.get(callee.getText()) : undefined;
+    if (h) calls.push(h);
+  });
+  return found;
+}
+
+/** Any assertion in `fn` or in same-file helpers within `hops` calls, searched breadth-first so each helper is seen at its shallowest depth. */
+function bodyAsserts(fn: Node, helpers: Map<string, Node>, hops: number): boolean {
+  const seen = new Set<Node>([fn]);
+  let level: Node[] = [fn];
+  for (let depth = 0; depth <= hops && level.length > 0; depth++) {
+    const next: Node[] = [];
+    for (const n of level) {
+      if (scanBody(n, helpers, next)) return true;
+    }
+    level = next.filter((h) => !seen.has(h) && seen.add(h));
+  }
+  return false;
+}
+
 function testFacts(x: Extractor, sf: SourceFile, rel: string): TestFact[] {
   const out: TestFact[] = [];
   const info = new Map<ts.Node, TestCall | null>();
@@ -473,6 +544,7 @@ function testFacts(x: Extractor, sf: SourceFile, rel: string): TestFact[] {
     if (!info.has(c.compilerNode)) info.set(c.compilerNode, classifyTestCall(c) ?? null);
     return info.get(c.compilerNode) ?? null;
   };
+  const helpers = localHelpers(sf);
   sf.forEachDescendant((node) => {
     if (!Node.isCallExpression(node)) return;
     const t = classify(node);
@@ -502,6 +574,7 @@ function testFacts(x: Extractor, sf: SourceFile, rel: string): TestFact[] {
       loc: x.loc(node, rel),
       modifier: t.modifier ?? inherited,
       assertions,
+      asserts: t.fn ? bodyAsserts(t.fn, helpers, HELPER_HOPS) : null,
     });
   });
   return out;

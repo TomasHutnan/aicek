@@ -34,6 +34,7 @@ export interface ChangedFile {
   path: string;                 // head path (base path for `deleted`)
   status: ChangeStatus;
   oldPath?: string;             // only for `renamed`
+  addedLines?: [number, number][];   // diff mode: head-side changed line ranges (inclusive, 1-based) from `git diff -U0` hunks
 }
 
 /** A materialised snapshot of one git tree on disk (architecture.md#what-verify-mainhead-does step 2). */
@@ -47,6 +48,11 @@ export interface Snapshot {
 // ---------------------------------------------------------------------------
 // Facts (produced by src/facts/, consumed by rules, probe and score)
 // ---------------------------------------------------------------------------
+
+/** The part of parsed LCOV that rules read (score/lcov.ts LcovData satisfies it): DA hits per line, per file. */
+export interface CoverageLines {
+  files: ReadonlyMap<string, { lines: ReadonlyMap<number, number> }>;
+}
 
 /** A position in a file. */
 export interface Loc {
@@ -123,7 +129,8 @@ export interface TestFact {
   name: string;
   loc: Loc;
   modifier: TestModifier;
-  assertions: AssertionFact[];  // in source order
+  assertions: AssertionFact[];  // written directly in the test body, in source order
+  asserts: boolean | null;      // any assertion in the body or in local helpers it calls (<= 2 hops); null = no function body
 }
 
 export interface AssertionFact {
@@ -206,6 +213,7 @@ export interface RuleContext<C> {
   headDir: string;
   diff: ChangedFile[];          // sorted by path
   checked: string[];            // sorted checked set (architecture.md step 5)
+  coverage?: CoverageLines | null;   // head LCOV when coverage was measured; absent/null = not measured or the run failed
 }
 
 export interface RuleKind<C> {

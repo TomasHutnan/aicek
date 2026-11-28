@@ -64,6 +64,8 @@ metrics:
 builtins:
   test_tampering: blocker             # TST-001
   gate_integrity: blocker             # GATE-001
+  empty_tests: medium                 # TST-006: a changed test makes no assertion (or false)
+  diff_coverage: low                  # TST-005: changed lines no test runs, needs coverage (or false)
   protected: ["Dockerfile", ".github/workflows/**"]   # added to the derived set
 
 # 5. GATE: how findings become PASS / FAIL.
@@ -128,7 +130,7 @@ The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2
 - `crap.max` is a per-function limit (CHG-005, default severity medium). `score` defines the single reported number; see [score.md](score.md).
 
 ### `builtins`
-- TST-001 needs no settings beyond `tests`.
+- TST-001 needs no settings beyond `tests`. TST-006 (`empty_tests`, default `medium`) and TST-005 (`diff_coverage`, default `low`) are on by default, switched off with `false`; TST-005 also needs `metrics.coverage` and produces nothing under `--no-tests` ([rules.md](rules.md#tst-006-and-tst-005-details)).
 - GATE-001's protected set is **derived**, so nobody has to keep a list up to date: `aicek.yml`, every file it references (requirement tests, ast-grep rules, the dependency-cruiser config), plus `builtins.protected`. In diff mode it is the **union of base and head**, so a PR can't unprotect a file by dropping its reference.
 - **How a reviewed change passes:** `verify --approve <hash>`, where `<hash>` is the head config hash. CI sets it when the PR has the review label. The approved hash is recorded in the report, so the input that changed the verdict is visible.
   - A matching hash downgrades every GATE-001 finding to `info` with message `approved` (same fingerprint, no `fix`, a note naming the hash). The findings stay in the report as the audit trail; `info` never fails, so the verdict can pass. `config.approved` holds the hash.
@@ -148,7 +150,7 @@ Decisions made while writing the schema (`aicek/src/config/schema.ts`):
 - **Config hash** is sha256 over the RFC 8785 canonical JSON of the document **as written**, before defaults. Comments, formatting and key order don't change it; any value edit does. `requires` pins the tool version, so defaults can't drift under the hash.
 - **Every object is strict:** an unknown key is a config error with its line. YAML aliases are rejected.
 - **`conventions.<name>.severity` is required;** there is no default.
-- **`builtins.test_tampering` / `gate_integrity`** accept a severity or `false` to switch the check off.
+- **`builtins.test_tampering` / `gate_integrity` / `empty_tests` / `diff_coverage`** accept a severity or `false` to switch the check off.
 - **`metrics.score.w_entropy`** exists, default `0` (the entropy term of [score.md](score.md)).
 - **List-form `used_by` with a glob symbol** (`#*Refund`) has no label until matching; the matched symbol name becomes the label.
 - **`experiment.requirement` must contain `$subject`.** `used_by` must not be empty.
