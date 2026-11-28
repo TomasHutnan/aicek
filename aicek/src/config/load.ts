@@ -1,0 +1,80 @@
+import { readFileSync } from "node:fs";
+import { LineCounter, parseDocument, isNode } from "yaml";
+import type { z } from "zod";
+import { ConfigError } from "../errors.js";
+import { TOOL_VERSION } from "../version.js";
+import { configHash } from "./hash.js";
+import { configSchema, type AicekConfig } from "./schema.js";
+
+export interface LoadedConfig {
+  path: string;          // repo-relative path as given
+  config: AicekConfig;   // validated, defaults applied
+  raw: unknown;          // the document as written (JSON form)
+  hash: string;          // configHash(raw)
+}
+
+export interface LoadOptions {
+  /** File content, e.g. from `git show head:aicek.yml`. When absent, the file is read from disk. */
+  content?: string;
+  /** Override the running tool version (tests). */
+  toolVersion?: string;
+}
+
+/** Parse, validate and hash aicek.yml. Every problem is a ConfigError with file:line where known. */
+export function loadConfig(path: string, opts: LoadOptions = {}): LoadedConfig {
+  let text: string;
+  if (opts.content !== undefined) {
+    text = opts.content;
+  } else {
+    try {
+      text = readFileSync(path, "utf8");
+    } catch {
+      throw new ConfigError("config file not found", path);
+    }
+  }
+
+  const lc = new LineCounter();
+  const doc = parseDocument(text, { lineCounter: lc, uniqueKeys: true, prettyErrors: false });
+  const yamlError = doc.errors[0];
+  if (yamlError) {
+    const line = yamlError.linePos?.[0]?.line ?? lc.linePos(yamlError.pos[0]).line;
+    throw new ConfigError(`invalid YAML: ${yamlError.message.split("\n")[0]}`, path, line);
+  }
+
+  const raw: unknown = doc.toJS({ maxAliasCount: 0 });
+  const parsed = configSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issue = firstIssue(parsed.error);
+    const line = lineOf(doc, lc, issue.path);
+    const where = issue.path.length ? `${issue.path.join(".")}: ` : "";
+    throw new ConfigError(`${where}${issue.message}`, path, line);
+  }
+
+  const config = parsed.data;
+  const wanted = config.requires.slice("aicek ".length);
+  const running = opts.toolVersion ?? TOOL_VERSION;
+  if (wanted !== running) {
+    throw new ConfigError(`requires aicek ${wanted}, but this is aicek ${running}`, path, lineOf(doc, lc, ["requires"]));
+  }
+
+  return { path, config, raw, hash: configHash(raw) };
+}
+
+function firstIssue(err: z.ZodError): { path: (string | number)[]; message: string } {
+  // Deterministic choice: the issue with the byte-smallest path string.
+  const issues = err.issues.map((i) => ({ path: i.path.map((p) => (typeof p === "symbol" ? String(p) : p)), message: i.message }));
+  issues.sort((a, b) => Buffer.compare(Buffer.from(a.path.join(".")), Buffer.from(b.path.join("."))));
+  const i = issues[0];
+  if (!i) return { path: [], message: "invalid config" };
+  // For "unrecognized keys" the key lives in the message; keep zod's wording.
+  return i;
+}
+
+function lineOf(doc: ReturnType<typeof parseDocument>, lc: LineCounter, path: (string | number)[]): number | undefined {
+  // Walk up until a node with a range exists (a missing key points at its parent).
+  for (let n = path.length; n >= 0; n--) {
+    const node = n === 0 ? doc.contents : doc.getIn(path.slice(0, n), true);
+    if (isNode(node) && node.range) return lc.linePos(node.range[0]).line;
+  }
+  return undefined;
+}
