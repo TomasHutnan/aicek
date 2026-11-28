@@ -6,3 +6,4 @@ coverage/
 .aicek/cache/
 *.log
 .worktrees/
+reference/
