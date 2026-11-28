@@ -285,7 +285,7 @@ async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Pro
   });
   writePerturb(join(repoRoot, ".aicek"), res);
   process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res));
-  return res.exactReportsMatch && res.allDecisionsMatch ? EXIT.PASS : EXIT.FAIL;
+  return res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective ? EXIT.PASS : EXIT.FAIL;
 }
 
 /** Run the CLI; returns the exit code. */

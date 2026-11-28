@@ -38,18 +38,33 @@ export function reorderFunctions(text: string, name: string): string {
 
 const RENAME_SUFFIX = "_r";
 
-/** Rename every parameter and local variable (plain identifiers inside a function) to `<name>_r`. */
+/**
+ * Rename every parameter and local variable (plain identifiers inside a function) to a fresh name
+ * `<name>_r`, `<name>_r2`, ... that no identifier in the file uses, so nothing is captured or shadowed.
+ * Constructor parameter properties (public/private/protected/readonly) are left alone: they are class members.
+ */
 export function renameLocals(text: string, name: string): string {
   const sf = parse(text, name);
   const isFn = (n: Node): boolean => Node.isFunctionLikeDeclaration(n) || Node.isArrowFunction(n) || Node.isFunctionExpression(n);
+  const used = new Set(sf.getDescendantsOfKind(SyntaxKind.Identifier).map((i) => i.getText()));
+  const renamed = new Set<string>();
+  const fresh = (old: string): string => {
+    let candidate = `${old}${RENAME_SUFFIX}`;
+    for (let i = 2; used.has(candidate); i++) candidate = `${old}${RENAME_SUFFIX}${i}`;
+    used.add(candidate);
+    renamed.add(candidate);
+    return candidate;
+  };
   for (let guard = 0; guard < 1000; guard++) {
     const target = sf
       .getDescendants()
-      .filter((n) => n.getKind() === SyntaxKind.Parameter || n.getKind() === SyntaxKind.VariableDeclaration)
-      .map((n) => (Node.isParameterDeclaration(n) || Node.isVariableDeclaration(n) ? n.getNameNode() : undefined))
-      .find((id) => id !== undefined && Node.isIdentifier(id) && id.getText() !== "this" && !id.getText().endsWith(RENAME_SUFFIX) && id.getParent() !== undefined && (Node.isParameterDeclaration(id.getParent()) || id.getParent()!.getFirstAncestor(isFn) !== undefined));
+      .map((n) => {
+        if (Node.isParameterDeclaration(n)) return n.getModifiers().length === 0 ? n.getNameNode() : undefined;
+        return Node.isVariableDeclaration(n) && n.getFirstAncestor(isFn) !== undefined ? n.getNameNode() : undefined;
+      })
+      .find((id) => id !== undefined && Node.isIdentifier(id) && id.getText() !== "this" && !renamed.has(id.getText()));
     if (!target || !Node.isIdentifier(target)) break;
-    target.rename(`${target.getText()}${RENAME_SUFFIX}`, { usePrefixAndSuffixText: true });
+    target.rename(fresh(target.getText()), { usePrefixAndSuffixText: true });
   }
   return sf.getFullText();
 }

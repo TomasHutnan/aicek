@@ -42,3 +42,5 @@ A reformat or rebase legitimately changes line numbers, the tree hash and code s
 **Measured (2026-11-28, demo `main..patch-b`, `--runs 3`):** reruns share report hash `44dbfa12f79b…`; reformatted, rebased, reordered and renamed variants each have their own report hash and input head SHA; every row has decision hash `02c24209b560…`. No nondeterminism found.
 
 **Limits of perturb:** transforms touch only the TS files the range changes; variants are re-committed trees, not the user's real SHAs; the renamed variant renames every local in those files (not only inside changed functions); the reorder variant only reverses top-level function declarations (files with overloads are skipped).
+
+**No-op variants fail perturb.** A variant whose tree hashes equal the original's on both sides (e.g. the changed files have nothing to reformat or rename) proves nothing. Its row shows `✗ variant changed nothing`, `effective` is false in `perturb.json`, `variantsEffective` is false and the exit code is 1, even when all hashes match.

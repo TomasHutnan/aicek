@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolError } from "../errors.js";
 import { canonicalJson, sha256Hex } from "../report/canonical.js";
-import { git, gitRaw, mergeBase, resolveCommit } from "../source/git.js";
+import { git, gitRaw, mergeBase, resolveCommit, treeOf } from "../source/git.js";
 import { run } from "../util/exec.js";
 import type { Report } from "../types.js";
 import { SIDE_BASE, SIDE_HEAD, VARIANTS, type Variant } from "./variants.js";
@@ -40,6 +40,8 @@ export interface PerturbRun {
   decisionHash: string;
   /** Resolved head commit of the variant repo: proves the variant's input SHAs differ. */
   inputHead: string;
+  /** false when the variant's trees equal the original's on both sides (it proves nothing). Exact reruns are always true. */
+  effective: boolean;
 }
 
 export interface PerturbResult {
@@ -47,6 +49,8 @@ export interface PerturbResult {
   runs: PerturbRun[];
   exactReportsMatch: boolean;
   allDecisionsMatch: boolean;
+  /** Every variant actually changed the input. */
+  variantsEffective: boolean;
 }
 
 const EXACT = "exact rerun";
@@ -68,7 +72,7 @@ async function extract(repoRoot: string, commit: string, dir: string, tar: strin
 }
 
 /** A fresh repo with branches pt-base (merge base, transformed) and pt-head (head, transformed, child of pt-base). */
-async function buildVariantRepo(opts: PerturbOptions, v: Variant, commits: { base: string; head: string }, changed: readonly string[], work: string): Promise<string> {
+async function buildVariantRepo(opts: PerturbOptions, v: Variant, commits: { base: string; head: string }, changed: readonly string[], work: string): Promise<{ dir: string; effective: boolean }> {
   const dir = join(work, v.id);
   mkdirSync(dir, { recursive: true });
   const date = v.date ?? "2026-11-28T12:00:00Z";
@@ -86,10 +90,12 @@ async function buildVariantRepo(opts: PerturbOptions, v: Variant, commits: { bas
     await gitIn(dir, ["add", "-A"], env);
     await gitIn(dir, ["commit", "-q", "--allow-empty", "-m", `${v.id} ${side}`], env);
   }
+  const [tb, th, ob, oh] = [await treeOf(dir, "pt-base"), await treeOf(dir, "pt-head"), await treeOf(opts.repoRoot, commits.base), await treeOf(opts.repoRoot, commits.head)];
+  const effective = tb !== ob || th !== oh;
   // node_modules is linked after the commits so it can never end up in them.
   const nm = join(opts.repoRoot, "node_modules");
   if (existsSync(nm)) symlinkSync(nm, join(dir, "node_modules"));
-  return dir;
+  return { dir, effective };
 }
 
 interface Verified { report: Report; reportHash: string }
@@ -116,7 +122,7 @@ export async function perturb(opts: PerturbOptions): Promise<PerturbResult> {
 
   const work = mkdtempSync(join(tmpdir(), "aicek-perturb-"));
   const runs: PerturbRun[] = [];
-  const push = (variant: string, v: Verified): void => {
+  const push = (variant: string, v: Verified, effective: boolean): void => {
     const row: PerturbRun = {
       run: runs.length + 1,
       variant,
@@ -125,17 +131,18 @@ export async function perturb(opts: PerturbOptions): Promise<PerturbResult> {
       reportHash: v.reportHash,
       decisionHash: v.report.decisionHash,
       inputHead: v.report.input.head,
+      effective,
     };
     runs.push(row);
     opts.onRow?.(row);
   };
   try {
     const exact = VARIANTS[0] as Variant;
-    const exactDir = await buildVariantRepo(opts, exact, { base: mb, head: headCommit }, changed, work);
-    for (let i = 0; i < opts.runs; i++) push(EXACT, await verifyIn(exactDir, opts));
+    const { dir: exactDir } = await buildVariantRepo(opts, exact, { base: mb, head: headCommit }, changed, work);
+    for (let i = 0; i < opts.runs; i++) push(EXACT, await verifyIn(exactDir, opts), true);
     for (const v of VARIANTS.slice(1)) {
-      const dir = await buildVariantRepo(opts, v, { base: mb, head: headCommit }, changed, work);
-      push(v.label, await verifyIn(dir, opts));
+      const { dir, effective } = await buildVariantRepo(opts, v, { base: mb, head: headCommit }, changed, work);
+      push(v.label, await verifyIn(dir, opts), effective);
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -148,6 +155,7 @@ export async function perturb(opts: PerturbOptions): Promise<PerturbResult> {
     runs,
     exactReportsMatch: exactRows.every((r) => r.reportHash === first?.reportHash),
     allDecisionsMatch: runs.every((r) => r.decisionHash === first?.decisionHash),
+    variantsEffective: runs.every((r) => r.effective),
   };
 }
 
@@ -160,7 +168,7 @@ export function renderPerturb(res: PerturbResult): string {
     const exact = r.variant === EXACT;
     const sameDecision = r.decisionHash === first?.decisionHash;
     const sameReport = r.reportHash === first?.reportHash;
-    const mark = exact ? (sameReport && sameDecision ? "✓ same report, same decision" : `✗ ${sameReport ? "" : "report differs"}${sameDecision ? "" : " decision differs"}`.trimEnd())
+    const mark = !r.effective ? "✗ variant changed nothing" : exact ? (sameReport && sameDecision ? "✓ same report, same decision" : `✗ ${sameReport ? "" : "report differs"}${sameDecision ? "" : " decision differs"}`.trimEnd())
       : sameDecision ? `✓ same decision${sameReport ? "" : ", report differs"}` : "✗ decision differs";
     return [String(r.run), r.variant, r.verdict, String(r.score), short(r.reportHash), short(r.decisionHash), mark];
   });
@@ -170,6 +178,7 @@ export function renderPerturb(res: PerturbResult): string {
   const lines = [fmt(head), ...rows.map(fmt), ""];
   lines.push(`exact reruns share one report hash: ${res.exactReportsMatch ? "yes" : "NO"}`);
   lines.push(`every run shares one decision hash: ${res.allDecisionsMatch ? "yes" : "NO"}`);
+  lines.push(`every variant changed the input: ${res.variantsEffective ? "yes" : "NO"}`);
   return lines.join("\n") + "\n";
 }
 

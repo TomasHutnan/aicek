@@ -25,6 +25,7 @@ describe("perturb main..patch-b", () => {
     expect(res.runs.map((x) => x.run)).toEqual([1, 2, 3, 4, 5, 6, 7]);
     expect(res.exactReportsMatch).toBe(true);
     expect(res.allDecisionsMatch).toBe(true);
+    expect(res.variantsEffective).toBe(true);
     expect(new Set(res.runs.map((x) => x.decisionHash)).size).toBe(1);
     expect(res.runs.every((x) => x.verdict === "FAIL" && x.score === 36)).toBe(true);
 

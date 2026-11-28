@@ -36,3 +36,21 @@ describe("perturb transforms", () => {
     expect(out).toContain("function b(p_r: Order)");
   });
 });
+
+describe("renameLocals safety", () => {
+  it("picks a fresh name when `<name>_r` is already used", () => {
+    const src = "export function f(a: number) {\n  const a_r = 2;\n  return a + a_r;\n}\n";
+    const out = renameLocals(src, "f.ts");
+    expect(out).toContain("function f(a_r2: number)");
+    expect(out).toContain("const a_r_r = 2");
+    expect(out).toContain("return a_r2 + a_r_r");
+  });
+
+  it("leaves constructor parameter properties alone", () => {
+    const src = "export class C {\n  constructor(private readonly dep: number, other: number) {\n    const z = other;\n  }\n}\n";
+    const out = renameLocals(src, "f.ts");
+    expect(out).toContain("private readonly dep: number");
+    expect(out).toContain("other_r: number");
+    expect(out).toContain("const z_r = other_r");
+  });
+});
