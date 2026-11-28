@@ -53,7 +53,7 @@ describe("GATE-001 config diff", () => {
     const head = BASE.replace("severity: low", "severity: info")
       .replace("test_tampering: blocker", "test_tampering: false")
       .replace("fail_on: blocker", "fail_on: high")
-      .replace("    fix:", "    severity: { CHG-002: low }\n    fix:")
+      .replace("    experiment:", "    severity: { CHG-002: low }\n    experiment:")
       .replace('protected: [".github/workflows/**"]', "protected: []");
     const [f] = await gateIntegrity.check(ctx(BASE, head, [modified("aicek.yml")]));
     const msgs = f!.evidence.map((e) => e.message);
@@ -70,7 +70,7 @@ describe("GATE-001 config diff", () => {
     ]);
     expect(f!.line).toBe(15); // the added severity key, the first change at head
     const prot = f!.evidence.find((e) => e.message.startsWith("removed builtins.protected"));
-    expect(prot?.loc).toEqual({ file: "aicek.yml", line: 44, column: 3 });
+    expect(prot?.loc).toEqual({ file: "aicek.yml", line: 43, column: 3 });
     expect(prot?.snippet).toBe('".github/workflows/**"');
   });
 
@@ -112,7 +112,7 @@ describe("GATE-001 protected set", () => {
     const head = BASE.replace(/  no-console:\n    uses: ast-grep\n    rule: rules\/no-console.yml\n    severity: low\n/, "");
     const findings = await gateIntegrity.check(ctx(BASE, head, [modified("aicek.yml"), modified("rules/no-console.yml")]));
     expect(findings.map((f) => [f.file, f.line, f.severity])).toEqual([
-      ["aicek.yml", 20, "blocker"],
+      ["aicek.yml", 19, "blocker"],
       ["rules/no-console.yml", 1, "blocker"],
     ]);
     expect(findings[1]!.message).toBe("PR changes a gate-protected file; held until approved");

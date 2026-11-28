@@ -33,15 +33,14 @@ const POLICIES = {
   canDispatch: {
     file: "src/orders/policy.ts",
     used_by: { portal: "src/portal.ts#portalDispatch", api: "src/api.ts#apiDispatch", batch: "src/batch.ts#batchDispatch" },
-    fix: "if (!canDispatch(o)) return reject(o)",
   },
 };
 const config = makeConfig(POLICIES);
 
 function run(files: Record<string, string>, cfg = config) {
-  const { facts } = factsFor({ ...BASE, ...files });
+  const { facts, dir } = factsFor({ ...BASE, ...files });
   const p = policySitesIn(cfg, facts, "canDispatch");
-  return { facts, p, chg: delegationFindings(p), dup: conditionCloneFindings(p), notChecked: policyNotChecked(cfg, facts) };
+  return { facts, p, chg: delegationFindings(p, dir), dup: conditionCloneFindings(p, dir), notChecked: policyNotChecked(cfg, facts) };
 }
 
 describe("CHG-002 and DUP-001 on small repos", () => {
@@ -76,7 +75,7 @@ describe("CHG-002 and DUP-001 on small repos", () => {
         snippet: "o.ready && !o.hold",
       },
     ]);
-    expect(r.chg[0]!.fix).toBe("if (!canDispatch(o)) return reject(o)");
+    expect(r.chg[0]!.fix).toBe("if (!canDispatch(o)) return reject(o);");
     expect(r.chg[0]!.fingerprint).not.toBe(r.chg[1]!.fingerprint);
     expect([...dupSitesByFunction(config, r.facts)]).toEqual([
       ["src/api.ts#apiDispatch", 3],

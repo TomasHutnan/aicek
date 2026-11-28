@@ -162,6 +162,16 @@ export interface Evidence {
   snippet?: string;             // exact source text, when useful to a reader
 }
 
+/** One text edit: positions are 1-based from AST nodes, end exclusive; an insertion has start = end. */
+export interface FixEdit {
+  file: string;
+  line: number;
+  column: number;
+  endLine: number;
+  endColumn: number;
+  replacement: string;
+}
+
 export interface Finding {
   rule: string;                 // check code ("CHG-002") or convention key ("no-raw-sql")
   subject?: string;             // what the rule instance is about, e.g. the policy name "canDispatch"
@@ -172,7 +182,8 @@ export interface Finding {
   message: string;
   evidence: Evidence[];
   cost?: { sites: number };
-  fix?: string;
+  fix?: string;                 // generated: the fixed source line(s), or a message-only fallback
+  edits?: FixEdit[];            // structured form of `fix`, sorted by (file, line, column); absent without a code fix
   fingerprint: string;          // sha256(rule + symbolPath + normCode + ordinal); never contains the line
 }
 

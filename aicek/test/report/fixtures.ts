@@ -80,7 +80,7 @@ export function chg002(file: string, symbol: string, fp: string): Finding {
       },
     ],
     cost: { sites: 3 },
-    fix: "if (!canDispatch(o)) return reject(o)",
+    fix: "if (!canDispatch(o)) return reject(o);",
     fingerprint: fp,
   };
 }

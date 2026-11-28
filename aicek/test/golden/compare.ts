@@ -34,6 +34,18 @@ const finding = z.strictObject({
   evidence: z.array(evidence),
   cost: z.strictObject({ sites: z.number().int().nonnegative() }).optional(),
   fix: z.string().optional(),
+  edits: z
+    .array(
+      z.strictObject({
+        file: z.string(),
+        line: z.number().int().positive(),
+        column: z.number().int().positive(),
+        endLine: z.number().int().positive(),
+        endColumn: z.number().int().positive(),
+        replacement: z.string(),
+      }),
+    )
+    .optional(),
   fingerprint: z.string(),
 });
 

@@ -27,7 +27,7 @@ policies:
       portal: src/portal.ts#portalDispatch
       api:    src/api.ts#apiDispatch
       batch:  src/batch.ts#batchDispatch
-    fix: "if (!canDispatch(order)) return reject(order)"   # shown in findings, given to `patch`
+    hint: "rejected orders must go through reject() for the audit log"   # optional owner note, shown as evidence
 
     experiment:                       # optional; confirms the static finding by running tests
       requirement: "$subject.shippingLabel != null"
@@ -104,7 +104,7 @@ A policy is a business decision with one home. One entry switches on these check
 | `used_by` | Handlers that must delegate. A map `label: file#symbol` (order = table column order), or a list of refs where the label is the symbol name. `#` patterns may use `*` |
 | `fields` | Optional. The fields that make up the decision. Default: the property reads on the policy's parameter (`order.ready`, `order.hold`). A condition that reads these fields outside the policy is a **decision site** |
 | `severity` | Optional. One value for all checks of this policy, or a map per check code |
-| `fix` | Shown in findings and given to `patch` |
+| `hint` | Optional free text from the owner (why the policy exists, how to apply it). Shown in findings as a `note` evidence item and given to `patch`; never used as the fix. The fix itself is generated per site from the AST ([rules.md](rules.md#rule-interface)) |
 | `experiment.requirement` | The simulated next requirement, as a boolean expression. `$subject` is bound at each site to the expression the decision reads from (`order`, `o`, `job.order`) |
 | `experiment.tests` | Tests for the new requirement: accept with a label, reject without, one top-level `describe` per `used_by` label. **They fail on current code by design,** so they must not match the normal test glob (hence `.req.ts`) |
 | `experiment.regression` | Optional command for existing behaviour, run once at the confirmation step ([probe.md](probe.md#algorithm)). Binaries resolve from `./node_modules/.bin`, never through `npx` |
@@ -156,6 +156,7 @@ Decisions made while writing the schema (`aicek/src/config/schema.ts`):
 | :--- | :--- | :--- |
 | `riskcheck.yml` | `aicek.yml` | The team chose the name `aicek` |
 | `severity: error / warning` | `blocker / high / medium / low`, with defaults per check | Matches the judges' "blockers" and the `patch` flags. One problem should not print at two severities |
+| `policies.<name>.fix: "<code>"` | `hint: "<text>"`, and the fix is generated | A literal code string fits one shape (`if (!canDispatch(o)) return reject(o)`) and is wrong for a filter callback or another variable name. The fix is now computed per site from the AST; the owner's text is a hint |
 | `max_sites: 1` | dropped | A policy has one site by definition; every extra site is already a CHG-002 or DUP-001 finding. The site count is reported as cost |
 | `used_by:` list | map `label: ref` (list still allowed) | The owner's table needs column names, in order |
 | `experiment.tests: label.spec.ts` | `label.req.ts`, one `describe` per label | These tests fail on current code. A `.spec.ts` name would make `npm test` red. The `describe` names map results to table columns |

@@ -126,10 +126,11 @@ function findingLines(r: Report, f: Finding, n: number, prev: Finding | undefine
 
   const pad = " ".repeat(Math.max(0, FP_COLUMN - plain.length));
   const out = [`${head}${pad}  ${fp}`, `   ${f.message}`];
-  f.evidence.forEach((e, i) => out.push(`   ${i === 0 ? "why:  " : "      "}${evidenceText(e)}`));
+  const probe = probeFor(r, f);
+  // The probe row is printed once, in `cost:`, when the report carries the probe.
+  f.evidence.filter((e) => !(probe && e.kind === "probe")).forEach((e, i) => out.push(`   ${i === 0 ? "why:  " : "      "}${evidenceText(e)}`));
   const cost: string[] = [];
   if (f.cost) cost.push(`rule has ${f.cost.sites} edit site${f.cost.sites === 1 ? "" : "s"}`);
-  const probe = probeFor(r, f);
   if (probe) cost.push(`probe after 1 edit: ${probe.columns.map((col) => `${col} ${outcome(c, probe.oneEdit[col])}`).join(", ")}`);
   if (cost.length > 0) out.push(`   cost: ${cost.join("; ")}`);
   if (f.fix) out.push(`   fix:  ${f.fix}`);
@@ -152,7 +153,7 @@ function probeLines(p: ProbeResult, c: Colors): string[] {
     `${PROBE_INDENT}${row}${sites}`,
   ];
   for (const f of p.failures) {
-    out.push(`   ${f.column} ${f.actual} ${f.input} (expected ${f.expected})   ${c.dim(testLocation(f.test))}`);
+    out.push(`   ${f.column}  ${f.input} → expected ${f.expected}, got ${f.actual}   ${c.dim(testLocation(f.test))}`);
   }
   return out;
 }

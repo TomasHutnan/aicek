@@ -5,13 +5,14 @@
  */
 import { policySeverity } from "../../config/schema.js";
 import type { Evidence, Finding, RuleKind } from "../../types.js";
-import { equivalenceEvidence, policyRuleConfigSchema, selectedPolicies, siteNormCode, withFingerprints, type PolicyRuleConfig } from "./delegation.js";
+import { generateFix } from "./fix.js";
+import { equivalenceEvidence, hintEvidence, policyRuleConfigSchema, selectedPolicies, siteNormCode, withFingerprints, type PolicyRuleConfig } from "./delegation.js";
 import { policySites, type PolicySites } from "./policy.js";
 
 export const DUP_001 = "DUP-001";
 
 /** DUP-001 findings for one policy. */
-export function conditionCloneFindings(p: PolicySites): Finding[] {
+export function conditionCloneFindings(p: PolicySites, dir?: string): Finding[] {
   const severity = policySeverity(p.config, DUP_001);
   const labels = p.handlers.map((h) => h.label);
   const drafts = p.copies
@@ -20,7 +21,9 @@ export function conditionCloneFindings(p: PolicySites): Finding[] {
       const evidence: Evidence[] = [
         equivalenceEvidence(p, s, "copy"),
         { kind: "note", message: `outside every used_by handler (${labels.length ? labels.join(", ") : "none resolved"})` },
+        ...hintEvidence(p),
       ];
+      const gen = generateFix(dir, p, s);
       return {
         finding: {
           rule: DUP_001,
@@ -32,7 +35,8 @@ export function conditionCloneFindings(p: PolicySites): Finding[] {
           message: `condition copies the shared ${p.policy}`,
           evidence,
           cost: { sites: p.editSites },
-          ...(p.config.fix !== undefined ? { fix: p.config.fix } : {}),
+          fix: gen.fix,
+          ...(gen.edits ? { edits: gen.edits } : {}),
         },
         symbolPath: s.symbolPath,
         normCode: siteNormCode(p, s),
@@ -46,6 +50,6 @@ export const conditionCloneRule: RuleKind<PolicyRuleConfig> = {
   version: "1",
   configSchema: policyRuleConfigSchema,
   async check(ctx) {
-    return selectedPolicies(ctx).flatMap((name) => conditionCloneFindings(policySites(ctx, name)));
+    return selectedPolicies(ctx).flatMap((name) => conditionCloneFindings(policySites(ctx, name), ctx.headDir));
   },
 };

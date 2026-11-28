@@ -116,6 +116,10 @@ interface Facts {
 
 // Findings
 interface Evidence { kind: "location" | "equivalence" | "probe" | "path" | "note"; message: string; loc?: Loc; snippet?: string }
+// 1-based, from AST node positions; endLine/endColumn exclusive (the position after the last replaced character).
+// Sorted by (file, line, column). An insertion has start = end. Edits of one finding are self-contained: two
+// findings in one file both carry the same import edit, and a consumer applies identical edits once.
+interface FixEdit { file: string; line: number; column: number; endLine: number; endColumn: number; replacement: string }
 interface Finding {
   rule: string;                  // check code or convention key
   subject?: string;              // what the instance is about, e.g. "canDispatch" (terminal: "CHG-002 canDispatch")
@@ -123,7 +127,8 @@ interface Finding {
   file: string; line: number; symbol?: string;
   message: string; evidence: Evidence[];
   cost?: { sites: number };
-  fix?: string;
+  fix?: string;                  // generated, never from config: the fixed source line(s), or a message-only fallback
+  edits?: FixEdit[];             // structured form of `fix` (condition replacement + import insertion); absent when no code fix
   fingerprint: string;           // sha256(rule + symbolPath + normCode + ordinal); never the line
 }
 
