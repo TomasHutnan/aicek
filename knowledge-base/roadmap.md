@@ -106,7 +106,7 @@ We build with many agents in parallel, so the limit isn't typing speed. It is **
 2. **PR A in CI:** green check, score 4, the table all PASS.
 3. **PR B in CI:** red check, annotations at `src/api.ts` and `src/batch.ts`, score 36, the owner's table. Open the finding: why, cost, fix, the injected condition, the failing input.
 4. **Determinism:** locally `aicek perturb main..patch-b`: the same decision hash on every line, the same as CI's.
-5. **`aicek patch -B` on B:** the agent replaces the copies with `canDispatch`; `verify` passes, score 4. Push; CI turns green. Recorded backup ready.
+5. **`aicek patch -B` on B:** the findings carry `edits`, so no LLM is needed: two commits replace the copies with `canDispatch`; `verify` passes, score 36 → 4 (tested on the demo repo). Push; CI turns green. Recorded backup ready.
 6. **`edit-config` PR:** held by GATE-001; add the label, it passes, and the report shows the approved hash.
 7. **Extensibility:** add one ast-grep rule live; `reconfig` proposes a policy from the copies (if built); the slow-decay chart (if built).
 8. **Limits:** dynamic dispatch and DI aren't fully traced; equivalence covers conditions up to 12 atoms; unsupported probe sites are listed in the report.
