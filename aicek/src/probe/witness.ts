@@ -7,7 +7,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
-import { driftOutcomes, renderWitness, witnessPath, type WitnessSpec } from "../rules/own/drift.js";
+import { driftOutcomes, renderWitness, witnessPath, type DriftOutcome, type WitnessSpec } from "../rules/own/drift.js";
 import { policySitesIn } from "../rules/own/policy.js";
 import type { Evidence, Facts, Finding, NotChecked, Snapshot } from "../types.js";
 import { byteCompare } from "../util/sort.js";
@@ -31,6 +31,8 @@ export interface WitnessStageInput {
   tests: boolean;
   cacheRoot?: string;
   timeoutMs?: number;
+  /** Test hook: use these outcomes instead of deriving them from the head facts. */
+  outcomes?: readonly DriftOutcome[];
 }
 
 export interface WitnessStageOutput {
@@ -46,12 +48,14 @@ const site = (f: Finding): string => `${f.file}:${f.line}`;
 export async function runWitnesses(input: WitnessStageInput): Promise<WitnessStageOutput> {
   const byFp = new Map(input.findings.filter((f) => f.rule === "DUP-002").map((f) => [f.fingerprint, f] as const));
   const targets: { finding: Finding; witness: WitnessSpec }[] = [];
-  for (const name of Object.keys(input.config.policies)) {
-    const p = policySitesIn(input.config, input.head, name);
-    for (const o of driftOutcomes(p, input.config, input.head, input.headSnapshot.dir)) {
-      const f = byFp.get(o.finding.fingerprint);
-      if (f && o.witness) targets.push({ finding: f, witness: o.witness });
-    }
+  const outcomes =
+    input.outcomes ??
+    Object.keys(input.config.policies).flatMap((name) =>
+      driftOutcomes(policySitesIn(input.config, input.head, name), input.config, input.head, input.headSnapshot.dir),
+    );
+  for (const o of outcomes) {
+    const f = byFp.get(o.finding.fingerprint);
+    if (f && o.witness) targets.push({ finding: f, witness: o.witness });
   }
   targets.sort((a, b) => byteCompare(a.finding.fingerprint, b.finding.fingerprint));
   const out: WitnessStageOutput = { findings: [...input.findings], files: [], notChecked: [], ran: false };

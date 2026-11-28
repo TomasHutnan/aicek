@@ -203,8 +203,10 @@ function splitSite(site: string): [string, number] {
 }
 
 /** Exact minimal set cover size: the smallest set of rows that has a PASS in every column. */
-export function minimalCover(matrix: Report["probes"][number]["matrix"], columns: string[]): number | null {
+export function minimalCover(matrix: Report["probes"][number]["matrix"], allColumns: string[]): number | null {
   const n = matrix.length;
+  // Columns no single-site edit passes are reported in notChecked and ignored (probe.md), as the engine does.
+  const columns = allColumns.filter((c) => matrix.some((r) => r.results[c] === "PASS"));
   for (let size = 1; size <= n; size++) {
     const pick = (start: number, chosen: number[]): boolean => {
       if (chosen.length === size) return columns.every((c) => chosen.some((i) => matrix[i]!.results[c] === "PASS"));

@@ -23,6 +23,7 @@ const EDIT_YML = BASE_YML.replace(BATCH_LINE, "");
 const CASES = [
   { name: "patch-a", yml: BASE_YML },
   { name: "patch-b", yml: BASE_YML },
+  { name: "patch-c", yml: BASE_YML },
   { name: "edit-config", yml: EDIT_YML },
 ] as const;
 
