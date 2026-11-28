@@ -67,3 +67,14 @@ Inputs: the decision sites from the static step (DUP-001 / CHG-002), sorted by f
 - **Unsupported site shape:** a decision that isn't a single condition (early returns spread over several `if`s, a `switch`). Reported; the static findings still stand.
 - **Unknown direction** or **no subject:** reported, not guessed.
 - All go into `Report.notChecked` and onto the demo's limits slide. Judges tend to reward honesty about where a tool stops.
+
+## Implementation decisions (src/probe/)
+- **API:** `runProbe({policyName, config, headSnapshot, headFacts, sites})` → `{probe, notChecked, confirm}`; `replaySite({…, site: "src/api.ts:5"})` for `aicek probe --site`. Sites are `{file, line, column, conditionId, inHandler?}` (`inHandler` = used_by label), as the static step lists them.
+- **Copies:** `$TMPDIR/aicek/<treeHash>/probe-<pid>-<random>/{sanity,site-N,confirm}`, so concurrent runs on one tree don't collide; all removed at the end. The ts-morph project reads the snapshot but is never saved.
+- **Direction details:** an `if` is `allow` only when its true branch doesn't reject **and** the `else` branch or the next statement does (`if (ok) return dispatch(o); return reject(o);`). A ternary is read the same way (`C ? reject(o) : dispatch(o)` → reject). A boolean `return` counts as allow only inside the policy function.
+- **Subject** is the receiver as written in the source (`a ?? b`), parenthesised in `R`.
+- **Not injectable** = the edit adds a type error to the edited file (compared with its errors before the edit).
+- **Sanity:** if the requirement tests don't load, or an entry point has no tests or already passes, `probes` stays empty and the reason goes to `notChecked` (site = the requirement test path).
+- **Uncoverable entry point** (no single-site edit makes it pass): `sitesNeeded` counts the rest, and the column is reported in `notChecked`.
+- **Confirm** result (and the regression exit code) is returned in `confirm` for evidence; a failed confirm adds a `notChecked` entry, never changes the table.
+- `expected`/`actual` are parsed from the assertion message (`expected 'dispatched' to be 'rejected'`); vitest's JSON reporter has no structured values.
