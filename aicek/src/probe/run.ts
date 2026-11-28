@@ -137,7 +137,7 @@ const unquote = (s: string): string => {
 /** Expected and actual from an assertion message: `expected 'dispatched' to be 'rejected' // Object.is equality`. */
 export function expectedActual(message: string): { expected: string; actual: string } {
   const first = (message.split("\n")[0] ?? "").replace(/^[A-Za-z]*Error:\s*/, "");
-  const m = /^expected (.+?) to (?:be|equal|strictly equal|deeply equal|be close to|contain|include|match|have length) (.+?)(?:\s+\/\/.*)?$/.exec(first);
+  const m = /^(?:[^:\n]*: )?expected (.+?) to (?:be|equal|strictly equal|deeply equal|be close to|contain|include|match|have length) (.+?)(?:\s+\/\/.*)?$/.exec(first);
   if (m) return { expected: unquote(m[2]!), actual: unquote(m[1]!) };
   return { expected: "", actual: first };
 }

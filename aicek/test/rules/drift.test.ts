@@ -52,7 +52,7 @@ const copy = (o: Order): boolean => (!o.ready);
 describe("witness", () => {
   it("src/api.ts:5 agrees with canDispatch", () => {
     const input = { hold: true, ready: true } as Order;
-    expect(copy(input)).toBe(!canDispatch(input));
+    expect(copy(input), "copy=false, canDispatch=false").toBe(!canDispatch(input));
   });
 });
 `);

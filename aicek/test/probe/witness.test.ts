@@ -40,7 +40,7 @@ describe.skipIf(!haveVitest)("DUP-002 witness stage", () => {
     expect(out.files).toHaveLength(1);
     const path = `.aicek/witness/${outcomes[0]!.finding.fingerprint.slice(0, 8)}.test.ts`;
     expect(out.files[0]!.path).toBe(path);
-    expect(out.findings[0]!.evidence.at(-1)).toEqual({ kind: "note", message: `confirmed by running ${path}: copy=false, canDispatch=false` });
+    expect(out.findings[0]!.evidence.at(-1)).toEqual({ kind: "note", message: `confirmed by running ${path}: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it` });
     // Same input, same bytes.
     const again = await runWitnesses({ ...base, tests: true });
     expect(again.files).toEqual(out.files);

@@ -76,7 +76,7 @@ export function renderWitness(w: WitnessSpec, path: string): string {
     'describe("witness", () => {',
     `  it(${JSON.stringify(`${where} agrees with ${w.policySymbol}`)}, () => {`,
     `    const input = ${renderValue(w.input)} as ${w.typeName};`,
-    `    expect(copy(input)).toBe(${expected});`,
+    `    expect(copy(input), ${JSON.stringify(`copy=${w.copyValue}, ${w.policySymbol}=${w.policyValue}`)}).toBe(${expected});`,
     "  });",
     "});",
     "",

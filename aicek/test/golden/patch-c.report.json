@@ -94,7 +94,7 @@
         },
         {
           "kind": "note",
-          "message": "confirmed by running .aicek/witness/3a607ec1.test.ts: copy=false, canDispatch=false"
+          "message": "confirmed by running .aicek/witness/3a607ec1.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it"
         }
       ],
       "file": "src/api.ts",

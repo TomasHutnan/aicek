@@ -7,6 +7,7 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
+import { renderValue } from "../facts/drift.js";
 import { driftOutcomes, renderWitness, witnessPath, type DriftOutcome, type WitnessSpec } from "../rules/own/drift.js";
 import { policySitesIn } from "../rules/own/policy.js";
 import type { Evidence, Facts, Finding, NotChecked, Snapshot } from "../types.js";
@@ -96,9 +97,10 @@ export async function runWitnesses(input: WitnessStageInput): Promise<WitnessSta
         nc(finding, `witness dropped: ${path} failed for another reason (${fail ? `${fail.actual}${fail.expected ? ` vs ${fail.expected}` : ""}` : "no failing test"})`);
         continue;
       }
+      const handlerAllows = witness.direction === "same" ? witness.copyValue : !witness.copyValue;
       const confirmed: Evidence = {
         kind: "note",
-        message: `confirmed by running ${path}: copy=${witness.copyValue}, ${witness.policySymbol}=${witness.policyValue}`,
+        message: `confirmed by running ${path}: on ${renderValue(witness.input)} the copy at ${site(finding)} ${handlerAllows ? "lets it through" : "stops it"}, ${witness.policySymbol} ${witness.policyValue ? "allows it" : "rejects it"}`,
       };
       const idx = out.findings.findIndex((f) => f.fingerprint === finding.fingerprint && f.rule === "DUP-002");
       out.findings[idx] = { ...finding, evidence: [...finding.evidence, confirmed] };
