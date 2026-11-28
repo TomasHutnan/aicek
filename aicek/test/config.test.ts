@@ -89,6 +89,17 @@ describe("config schema", () => {
     expect(() => loadConfig("aicek.yml", { content: MIN, toolVersion: "0.2.0" })).toThrow(/requires aicek 0.1.0, but this is aicek 0.2.0/);
   });
 
+  it("rejects YAML aliases as ConfigError with the alias line", () => {
+    try {
+      load(MIN + "exclude: &x [a]\nbuiltins:\n  protected: *x\n");
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigError);
+      expect((e as ConfigError).message).toMatch(/aliases are not allowed/);
+      expect((e as ConfigError).line).toBe(8);
+    }
+  });
+
   it("reports YAML syntax errors as ConfigError with a line", () => {
     try {
       load(MIN + "policies: [\n");

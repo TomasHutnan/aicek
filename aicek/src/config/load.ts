@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { LineCounter, parseDocument, isNode } from "yaml";
+import { LineCounter, parseDocument, isNode, visit } from "yaml";
 import type { z } from "zod";
 import { ConfigError } from "../errors.js";
 import { TOOL_VERSION } from "../version.js";
@@ -41,7 +41,21 @@ export function loadConfig(path: string, opts: LoadOptions = {}): LoadedConfig {
     throw new ConfigError(`invalid YAML: ${yamlError.message.split("\n")[0]}`, path, line);
   }
 
-  const raw: unknown = doc.toJS({ maxAliasCount: 0 });
+  let raw: unknown;
+  try {
+    raw = doc.toJS({ maxAliasCount: 0 });
+  } catch (e) {
+    // Aliases are not allowed (maxAliasCount: 0); point at the first one, else the document start.
+    let line: number | undefined;
+    visit(doc, {
+      Alias(_key, node) {
+        if (node.range) line = lc.linePos(node.range[0]).line;
+        return visit.BREAK;
+      },
+    });
+    const why = line !== undefined ? "YAML aliases are not allowed" : `invalid YAML: ${(e as Error).message.split("\n")[0]}`;
+    throw new ConfigError(why, path, line ?? 1);
+  }
   const parsed = configSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = firstIssue(parsed.error);
