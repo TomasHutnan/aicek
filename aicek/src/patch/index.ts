@@ -178,8 +178,24 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
 
       // 1. Deterministic edits, no LLM.
       if (finding.edits && finding.edits.length > 0) {
+        // Group by canonical path, so `./a.ts` and `a.ts` are one file (not two that overwrite each other).
         const byFile = new Map<string, FixEdit[]>();
-        for (const e of finding.edits) byFile.set(e.file, [...(byFile.get(e.file) ?? []), e]);
+        let badPath: string | null = null;
+        for (const e of finding.edits) {
+          let key: string;
+          try {
+            key = canonicalRepoPath(e.file, "edit path");
+          } catch {
+            badPath = e.file;
+            break;
+          }
+          byFile.set(key, [...(byFile.get(key) ?? []), e]);
+        }
+        if (badPath !== null) {
+          add("edits", "rejected", { reason: `edit outside the repo: ${badPath}` });
+          out(`reject  ${label}: edit outside the repo\n`);
+          continue;
+        }
         if (o.dryRun) {
           out(`edits   ${label}\n`);
           for (const e of finding.edits) out(`   ${e.file}:${e.line}:${e.column}-${e.endLine}:${e.endColumn} -> ${JSON.stringify(e.replacement)}\n`);

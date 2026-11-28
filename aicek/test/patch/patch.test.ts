@@ -196,6 +196,22 @@ describe("patch agent path (fake agent)", () => {
     expect(readFileSync(join(demo.repo, "src/api.ts"), "utf8")).toContain("touched by agent");
   }, TIMEOUT);
 
+  it("treats ./a.ts and a.ts as one file, so neither edit is dropped", async () => {
+    await verifyPatchB();
+    const p = join(demo.repo, ".aicek", "report.json");
+    const r = JSON.parse(readFileSync(p, "utf8")) as Report;
+    const f = r.findings.find((x) => x.file === "src/api.ts")!;
+    expect(f.edits?.length).toBe(2);
+    f.edits![0] = { ...f.edits![0]!, file: "./src/api.ts" };   // same file, other spelling
+    r.findings = [f];
+    writeFileSync(p, JSON.stringify(r));
+    const res = await runPatch(opts({ agent: "none" }));
+    expect(res.log.iterations[0]?.findings.map((x) => x.status)).toEqual(["committed"]);
+    const text = readFileSync(join(demo.repo, "src/api.ts"), "utf8");
+    expect(text).toContain('import { canDispatch } from "./orders/policy.js";');
+    expect(text).toContain("if (!canDispatch(o)) return reject(o);");
+  }, TIMEOUT);
+
   it("rejects edit paths that escape the repo or reach a protected file via ..", async () => {
     await reportWithoutEdits();
     const p = join(demo.repo, ".aicek", "report.json");
