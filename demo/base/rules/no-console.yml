@@ -1,0 +1,8 @@
+id: no-console
+language: typescript
+severity: warning
+message: "Use the project logger instead of console.log"
+rule:
+  pattern: console.log($$$)
+files:
+  - "src/**/*.ts"
