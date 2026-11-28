@@ -13,10 +13,12 @@ const BASE = readFileSync(new URL("../../../demo/base/aicek.yml", import.meta.ur
 const EDIT_CONFIG = BASE.replace("      batch:  src/batch.ts#batchDispatch\n", "");
 const GOLDEN = JSON.parse(readFileSync(new URL("../golden/edit-config.report.json", import.meta.url), "utf8")) as { findings: Finding[] };
 
-function ctx(baseText: string | null, headText: string, diff: ChangedFile[], extra: Partial<GateRuleConfig> = {}): RuleContext<GateRuleConfig> {
-  const config = loadConfig("aicek.yml", { content: headText }).config;
+/** headText null: no aicek.yml at head (headDir doesn't exist, so the rule reads nothing). */
+function ctx(baseText: string | null, headText: string | null, diff: ChangedFile[], extra: Partial<GateRuleConfig> = {}): RuleContext<GateRuleConfig> {
+  const config = loadConfig("aicek.yml", { content: headText ?? BASE }).config;
+  const texts = { baseConfigText: baseText, ...(headText !== null ? { headConfigText: headText } : {}) };
   return {
-    rule: { id: "GATE-001", severity: "blocker", config: { configPath: "aicek.yml", baseConfigText: baseText, headConfigText: headText, ...extra } },
+    rule: { id: "GATE-001", severity: "blocker", config: { configPath: "aicek.yml", ...texts, ...extra } },
     config,
     base: emptyFacts("base"),
     head: emptyFacts("head"),
@@ -176,11 +178,41 @@ describe("GATE-001 approval", () => {
     const head = BASE.replace("gate_integrity: blocker", "gate_integrity: false");
     const base = loadConfig("aicek.yml", { content: BASE }).config;
     const headCfg = loadConfig("aicek.yml", { content: head }).config;
-    expect(gateSeverity(base, headCfg)).toBe("blocker");
-    expect(gateSeverity(headCfg, headCfg)).toBeNull();
+    expect(gateSeverity({ exists: true, config: base }, headCfg)).toBe("blocker");
+    expect(gateSeverity({ exists: true, config: headCfg }, headCfg)).toBeNull();
+    expect(gateSeverity({ exists: true, config: headCfg }, base)).toBe("blocker"); // head may switch it on
+    expect(gateSeverity({ exists: false, config: null }, headCfg)).toBeNull();
     const [f] = await gateIntegrity.check(ctx(BASE, head, [modified("aicek.yml")]));
     expect(f!.severity).toBe("blocker");
     expect(f!.evidence.map((e) => e.message)).toContain("GATE-001: before blocker; after off");
+  });
+
+  it("stays on at blocker when the base config doesn't validate, even if head switches it off", async () => {
+    const badBase = BASE.replace("gate_integrity: blocker", "gate_integrity: low\n  bogus: 1");
+    const head = BASE.replace("gate_integrity: blocker", "gate_integrity: false");
+    expect(gateSeverity({ exists: true, config: null }, loadConfig("aicek.yml", { content: head }).config)).toBe("blocker");
+    const [f] = await gateIntegrity.check(ctx(badBase, head, [modified("aicek.yml")]));
+    expect(f!.severity).toBe("blocker");
+    expect(f!.evidence.map((e) => e.message).some((m) => m.startsWith("base config does not validate"))).toBe(true);
+  });
+
+  it("blocks deleting aicek.yml", async () => {
+    const findings = await gateIntegrity.check(ctx(BASE, null, [{ path: "aicek.yml", status: "deleted" }], { approve: "0".repeat(64) }));
+    expect(findings.map((f) => [f.file, f.line, f.severity, f.message])).toEqual([["aicek.yml", 1, "blocker", "PR changes the gate's config; held until approved"]]);
+    expect(findings[0]!.evidence.map((e) => e.message)).toEqual([
+      "aicek.yml deleted; protected: the gate config",
+      `--approve ${"0".repeat(64)} there is no head config (aicek.yml deleted or moved); not approved`,
+    ]);
+  });
+
+  it("blocks moving aicek.yml, and its referenced files stay protected", async () => {
+    const findings = await gateIntegrity.check(
+      ctx(BASE, null, [{ path: "config/aicek.yml", status: "renamed", oldPath: "aicek.yml" }, modified("rules/no-console.yml")]),
+    );
+    expect(findings.map((f) => [f.file, f.severity, f.evidence[0]!.message])).toEqual([
+      ["config/aicek.yml", "blocker", "config/aicek.yml renamed from aicek.yml; protected: the gate config"],
+      ["rules/no-console.yml", "blocker", "rules/no-console.yml modified; protected: referenced by conventions.no-console.rule"],
+    ]);
   });
 
   it("handles a config added by the PR", async () => {

@@ -51,14 +51,21 @@ export function approvedHash(approve: string | undefined, headHash: string): str
 }
 
 /**
- * GATE-001's severity, or null when switched off. Base wins when it has the check on, so a PR
- * can't switch the gate off in the same change it slips past it (`gate_integrity: false` at head
- * is itself a protected change). The engine should therefore run GATE-001 in diff mode even when
- * the head config switches it off, and use this severity.
+ * GATE-001's severity, or null when switched off. The head config can never switch the gate off in
+ * the same change it slips past (`gate_integrity: false` at head is itself a protected change):
+ * - a base config file exists and validates: its `gate_integrity`, unless it is `false`, in which
+ *   case the head may switch the check on;
+ * - a base config file exists but doesn't validate: `blocker`;
+ * - no base config file (the PR adds aicek.yml): the head's setting.
+ * The engine should therefore run GATE-001 in diff mode even when the head config switches it off.
  */
-export function gateSeverity(base: AicekConfig | null, head: AicekConfig): Severity | null {
-  const b = base?.builtins.gate_integrity;
-  if (b !== undefined && b !== false) return b;
+export function gateSeverity(base: { exists: boolean; config: AicekConfig | null }, head: AicekConfig | null): Severity | null {
+  if (base.exists) {
+    if (base.config === null) return "blocker";
+    const b = base.config.builtins.gate_integrity;
+    if (b !== false) return b;
+  }
+  if (head === null) return base.exists ? null : "blocker";
   const h = head.builtins.gate_integrity;
   return h === false ? null : h;
 }
@@ -112,18 +119,18 @@ export const gateIntegrity: RuleKind<GateRuleConfig> = {
 
     const headText = ctx.rule.config.headConfigText ?? (await readOrNull(ctx.headDir, cfgPath));
     const baseText = ctx.rule.config.baseConfigText !== undefined ? ctx.rule.config.baseConfigText : await readOrNull(ctx.baseDir, cfgPath);
-    if (headText === null) return []; // verify can't run without a head config; nothing to gate
-    const head = parseSide(headText, cfgPath);
+    // head null: aicek.yml deleted or moved away, which is itself a protected change.
+    const head = headText === null ? null : parseSide(headText, cfgPath);
     const base = baseText === null ? null : parseSide(baseText, cfgPath);
 
-    const severity = gateSeverity(base?.config ?? null, head.config ?? ctx.config);
+    const severity = gateSeverity({ exists: base !== null, config: base?.config ?? null }, head ? (head.config ?? ctx.config) : null);
     if (severity === null) return [];
 
-    const headHash = configHash(head.raw);
+    const headHash = head ? configHash(head.raw) : null;
     const approve = ctx.rule.config.approve;
-    const approval = approvalOf(approve, headHash);
+    const approval: Approval = headHash === null ? (approve === undefined ? "none" : "mismatch") : approvalOf(approve, headHash);
 
-    const match = protectionMatcher(unionPatterns(protectedPatterns(base?.raw, cfgPath), protectedPatterns(head.raw, cfgPath)));
+    const match = protectionMatcher(unionPatterns(protectedPatterns(base?.raw, cfgPath), protectedPatterns(head?.raw, cfgPath)));
     const findings: Finding[] = [];
     for (const c of [...ctx.diff].sort((a, b) => byteCompare(a.path, b.path))) {
       const paths = c.oldPath !== undefined ? [c.path, c.oldPath] : [c.path];
@@ -133,16 +140,17 @@ export const gateIntegrity: RuleKind<GateRuleConfig> = {
       const isConfig = paths.includes(cfgPath);
       let line = 1;
       let evidence: Evidence[];
-      if (isConfig && c.status !== "deleted") {
+      if (isConfig && head !== null && c.path === cfgPath) {
         ({ line, evidence } = configEvidence(base, head, cfgPath));
       } else {
         evidence = [{ kind: "note", message: `${c.path} ${statusText(c)}; ${describeProtection(by, paths)}` }];
       }
       if (approval === "mismatch") {
-        evidence.push({ kind: "note", message: `--approve ${approve} does not match the head config hash ${headHash}; not approved` });
+        const why = headHash === null ? `there is no head config (${cfgPath} deleted or moved)` : `does not match the head config hash ${headHash}`;
+        evidence.push({ kind: "note", message: `--approve ${approve} ${why}; not approved` });
       }
       if (approval === "match") {
-        evidence.push({ kind: "note", message: `approved with head config hash ${headHash}` });
+        evidence.push({ kind: "note", message: `approved with head config hash ${headHash ?? ""}` });
       }
 
       findings.push({
