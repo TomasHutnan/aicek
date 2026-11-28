@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChangedFile, InputMode, Report, Snapshot } from "../types.js";
 import { changedFiles, resolveRange } from "./git.js";
-import { materializeWithFiles, type MaterializeOptions } from "./snapshot.js";
+import { materializeWithFiles, WORKTREE_REF, type MaterializeOptions, type SkippedPath } from "./snapshot.js";
 
 export * from "./git.js";
 export * from "./snapshot.js";
@@ -31,6 +31,7 @@ export interface ResolvedInput {
   diff: ChangedFile[];          // sorted by path
   headFiles: string[];          // every file in the head snapshot, sorted
   baseFiles?: string[];         // every file in the base snapshot, sorted (diff mode)
+  skipped: SkippedPath[];       // head files left out of the snapshot (working tree only), for Report.notChecked
 }
 
 export interface ResolveOptions {
@@ -44,19 +45,23 @@ export async function resolveInput(repoRoot: string, spec: InputSpec, opts: Reso
     const base = await materializeWithFiles(repoRoot, range.base.ref, { ...mopts, commit: range.base.commit });
     const head = await materializeWithFiles(repoRoot, range.head.ref, { ...mopts, commit: range.head.commit });
     const diff = await changedFiles(repoRoot, range.base.commit, range.head.commit);
-    return { mode: "diff", base: base.snapshot, head: head.snapshot, diff, headFiles: head.files, baseFiles: base.files };
+    return { mode: "diff", base: base.snapshot, head: head.snapshot, diff, headFiles: head.files, baseFiles: base.files, skipped: [] };
   }
   const head = await materializeWithFiles(repoRoot, spec.mode === "at" ? spec.commit : "worktree", mopts);
   const diff: ChangedFile[] = head.files.map((path) => ({ path, status: "added" }));
-  return { mode: spec.mode, head: head.snapshot, diff, headFiles: head.files };
+  return { mode: spec.mode, head: head.snapshot, diff, headFiles: head.files, skipped: head.skipped };
 }
 
-/** `Report.input` for a resolved input. Refs as the user wrote them; no absolute paths. */
+/**
+ * `Report.input` for a resolved input: resolved commit SHAs, never ref names, so `main..patch-b`
+ * locally and `origin/main..HEAD` in CI give byte-identical reports. base = the merge-base sha;
+ * head = the head sha, or "WORKTREE" for the working tree. No absolute paths.
+ */
 export function reportInput(input: ResolvedInput): Report["input"] {
   return {
     mode: input.mode,
-    ...(input.base ? { base: input.base.ref } : {}),
-    head: input.head.ref,
+    ...(input.base ? { base: input.base.commit ?? WORKTREE_REF } : {}),
+    head: input.head.commit ?? WORKTREE_REF,
     treeHash: input.head.treeHash,
   };
 }

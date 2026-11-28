@@ -35,7 +35,7 @@ describe("resolveInput", () => {
     expect(await readSnapshotFile(r.head, "nope.yml")).toBeNull();
 
     const ri = reportInput(r);
-    expect(ri).toEqual({ mode: "diff", base: "main", head: "patch", treeHash: r.head.treeHash });
+    expect(ri).toEqual({ mode: "diff", base, head, treeHash: r.head.treeHash });
     expect(JSON.stringify(ri)).not.toContain(r.head.dir);
   });
 
@@ -49,7 +49,7 @@ describe("resolveInput", () => {
       { path: "src/policy.ts", status: "added" },
       { path: "src/portal.ts", status: "added" },
     ]);
-    expect(reportInput(r)).toEqual({ mode: "at", head: "main", treeHash: r.head.treeHash });
+    expect(reportInput(r)).toEqual({ mode: "at", head: base, treeHash: r.head.treeHash });
   });
 
   it("tree mode: the working tree, including untracked files", async () => {
@@ -59,6 +59,22 @@ describe("resolveInput", () => {
     expect(r.head.ref).toBe("WORKTREE");
     expect(r.head.commit).toBeNull();
     expect(r.diff.map((f) => f.path)).toEqual(["aicek.yml", "src/api.ts", "src/policy.ts", "src/portal.ts", "src/wip.ts"]);
+    expect(r.skipped).toEqual([]);
+    expect(reportInput(r)).toEqual({ mode: "tree", head: "WORKTREE", treeHash: r.head.treeHash });
+  });
+
+  it("reports the same input for different spellings of the same range", async () => {
+    const { repo, base } = setup();
+    gitc(repo, "branch", "-q", "-f", "origin-main", "main");
+    gitc(repo, "checkout", "-q", "main");
+    write(repo, { "later.ts": "base moved on\n" });
+    commit(repo, "main moves on");
+    gitc(repo, "checkout", "-q", "patch");
+    const cache = tempDir();
+    const a = await resolveInput(repo, { mode: "diff", base: "main", head: "patch" }, { cacheRoot: cache });
+    const b = await resolveInput(repo, { mode: "diff", base: "origin-main", head: "HEAD" }, { cacheRoot: cache });
+    expect(reportInput(a)).toEqual(reportInput(b));
+    expect(reportInput(a).base).toBe(base);
   });
 
   it("is deterministic: same input, same result", async () => {
