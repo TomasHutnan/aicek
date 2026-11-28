@@ -211,7 +211,7 @@ Versions checked on 2026-11-28; the compatibility notes were tested in a scratch
 ## Delivery: Docker and the demo repo
 The judges watch the demo; they don't run the tool. So the tool ships as **one Docker image**, and the demo shows it working in CI on a separate repo.
 
-- **Image** `ghcr.io/<team>/aicek:0.1.0`, built by this repo's `.github/workflows/image.yml` on a `v*` tag (the tag must equal `aicek/package.json` version; the run summary prints the pushed digest). Multi-stage `Dockerfile` at the repo root: `node:24-slim@sha256:873f586f…b34530` (Node 24.22.3), `npm ci` with install scripts on, `tsc`, `npm prune --omit=dev`, then a runtime stage with git, ca-certificates, `aicek/dist`, its `node_modules` and `aicek` on PATH. About 500 MB on disk, 120 MB compressed. The image digest is printed in every report.
+- **Image** `ghcr.io/tomashutnan/aicek:0.1.0`, built by this repo's `.github/workflows/image.yml` on a `v*` tag (the tag must equal `aicek/package.json` version; the run summary prints the pushed digest). Multi-stage `Dockerfile` at the repo root: `node:24-slim@sha256:873f586f…b34530` (Node 24.22.3), `npm ci` with install scripts on, `tsc`, `npm prune --omit=dev`, then a runtime stage with git, ca-certificates, `aicek/dist`, its `node_modules` and `aicek` on PATH. About 500 MB on disk, 120 MB compressed. The image digest is printed in every report.
   - **No ENTRYPOINT**: GitHub `container:` jobs need a shell; call `aicek …` explicitly.
   - **User** `node` (uid 1000) by default. The demo job sets `options: --user root`, since the runner's workspace mounts are not writable by uid 1000.
   - `git config --system safe.directory '*'`, because CI checkouts are owned by another uid.
