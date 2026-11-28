@@ -85,9 +85,30 @@ describe("analyseDrift", () => {
     expect(r.status === "drift" && r.unrealisable).toContain("another receiver");
   });
 
-  it("unknown declared types give no witness", () => {
-    const r = drift(not(ready), policy, { receiver: Q });
-    expect(r).toMatchObject({ status: "drift", assignment: null });
+  it("unknown declared types: the disagreement is not established", () => {
+    expect(drift(not(ready), policy, { receiver: Q })).toEqual({ status: "unestablished", reason: "the declared types of the fields are unknown" });
+    // A field whose type can't be enumerated (an enum, a mixed union) is the same.
+    const r = drift(not(ready), policy, { receiver: Q, typeOf: (p) => (p[0] === "hold" ? null : typeOf(p)) });
+    expect(r).toMatchObject({ status: "unestablished" });
+    expect(r.status === "unestablished" && r.reason).toContain("`hold`");
+  });
+
+  it("a field and a path under it constrain each other", () => {
+    const customer = atom("customer", " == null");
+    const active = atom("customer.active");
+    const types: TypeOf = (p) => (p[0] === "customer" && p.length === 1 ? { base: "object", nullable: true, optional: false } : p.join(".") === "customer.active" ? TYPES.ready! : typeOf(p));
+    // They differ only where `customer == null` holds while `customer.active` is read: impossible.
+    expect(analyseDrift(or(and(active, not(customer)), and(customer, not(active))), and(active, not(customer)), { receiver: Q, typeOf: types })).toEqual({ status: "none" });
+    // The container is implied by the nested value.
+    expect(values(analyseDrift(and(active, hold), active, { receiver: Q, typeOf: types }))).toBe("{ customer: { active: true }, hold: false }");
+  });
+
+  it("reserved property names are not realisable", () => {
+    for (const name of ["__proto__", "constructor", "prototype"]) {
+      const r = drift(and(ready, not(raw(`${Q}.${name}.polluted`))));
+      expect(r).toMatchObject({ status: "drift", assignment: null });
+      expect(r.status === "drift" && r.unrealisable).toContain("reserved property name");
+    }
   });
 
   it("is deterministic", () => {
@@ -133,5 +154,8 @@ describe("atoms and values", () => {
     ]);
     expect(renderValue(input)).toBe("{ customer: { active: true }, ready: true }");
     expect(renderValue({ s: 'a"b', n: null })).toBe('{ n: null, s: "a\\"b" }');
+    // Keys that aren't plain identifiers are quoted, and the built object has no prototype.
+    expect(renderValue({ "a-b": 1, "x y": 2, ok: 3 })).toBe('{ "a-b": 1, ok: 3, "x y": 2 }');
+    expect(Object.getPrototypeOf(input)).toBeNull();
   });
 });

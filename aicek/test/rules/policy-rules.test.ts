@@ -329,6 +329,12 @@ ${body}
     expect(r.dup[0]!.evidence.map((e) => e.message).join("\n")).toContain("re-tested at line 6");
   });
 
+  it("only the else spine of a ternary is a chain: C in both arms of another test is two sites", () => {
+    const r = dup(`  return o.id === "x" ? (o.ready && !o.hold ? "a" : "b") : (o.ready && !o.hold ? "c" : "d");`);
+    expect(r.dup).toHaveLength(2);
+    expect(r.dup.every((f) => !f.evidence.some((e) => e.message.includes("re-tested")))).toBe(true);
+  });
+
   it("a const alias of the condition is already unfolded", () => {
     const r = dup(`  const allowed = o.ready && !o.hold;
   if (allowed) return "go";

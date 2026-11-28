@@ -41,6 +41,9 @@ const NUM_FIRST = new RegExp(String.raw`^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*<\s*(
 
 const splitPath = (p: string): string[] => p.split(/\??\./).filter((s) => s.length > 0);
 
+/** Property names that must never become keys of a generated object. */
+const RESERVED = new Set(["__proto__", "constructor", "prototype"]);
+
 /** The receiver (`src/orders/types.ts#Order`) an atom reads a field from, or null. */
 export function receiverOf(atom: string): string | null {
   const f = FIELD_ATOM.exec(atom);
@@ -70,12 +73,15 @@ export function parseAtom(atom: string, receiver: string | null): AtomModel {
   const nf = NUM_FIRST.exec(atom);
   if (nf && !FIELD_ATOM.test(atom)) {
     if (receiver === null || nf[2] !== receiver) return opaque(`\`${shown}\` reads another receiver`);
-    return { kind: "lt", path: splitPath(nf[3]!), lit: Number(nf[1]), pathFirst: false };
+    const path = splitPath(nf[3]!);
+    if (path.some((seg) => RESERVED.has(seg))) return opaque(`\`${shown}\` reads a reserved property name`);
+    return { kind: "lt", path, lit: Number(nf[1]), pathFirst: false };
   }
   const m = FIELD_ATOM.exec(atom);
   if (!m) return opaque(`\`${shown}\` is a call, a local or a computed value`);
   if (receiver === null || m[1] !== receiver) return opaque(`\`${shown}\` reads another receiver or a local`);
   const path = splitPath(m[2]!);
+  if (path.some((seg) => RESERVED.has(seg))) return opaque(`\`${shown}\` reads a reserved property name`);
   const op = m[3];
   const rhs = m[4];
   if (op === undefined) return { kind: "bool", path };
@@ -171,8 +177,16 @@ export function assignRow(row: ReadonlyMap<string, boolean>, models: ReadonlyMap
     byPath.set(k, g);
   }
   const out: Assignment[] = [];
-  for (const k of sortBytes([...byPath.keys()])) {
+  const keys = [...byPath.keys()];
+  for (const k of sortBytes(keys)) {
     const g = byPath.get(k)!;
+    // A field that is also the prefix of another read path (`a` and `a.b`) must be a non-null object:
+    // its own atoms are checked against `{}`, and the nested path carries the values.
+    const container = keys.some((o) => o !== k && byPath.get(o)!.path.length > g.path.length && g.path.every((seg, i) => byPath.get(o)!.path[i] === seg));
+    if (container) {
+      if (!g.atoms.every((a) => holds(a.model, {}) === a.value)) return null;
+      continue;
+    }
     const type = typeOf ? typeOf(g.path) : null;
     const pool = candidatesFor(g.atoms.map((a) => a.model), type);
     const i = pool.findIndex((v) => g.atoms.every((a) => holds(a.model, v) === a.value));
@@ -197,7 +211,8 @@ export interface Drift {
   unrealisable?: string;
 }
 
-export type DriftResult = { status: "none" } | { status: "too-many-atoms" } | ({ status: "drift" } & Drift);
+/** `unestablished`: a disagreement exists, but the declared types can't tell whether a row is feasible. */
+export type DriftResult = { status: "none" } | { status: "too-many-atoms" } | { status: "unestablished"; reason: string } | ({ status: "drift" } & Drift);
 
 export interface DriftOptions {
   /** Receiver the policy reads (`src/orders/types.ts#Order`); null when it reads several or none. */
@@ -237,6 +252,14 @@ export function analyseDrift(copy: CondNode, policy: CondNode, options: DriftOpt
   // Cheap exact guard: an exact copy in either direction is DUP-001's / CHG-002's, never drift.
   const wrong = rows.filter((r) => (direction === "same" ? r.copy !== r.policy : r.copy === r.policy));
   if (wrong.length === 0) return { status: "none" };
+  // Feasibility rests on declared types. Without them (or for a field type we can't enumerate) the
+  // counterexample may be an impossible row, so it is not reported.
+  const modelled = atoms.map((a) => models.get(a)!).filter((m): m is Exclude<AtomModel, { kind: "opaque" }> => m.kind !== "opaque");
+  if (modelled.length > 0) {
+    if (!options.typeOf) return { status: "unestablished", reason: "the declared types of the fields are unknown" };
+    const bad = modelled.find((m) => options.typeOf!(m.path) === null);
+    if (bad) return { status: "unestablished", reason: `the declared type of \`${pathKey(bad.path)}\` is not a plain boolean, string, number or object` };
+  }
   const trueNames = (r: R): string[] => atoms.filter((a) => r.row.get(a));
   wrong.sort((a, b) => {
     const ta = trueNames(a);
@@ -263,11 +286,10 @@ export function analyseDrift(copy: CondNode, policy: CondNode, options: DriftOpt
     drift.unrealisable = "the policy reads no single receiver";
   } else if (!options.typeOf) {
     drift.unrealisable = "the declared types of the fields are unknown";
+  } else if (conflicts(first.assignment ?? [])) {
+    drift.unrealisable = "a field is read both whole and by a nested path";
   } else {
-    const unknown = (first.assignment ?? []).find((a) => options.typeOf!(a.path) === null);
-    if (unknown) drift.unrealisable = `the declared type of \`${pathKey(unknown.path)}\` is not a plain boolean, string, number or object`;
-    else if (conflicts(first.assignment ?? [])) drift.unrealisable = "a field is read both whole and by a nested path";
-    else drift.assignment = first.assignment;
+    drift.assignment = first.assignment;
   }
   return { status: "drift", ...drift };
 }
@@ -278,7 +300,7 @@ function conflicts(a: readonly Assignment[]): boolean {
 
 /** Nested input object for an assignment (`undefined` values leave the key out); keys sorted. */
 export function inputOf(assignment: readonly Assignment[]): Record<string, unknown> {
-  const root: Record<string, unknown> = {};
+  const root: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const { path, value } of [...assignment].sort((a, b) => byteCompare(pathKey(a.path), pathKey(b.path)))) {
     if (value === undefined) continue;
     let cur = root;
@@ -286,7 +308,7 @@ export function inputOf(assignment: readonly Assignment[]): Record<string, unkno
       const next = cur[seg];
       if (typeof next === "object" && next !== null) cur = next as Record<string, unknown>;
       else {
-        const made: Record<string, unknown> = {};
+        const made: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
         cur[seg] = made;
         cur = made;
       }
@@ -303,5 +325,6 @@ export function renderValue(v: unknown): string {
   if (typeof v === "string") return JSON.stringify(v);
   const o = v as Record<string, unknown>;
   const keys = sortBytes(Object.keys(o));
-  return keys.length === 0 ? "{}" : `{ ${keys.map((k) => `${k}: ${renderValue(o[k])}`).join(", ")} }`;
+  const key = (k: string): string => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
+  return keys.length === 0 ? "{}" : `{ ${keys.map((k) => `${key(k)}: ${renderValue(o[k])}`).join(", ")} }`;
 }

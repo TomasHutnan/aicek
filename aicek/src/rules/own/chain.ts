@@ -2,6 +2,7 @@
  * Re-tests of one decision (rules.md, "chains"): in `if (a) … else if (!a) …` or `a ? x : !a ? y : z`
  * the later test repeats the earlier one, so a condition equivalent to an earlier test of the same chain
  * (or to its negation) is the same site, not a second copy. Separate `if` statements are separate sites.
+ * Only the else spine is a chain: `a ? (c ? 1 : 2) : (c ? 3 : 4)` has two separate tests of `c`.
  */
 import { Node } from "ts-morph";
 import { locateCondition } from "../../facts/site.js";
@@ -27,7 +28,7 @@ export function chainKeys(dir: string | undefined, conds: readonly ConditionFact
         head = cur;
       } else if (Node.isConditionalExpression(parent) && parent.getCondition() === loc.node) {
         let cur = parent;
-        for (let up = cur.getParent(); Node.isConditionalExpression(up) && (up.getWhenFalse() === cur || up.getWhenTrue() === cur); up = cur.getParent()) cur = up;
+        for (let up = cur.getParent(); Node.isConditionalExpression(up) && up.getWhenFalse() === cur; up = cur.getParent()) cur = up;
         head = cur;
       }
       if (head) key = `${c.loc.file}#chain@${head.getStart()}`;

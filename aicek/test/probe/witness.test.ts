@@ -38,7 +38,7 @@ describe.skipIf(!haveVitest)("DUP-002 witness stage", () => {
     const out = await runWitnesses({ ...base, tests: true });
     expect(out.notChecked).toEqual([]);
     expect(out.files).toHaveLength(1);
-    const path = `.aicek/witness/${outcomes[0]!.finding.fingerprint.slice(0, 8)}.test.ts`;
+    const path = `.aicek/witness/${outcomes[0]!.finding.fingerprint.slice(0, 12)}.test.ts`;
     expect(out.files[0]!.path).toBe(path);
     expect(out.findings[0]!.evidence.at(-1)).toEqual({ kind: "note", message: `confirmed by running ${path}: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it` });
     // Same input, same bytes.
@@ -62,6 +62,15 @@ describe.skipIf(!haveVitest)("DUP-002 witness stage", () => {
     const { base, outcomes } = setup();
     const broken: DriftOutcome = { ...outcomes[0]!, witness: { ...outcomes[0]!.witness!, copyText: "!o.nope.ready" } };
     const out = await runWitnesses({ ...base, tests: true, outcomes: [broken] });
+    expect(out.files).toEqual([]);
+    expect(out.notChecked[0]!.reason).toMatch(/witness dropped: .* failed for another reason/);
+  }, 120_000);
+
+  it("a copy that returns the string 'true' does not confirm", async () => {
+    const { base, outcomes } = setup();
+    // The model says copy=false; the file's copy really returns the string "false" (a quoted token must not match).
+    const stringy: DriftOutcome = { ...outcomes[0]!, witness: { ...outcomes[0]!.witness!, copyText: '"false"' } };
+    const out = await runWitnesses({ ...base, tests: true, outcomes: [stringy] });
     expect(out.files).toEqual([]);
     expect(out.notChecked[0]!.reason).toMatch(/witness dropped: .* failed for another reason/);
   }, 120_000);
