@@ -180,10 +180,11 @@ export const PROBE_STAGE: ProbeStage | null = async (input) => {
         message: `${col} is not reached by an edit at ${name}, and no static finding explains it`,
         evidence: [
           { kind: "probe", message: probeRowMessage(out.probe) },
+          ...(policy.hint !== undefined ? [{ kind: "note" as const, message: policy.hint }] : []),
           ...(failure ? [{ kind: "note" as const, message: `${failure.input}: expected ${failure.expected}, actual ${failure.actual}` }] : []),
         ],
         cost: { sites: ps.editSites },
-        ...(policy.fix !== undefined ? { fix: policy.fix } : {}),
+        fix: `call ${name}(…) in ${handler.label}`,
         fingerprint: fingerprint(CHG_003, handler.fn.id, `${name}:unreached`, 0),
       });
     }
