@@ -25,9 +25,15 @@ jobs:
         with:
           fetch-depth: 0
       - run: npm ci                       # network here, never inside verify
-      - run: >
-          aicek verify origin/${{ github.base_ref }}..HEAD
-          ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') && '--approve-head' || '' }}
+      - env:                              # untrusted values go through env, never into the script text
+          BASE_REF: ${{ github.base_ref }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=("origin/${BASE_REF}..HEAD")
+          if [ "$APPROVED" = "true" ]; then args+=(--approve-head); fi
+          aicek verify "${args[@]}"
       - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         if: always()
         with:

@@ -22,6 +22,8 @@ COPY aicek/bin ./bin
 RUN npm run build && npm prune --omit=dev
 
 FROM ${NODE_IMAGE} AS runtime
+# apt packages are not version-pinned: a rebuild may pick up a newer git. CI never rebuilds;
+# it pulls the published image by digest, so what runs on stage is fixed.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
