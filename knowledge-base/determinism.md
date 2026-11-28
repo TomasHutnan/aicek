@@ -36,5 +36,11 @@ A reformat or rebase legitimately changes line numbers, the tree hash and code s
 
 ## Proving it in the demo
 - `verify --verify`: two runs in-process, same report hash.
-- `aicek perturb main..patch-b --runs 10`: 10 identical report hashes, then the variants with different report hashes but **the same decision hash on every line**. The slide explains why both are right.
+- `aicek perturb main..patch-b --runs 10` (each run a fresh process, each variant a separate temp repo; details in [cli.md](cli.md)): 10 identical report hashes, then the variants with different report hashes but **the same decision hash on every line**. The slide explains why both are right.
 - The CI run in the demo repo prints the same decision hash as the local run.
+
+**Measured (2026-11-28, demo `main..patch-b`, `--runs 3`):** reruns share report hash `44dbfa12f79b…`; reformatted, rebased, reordered and renamed variants each have their own report hash and input head SHA; every row has decision hash `02c24209b560…`. No nondeterminism found.
+
+**Limits of perturb:** transforms touch only the TS files the range changes; variants are re-committed trees, not the user's real SHAs; the renamed variant renames every local in those files (not only inside changed functions); the reorder variant only reverses top-level function declarations (files with overloads are skipped).
+
+**No-op variants fail perturb.** A variant whose tree hashes equal the original's on both sides (e.g. the changed files have nothing to reformat or rename) proves nothing. Its row shows `✗ variant changed nothing`, `effective` is false in `perturb.json`, `variantsEffective` is false and the exit code is 1, even when all hashes match.

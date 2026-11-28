@@ -2,14 +2,15 @@
 /**
  * aicek command tree (knowledge-base/cli.md). `parseCli` is pure and tested; `main` dispatches.
  */
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
-import { posix } from "node:path";
+import { join, posix } from "node:path";
 import { replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
 import { renderTerminal, shouldUseColor } from "./report/terminal.js";
 import { REPORT_JSON } from "./report/write.js";
+import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
 import { repoRootOf } from "./source/git.js";
 import { EXIT, type ExitCode, type Severity } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
@@ -271,6 +272,22 @@ async function runProbeCmd(p: Extract<ParsedCommand, { cmd: "probe" }>): Promise
   return Object.values(out.row.results).every((r) => r === "PASS") ? EXIT.PASS : EXIT.FAIL;
 }
 
+/** `aicek perturb`: exact reruns plus harmless variants, each in a fresh verify process; 0 when the hashes hold. */
+async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Promise<ExitCode> {
+  const repoRoot = await repoRootOf(process.cwd());
+  const res = await perturb({
+    repoRoot,
+    base: p.base,
+    head: p.head,
+    runs: p.runs,
+    cliPath: fileURLToPath(import.meta.url),
+    configPath: p.global.config,
+  });
+  writePerturb(join(repoRoot, ".aicek"), res);
+  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res));
+  return res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective ? EXIT.PASS : EXIT.FAIL;
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -291,6 +308,8 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return await runVerify(parsed);
       case "probe":
         return await runProbeCmd(parsed);
+      case "perturb":
+        return await runPerturbCmd(parsed);
       default:
         process.stderr.write(`aicek ${parsed.cmd}: not implemented\n`);
         return EXIT.ERROR;
