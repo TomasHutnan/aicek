@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
   security-events: write
+  pull-requests: write                # the sticky PR comment
 
 jobs:
   gate:
@@ -29,10 +30,26 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          rm -f .aicek/report.md         # never post a report.md committed on the PR branch
           args=("origin/${BASE_REF}..HEAD")
           if [ "$APPROVED" = "true" ]; then args+=(--approve-head); fi
-          aicek verify "${args[@]}"
+          aicek verify "${args[@]}" --format text,json,sarif,md   # md = .aicek/report.md, the PR comment body
       - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         if: always()
         with:
           sarif_file: .aicek/report.sarif
+      # One sticky comment per PR: edit the one that carries the marker, else create it. Runs on a failed
+      # gate too. Skipped for fork PRs (their token is read-only) and when verify wrote no report.md.
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository && hashFiles('.aicek/report.md') != ''
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- aicek-report -->';
+            const body = fs.readFileSync('.aicek/report.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find((c) => c.body && c.body.includes(marker) && c.user && c.user.login === 'github-actions[bot]');
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });

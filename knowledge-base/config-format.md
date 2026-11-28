@@ -73,7 +73,7 @@ gate:
 
 # 6. OUTPUT
 output:
-  formats: [text, json, sarif]
+  formats: [text, json, sarif]       # also: md (report.md, the PR comment body); html is not implemented
   dir: .aicek/
 ```
 
@@ -140,6 +140,9 @@ The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2
 ### `gate`
 - `fail_on`: `blocker` (default) or `high`. Severities are `blocker > high > medium > low`, plus `info` for tool notes. The same four levels as the `patch -B/-H/-M/-L` flags.
 - `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway, **as a multiset**. Three identical findings at head against two at base means one is new. No baseline file is needed for PRs; a committed `.aicek/baseline.json` for `verify at` is a later option. **Pre-existing findings are dropped from `report.findings`** (not shown, not numbered, not in the decision hash), so the report lists only the findings this change introduces.
+
+### `output`
+- `formats`: any of `text` (terminal view), `json` (`report.json`, always written), `sarif` (`report.sarif`), `md` (`report.md`: the GitHub-flavoured PR comment body with the `<!-- aicek-report -->` marker, rendered only from the report; layout in [cli.md](cli.md#output-files)), `html` (not implemented). `dir` is where they go.
 
 ## Resolved in the implementation
 Decisions made while writing the schema (`aicek/src/config/schema.ts`):
