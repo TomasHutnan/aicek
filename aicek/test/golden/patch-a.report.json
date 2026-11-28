@@ -1,0 +1,40 @@
+{
+  "config": { "hash": "<hash>", "path": "aicek.yml" },
+  "coverage": { "base": { "lcovHash": "<hash>" }, "head": { "lcovHash": "<hash>" } },
+  "decisionHash": "<hash>",
+  "findings": [],
+  "input": { "base": "<sha>", "head": "<sha>", "mode": "diff", "treeHash": "<sha>" },
+  "notChecked": [],
+  "probes": [
+    {
+      "approximate": false,
+      "canonicalSite": "src/orders/policy.ts:3",
+      "columns": ["portal", "api", "batch"],
+      "failures": [],
+      "matrix": [
+        {
+          "direction": "allow",
+          "injected": "(o.ready && !o.hold) && ((o).shippingLabel != null)",
+          "results": { "api": "PASS", "batch": "PASS", "portal": "PASS" },
+          "site": "src/orders/policy.ts:3"
+        }
+      ],
+      "oneEdit": { "api": "PASS", "batch": "PASS", "portal": "PASS" },
+      "policy": "canDispatch",
+      "sitesNeeded": 1
+    }
+  ],
+  "score": { "base": 0, "delta": 4, "formula": "crap_dup_sites", "head": 4 },
+  "tool": {
+    "deps": {
+      "@ast-grep/cli": "0.51.1",
+      "dependency-cruiser": "18.9.0",
+      "ts-morph": "28.0.0",
+      "typescript": "6.0.2",
+      "vitest": "5.1.2"
+    },
+    "name": "aicek",
+    "version": "0.1.0"
+  },
+  "verdict": "PASS"
+}

@@ -1,0 +1,47 @@
+{
+  "config": { "hash": "<hash>", "path": "aicek.yml" },
+  "coverage": { "base": { "lcovHash": "<hash>" }, "head": { "lcovHash": "<hash>" } },
+  "decisionHash": "<hash>",
+  "findings": [
+    {
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": { "column": 5, "file": "aicek.yml", "line": 11 },
+          "message": "removed policies.canDispatch.used_by.batch",
+          "snippet": "batch:  src/batch.ts#batchDispatch"
+        },
+        {
+          "kind": "note",
+          "message": "canDispatch handlers checked: before portal, api, batch; after portal, api"
+        }
+      ],
+      "file": "aicek.yml",
+      "fingerprint": "<hash>",
+      "fix": "review the config change, then approve it with the aicek-approved label (verify --approve-head)",
+      "line": 11,
+      "message": "PR changes the gate's config; held until approved",
+      "rule": "GATE-001",
+      "severity": "blocker"
+    }
+  ],
+  "input": { "base": "<sha>", "head": "<sha>", "mode": "diff", "treeHash": "<sha>" },
+  "notChecked": [
+    { "reason": "canDispatch: used_by handler not found", "site": "src/api.ts#apiDispatch" },
+    { "reason": "CHG-003 canDispatch: requirement tests failed to load; experiment not run", "site": "tests/requirements/label.req.ts" }
+  ],
+  "probes": [],
+  "score": { "base": 0, "delta": 0, "formula": "crap_dup_sites", "head": 0 },
+  "tool": {
+    "deps": {
+      "@ast-grep/cli": "0.51.1",
+      "dependency-cruiser": "18.9.0",
+      "ts-morph": "28.0.0",
+      "typescript": "6.0.2",
+      "vitest": "5.1.2"
+    },
+    "name": "aicek",
+    "version": "0.1.0"
+  },
+  "verdict": "FAIL"
+}

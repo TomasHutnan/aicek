@@ -1,0 +1,128 @@
+{
+  "config": { "hash": "<hash>", "path": "aicek.yml" },
+  "coverage": { "base": { "lcovHash": "<hash>" }, "head": { "lcovHash": "<hash>" } },
+  "decisionHash": "<hash>",
+  "findings": [
+    {
+      "cost": { "sites": 3 },
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": { "column": 7, "file": "src/api.ts", "line": 5 },
+          "message": "inline copy of canDispatch",
+          "snippet": "!o.ready || o.hold"
+        },
+        {
+          "kind": "equivalence",
+          "loc": { "column": 57, "file": "src/orders/policy.ts", "line": 3 },
+          "message": "`!o.ready || o.hold` ≡ ¬canDispatch",
+          "snippet": "o.ready && !o.hold"
+        },
+        {
+          "kind": "probe",
+          "message": "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL"
+        }
+      ],
+      "file": "src/api.ts",
+      "fingerprint": "<hash>",
+      "fix": "if (!canDispatch(o)) return reject(o)",
+      "line": 4,
+      "message": "handler does not use the shared canDispatch",
+      "rule": "CHG-002",
+      "severity": "blocker",
+      "subject": "canDispatch",
+      "symbol": "src/api.ts#apiDispatch"
+    },
+    {
+      "cost": { "sites": 3 },
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": { "column": 7, "file": "src/batch.ts", "line": 5 },
+          "message": "inline copy of canDispatch",
+          "snippet": "!o.ready || o.hold"
+        },
+        {
+          "kind": "equivalence",
+          "loc": { "column": 57, "file": "src/orders/policy.ts", "line": 3 },
+          "message": "`!o.ready || o.hold` ≡ ¬canDispatch",
+          "snippet": "o.ready && !o.hold"
+        },
+        {
+          "kind": "probe",
+          "message": "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL"
+        }
+      ],
+      "file": "src/batch.ts",
+      "fingerprint": "<hash>",
+      "fix": "if (!canDispatch(o)) return reject(o)",
+      "line": 4,
+      "message": "handler does not use the shared canDispatch",
+      "rule": "CHG-002",
+      "severity": "blocker",
+      "subject": "canDispatch",
+      "symbol": "src/batch.ts#batchDispatch"
+    }
+  ],
+  "input": { "base": "<sha>", "head": "<sha>", "mode": "diff", "treeHash": "<sha>" },
+  "notChecked": [],
+  "probes": [
+    {
+      "approximate": false,
+      "canonicalSite": "src/orders/policy.ts:3",
+      "columns": ["portal", "api", "batch"],
+      "failures": [
+        {
+          "actual": "dispatched",
+          "column": "api",
+          "expected": "rejected",
+          "input": "rejects a ready order without a label",
+          "test": "tests/requirements/label.req.ts#api > rejects a ready order without a label"
+        },
+        {
+          "actual": "dispatched",
+          "column": "batch",
+          "expected": "rejected",
+          "input": "rejects a ready order without a label",
+          "test": "tests/requirements/label.req.ts#batch > rejects a ready order without a label"
+        }
+      ],
+      "matrix": [
+        {
+          "direction": "reject",
+          "injected": "(!o.ready || o.hold) || !((o).shippingLabel != null)",
+          "results": { "api": "PASS", "batch": "FAIL", "portal": "FAIL" },
+          "site": "src/api.ts:5"
+        },
+        {
+          "direction": "reject",
+          "injected": "(!o.ready || o.hold) || !((o).shippingLabel != null)",
+          "results": { "api": "FAIL", "batch": "PASS", "portal": "FAIL" },
+          "site": "src/batch.ts:5"
+        },
+        {
+          "direction": "allow",
+          "injected": "(o.ready && !o.hold) && ((o).shippingLabel != null)",
+          "results": { "api": "FAIL", "batch": "FAIL", "portal": "PASS" },
+          "site": "src/orders/policy.ts:3"
+        }
+      ],
+      "oneEdit": { "api": "FAIL", "batch": "FAIL", "portal": "PASS" },
+      "policy": "canDispatch",
+      "sitesNeeded": 3
+    }
+  ],
+  "score": { "base": 0, "delta": 36, "formula": "crap_dup_sites", "head": 36 },
+  "tool": {
+    "deps": {
+      "@ast-grep/cli": "0.51.1",
+      "dependency-cruiser": "18.9.0",
+      "ts-morph": "28.0.0",
+      "typescript": "6.0.2",
+      "vitest": "5.1.2"
+    },
+    "name": "aicek",
+    "version": "0.1.0"
+  },
+  "verdict": "FAIL"
+}
