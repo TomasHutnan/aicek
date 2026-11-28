@@ -31,12 +31,16 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | DUP-006 | Same `if status == …` chain in several places | Normalised branch structure | later |
 
 **How DUP-001 normalises a condition** (`if`, `return`, `filter`/`some`/`every` callbacks, ternaries):
-1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased. A single-assignment `const` alias (`const r = o.ready`) is unfolded first.
+1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
+   - **Receivers stay distinct.** The type name stands for the receiver only when the condition has a single receiver of that type; otherwise receivers are numbered by first occurrence: `a.ready && b.ready` → `Order#1.ready && Order#2.ready`, never `Order.ready`. Aliases of one receiver count once (`const ord = job.order` and `job.order` are the same receiver). Locals without a named type become `$N`, numbered over the whole top-level function, so two declarations never share a name. Type names are qualified by their declaring file (`src/orders/types.ts#Order.ready`), and module-level and imported names by their module (`src/orders/policy.ts#canDispatch`, `src/defA.ts#default`). Messages print atoms without the qualifiers (`displayText`). A computed receiver (`next().ready`) is a new receiver at every occurrence, unless it comes from one `const` alias.
+   - **Single-assignment `const` aliases** (`const r = o.ready`, `const { ready } = o`) are unfolded first, but only when no binding the initializer reads (`this` included) may change in its scope: no write (`o = …`, `o.ready = …`, `o++`, `for (o of …)`) and, for objects, no call that gets it (`mutate(o)`, `o.reset()`, `this.reset()`). Otherwise the alias stays an opaque `$N` atom.
+   - **Optional chaining is kept:** `o?.ready` is the atom `Order?.ready`, a different atom from `Order.ready`.
 2. **Atoms are canonicalised** before anything else, or the truth table treats `x === "READY"` and `x !== "READY"` as unrelated variables:
    `a !== b` → `!(a === b)`, `a != null` → `!(a == null)`, `a >= b` → `!(a < b)`, `a > b` → `b < a`; literals go on the right of `===`; a bare `o.ready` is the atom `Order.ready`.
 3. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
 4. Equivalence to the policy body **or its negation** is checked exactly by truth table over the union of atoms. **Cap: 12 atoms** (4,096 rows); above that the condition goes to `notChecked`. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
-5. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
+5. **Unsupported:** a condition with an assignment, `++`/`--`, `delete`, `await` or `yield` anywhere in it (the root included) is not normalised and goes to `notChecked`.
+6. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
 
 ## CHG: the cost of the next change (the owner's table)
 | ID | Rule | Check | Priority |
@@ -91,5 +95,20 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 | Owner declarations | Where rules live, entry points, invariants | Only as good as what's written down; the report lists what isn't covered |
 | Execution | Change propagation (the table), mutation on changed lines | Needs tests per entry point; slower; diff only |
 | History (git) | Hotspots, co-change coupling, drift trend | Trends, not a gate |
+
+**DUP-001 normalisation limits.**
+
+*Can miss an equivalence* (safe: the copy goes unreported, never wrongly reported):
+- Atoms are independent truth-table variables, so exclusive atoms (`status === "A"`, `status === "B"`) can hide a real equivalence.
+- Arithmetic is not normalised: `a + 1 < b` and `a < b - 1` are different atoms.
+- With several receivers of one type, numbering follows source order, so a reordered copy (`!b.hold && a.ready`) may not match.
+- Alias unfolding is conservative: any call that gets the object, or any write through it, keeps the alias opaque.
+- Same-shaped types declared in different files never match.
+
+*Can falsely match* (known, accepted, listed so a reviewer can judge a finding):
+- **Erasure is by design:** one receiver of a type is just `Order`, and locals without a named type are `$N` by position. So conditions over *different* objects or locals in different functions compare equal when they have the same shape. That is the point of DUP-001 (the same rule on another subject), but `$N` can also line up two unrelated locals. Within one function, `a.ready && !b.hold` and `b.ready && !a.hold` both become `Order#1.ready && !Order#2.hold`.
+- **NaN:** `a >= b` → `!(a < b)` and `a <= b` → `!(b < a)` are wrong when an operand is NaN.
+- **Calls are taken as pure:** `isOpen()` at two sites, or twice in one condition, is the same atom.
+- **Mutation through another reference is not seen:** after `const r = o.ready; const p = o; p.ready = false`, `r` still unfolds to `Order.ready`. So does a mutation of shared state by a call that doesn't get `o`.
 
 **Out of scope, stated in the report:** whether a requirement was understood, whether a name is meaningful, whether an abstraction is "right".
