@@ -223,7 +223,7 @@ The judges watch the demo; they don't run the tool. So the tool ships as **one D
     gate:
       runs-on: ubuntu-latest
       container:
-        image: ghcr.io/<team>/aicek@sha256:…
+        image: ghcr.io/tomashutnan/aicek@sha256:…
         options: --user root
       steps:
         - uses: actions/checkout@<sha>

@@ -1,5 +1,5 @@
 # Builds the aicek image on a version tag and pushes it to GHCR.
-#   git tag v0.1.0 && git push origin v0.1.0  ->  ghcr.io/<owner>/aicek:0.1.0
+#   git tag v0.1.0 && git push origin v0.1.0  ->  ghcr.io/tomashutnan/aicek:0.1.0
 # The tag must match aicek/package.json "version". Actions are pinned by commit SHA.
 name: image
 on:

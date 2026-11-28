@@ -1,7 +1,7 @@
 # aicek gate for the aicek-demo repo. Installed as .github/workflows/aicek.yml by scripts/make-demo-repo.sh.
-# PLACEHOLDERS to fill before publishing:
-#   <team>           GHCR owner of the image (lowercase GitHub user or org)
-#   <IMAGE_DIGEST>   digest of ghcr.io/<team>/aicek:0.1.0 (sha256:...), printed in the summary of
+# PLACEHOLDER to fill before publishing:
+#   GHCR owner: tomashutnan (GitHub user TomasHutnan; GHCR names are lowercase)
+#   <IMAGE_DIGEST>   digest of ghcr.io/tomashutnan/aicek:0.1.0 (sha256:...), printed in the summary of
 #                    this repo's image.yml run
 # The image defaults to the non-root `node` user; the runner's workspace and _temp mounts are not
 # writable by it, so the job runs as root (git safe.directory '*' is set in the image).
@@ -18,7 +18,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/<team>/aicek@<IMAGE_DIGEST>
+      image: ghcr.io/tomashutnan/aicek@<IMAGE_DIGEST>
       options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

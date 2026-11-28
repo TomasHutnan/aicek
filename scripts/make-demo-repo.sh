@@ -41,7 +41,7 @@ g switch -q main
 
 # TODO(remote): create the public GitHub repo and push all branches, then open one PR per
 # branch against main. Intentionally not automated here: publishing needs an explicit decision.
-#   gh repo create <owner>/aicek-demo --public --source "$target" --push
+#   gh repo create TomasHutnan/aicek-demo --public --source "$target" --push
 #   git -C "$target" push origin patch-a patch-b edit-config
 #   gh pr create ... (one per branch)
 
