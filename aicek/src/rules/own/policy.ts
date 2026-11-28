@@ -161,7 +161,10 @@ function compute(config: AicekConfig, facts: Facts, name: string): PolicySites {
     notChecked.push({ site: policyId, reason: `${name}: policy not found` });
   } else {
     const returns = facts.conditions.filter((c) => c.inFunction === policyId && c.context === "return");
-    if (returns.length !== 1) {
+    // A single return whose && / || / ?? account for all of the function's branches: no early
+    // returns, ifs, switches or loops around it (those spread the decision over several nodes).
+    const ops = returns.length === 1 ? (returns[0]!.text.match(/&&|\|\||\?\?/g) ?? []).length : -1;
+    if (returns.length !== 1 || fn.complexity !== 1 + ops) {
       notChecked.push({ site: policyId, reason: `${name}: policy body is not a single boolean return` });
     } else if (returns[0]!.normalized === null) {
       notChecked.push({ site: siteId(returns[0]!.loc), reason: `${name}: policy condition not normalised (${returns[0]!.unsupported ?? "unsupported"})` });
