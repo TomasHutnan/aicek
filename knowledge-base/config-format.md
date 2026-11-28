@@ -141,6 +141,9 @@ Decisions made while writing the schema (`aicek/src/config/schema.ts`):
 - **List-form `used_by` with a glob symbol** (`#*Refund`) has no label until matching; the matched symbol name becomes the label.
 - **`experiment.requirement` must contain `$subject`.** `used_by` must not be empty.
 - **Commands** (`coverage.command`, `regression`) are split POSIX-style without a shell (`--flag="a b"` is one argument), and binaries resolve from `node_modules/.bin`; `npx` is refused.
+- **Delegation (CHG-002)** may be transitive: handler → helper → policy, at most 3 resolved calls, helpers inside `source`; calls from functions nested in a handler count as the handler's. A handler that delegates but also copies the condition inline is still flagged at the copy, with the call path as evidence (`aicek/src/rules/own/`).
+- **Policy body** must be one `return` expression whose `&&`/`||`/`??` are the function's only branches; anything else (early returns, `if`, `switch`, a ternary) goes to `notChecked` and no sites are searched for that policy.
+- **Decision-site candidates** are conditions in `source` minus `exclude` and `tests` that share an atom with the body or read one of `fields` (matched on the property path after the receiver: `order.ready` ≡ `Order.ready`). A candidate that can't be normalised or has more than 12 atoms goes to `notChecked`.
 
 ## Changes from the draft (riskcheck.yml), and why
 | Draft | Now | Why |
@@ -161,7 +164,3 @@ Decisions made while writing the schema (`aicek/src/config/schema.ts`):
 | `reproducibility.tool_version` | `requires` | Now enforced: a different version exits 2 |
 | `reproducibility.image` | the Docker image digest, in CI | The tool can't check which image it runs in; CI pins it ([architecture.md](architecture.md#delivery-docker-and-the-demo-repo)) |
 | (none) | `tests`, `builtins`, `uses:` | TST-001 needs to know the tests; GATE-001's set is derived; third-party rules plug in as conventions |
-
-- **Delegation (CHG-002)** may be transitive: handler → helper → policy, at most 3 resolved calls, helpers inside `source`; calls from functions nested in a handler count as the handler's. A handler that delegates but also copies the condition inline is still flagged at the copy, with the call path as evidence (`aicek/src/rules/own/`).
-- **Policy body** must be one `return` expression whose `&&`/`||`/`??` are the function's only branches; anything else (early returns, `if`, `switch`, a ternary) goes to `notChecked` and no sites are searched for that policy.
-- **Decision-site candidates** are conditions in `source` minus `exclude` and `tests` that share an atom with the body or read one of `fields` (matched on the property path after the receiver: `order.ready` ≡ `Order.ready`). A candidate that can't be normalised or has more than 12 atoms goes to `notChecked`.
