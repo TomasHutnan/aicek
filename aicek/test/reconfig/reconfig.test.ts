@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -157,5 +157,61 @@ describe("reconfig --draft (fake LLM)", () => {
     expect(p.evidence[0]!.loc).toBe("src/handlers/odd.ts:1");
     const broken = await run(repo, { drafts: ["y"], client: fake({ ...conv, name: "bad", rule_content: "id: bad\nrule: [oops" }) });
     expect(broken.rejectedDrafts.length).toBe(1);
+  });
+});
+
+describe("reconfig hardening", () => {
+  const fake = (answer: unknown): LlmClient => ({ model: "fake", complete: async () => JSON.stringify(answer) });
+
+  it("ignores previous drafts whose rule path escapes rules/ and never writes them", async () => {
+    const repo = makeRepo();
+    await run(repo);
+    const f = join(repo, ".aicek/reconfig/proposals.json");
+    const doc = JSON.parse(readFileSync(f, "utf8"));
+    doc.proposals.push({ id: "convention:evil", kind: "convention", source: "drafted", name: "evil", support: 1, opportunities: 1, confidence: 1, evidence: [], summary: "", entry: { uses: "ast-grep", rule: "../evil.yml", severity: "low" }, yaml: "", ruleFiles: [{ path: "../../evil.yml", content: "x" }] });
+    writeFileSync(f, JSON.stringify(doc));
+    const res = await run(repo);
+    expect(res.file.proposals.some((p) => p.id === "convention:evil")).toBe(false);
+    expect(existsSync(join(repo, ".aicek/evil.yml"))).toBe(false);
+    expect(existsSync(join(repo, "evil.yml"))).toBe(false);
+  });
+
+  it("--accept refuses to write through a symlinked rules directory", async () => {
+    const repo = makeRepo();
+    const outside = tempDir("aicek-outside-");
+    symlinkSync(outside, join(repo, "rules"));
+    await expect(run(repo, { accept: ["convention:layer-domain-no-web"] })).rejects.toThrow(/symlink|outside/);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(readFileSync(join(repo, "aicek.yml"), "utf8")).toBe(CONFIG);
+  });
+
+  it("--accept refuses a dangling symlink at the rule file", async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, "rules"));
+    const outside = join(tempDir("aicek-outside-"), "target.cjs");
+    symlinkSync(outside, join(repo, "rules/layer-domain-no-web.cjs"));
+    await expect(run(repo, { accept: ["convention:layer-domain-no-web"] })).rejects.toThrow(/symlink/);
+    expect(existsSync(outside)).toBe(false);
+  });
+
+  it("a dependency-cruiser draft that the tool rejects is reported, not a crash", async () => {
+    const repo = makeRepo();
+    const conv = { kind: "convention", name: "bad-dc", policy_file: null, policy_symbol: null, used_by: [], uses: "dependency-cruiser", severity: "low", rule_content: JSON.stringify({ forbidden: [{ bogus: 1 }] }), explanation: "", not_covered: null };
+    const res = await run(repo, { drafts: ["x"], client: fake(conv) });
+    expect(res.rejectedDrafts[0]!.reason).toContain("dependency-cruiser");
+  });
+
+  it("does not propose a layer from root-level files", async () => {
+    const repo = initRepo();
+    write(repo, {
+      "aicek.yml": CONFIG.replace('["src/**/*.ts"]', '["**/*.ts"]'),
+      "a.ts": "export const a = 1;\n", "b.ts": "export const b = 1;\n", "c.ts": "export const c = 1;\n",
+      "lib/x.ts": `import { a } from "../a.js";\nexport const x = a;\n`,
+      "lib/y.ts": `import { b } from "../b.js";\nexport const y = b;\n`,
+    });
+    gitc(repo, "add", "-A");
+    commit(repo, "root");
+    const res = await run(repo);
+    expect(res.file.proposals.filter((p) => p.id.startsWith("convention:layer"))).toEqual([]);
   });
 });

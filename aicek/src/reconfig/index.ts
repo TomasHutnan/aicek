@@ -2,8 +2,8 @@
  * `aicek reconfig`: propose rules (deterministic mining + optional LLM drafting), write the proposals under
  * `<output.dir>/reconfig/`, and with --accept write chosen ones into the repo's aicek.yml.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { canonicalRepoPath } from "../config/protected.js";
 import { loadConfig } from "../config/load.js";
 import { ConfigError } from "../errors.js";
@@ -102,10 +102,26 @@ function outDirOf(repoRoot: string, cfgPath: string): string {
   }
 }
 
+/** A rule file path must be repo-relative, canonical and under `rules/`; anything else throws. */
+export function safeRulePath(p: string): string {
+  const c = canonicalRepoPath(p, "rule file");
+  if (!c.startsWith("rules/") || c.includes("\\") || c.includes("\0")) throw new ConfigError(`rule file ${JSON.stringify(p)} must be under rules/`);
+  return c;
+}
+
+function validRuleFiles(p: Proposal): boolean {
+  try {
+    p.ruleFiles.forEach((rf) => safeRulePath(rf.path));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function readPreviousDrafts(path: string): Proposal[] {
   try {
     const f = JSON.parse(readFileSync(path, "utf8")) as ProposalsFile;
-    return f.proposals.filter((p) => p.source === "drafted");
+    return f.proposals.filter((p) => p.source === "drafted" && Array.isArray(p.ruleFiles) && validRuleFiles(p));
   } catch {
     return [];
   }
@@ -118,30 +134,49 @@ function writeOutputs(outDir: string, file: ProposalsFile, configText: string): 
   writeFileSync(join(outDir, PROPOSED_YML), applyProposals(configText, file.proposals, { comments: true }));
   for (const p of file.proposals) {
     for (const rf of p.ruleFiles) {
-      const dest = join(outDir, rf.path);
+      const dest = join(outDir, safeRulePath(rf.path));
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, rf.content);
     }
   }
 }
 
+/** Resolves `rel` under the real repo root; every existing parent must stay inside and no link may be written through. */
+function safeTarget(realRoot: string, rel: string): string {
+  const parts = rel.split("/");
+  let cur = realRoot;
+  for (let i = 0; i < parts.length; i++) {
+    cur = join(cur, parts[i]!);
+    let st;
+    try {
+      st = lstatSync(cur);
+    } catch {
+      continue;                                   // does not exist yet: created below
+    }
+    if (st.isSymbolicLink()) throw new ConfigError(`${rel}: ${parts.slice(0, i + 1).join("/")} is a symlink; not written`);
+    const real = realpathSync(cur);
+    if (real !== realRoot && !real.startsWith(realRoot + sep)) throw new ConfigError(`${rel}: resolves outside the repo; not written`);
+  }
+  return cur;
+}
+
 /** Writes the entries and their rule files into the working tree. A normal file change: GATE-001 holds it for review. */
 function acceptInto(repoRoot: string, cfgPath: string, chosen: readonly Proposal[]): void {
-  const abs = join(repoRoot, cfgPath);
+  const realRoot = realpathSync(repoRoot);
+  const abs = safeTarget(realRoot, cfgPath);
   const next = applyProposals(readFileSync(abs, "utf8"), chosen, { comments: false });
   loadConfig(cfgPath, { content: next });   // must still be a valid config before anything is written
+  const writes: { dest: string; content: string }[] = [];
   for (const p of chosen) {
     for (const rf of p.ruleFiles) {
-      const dest = join(repoRoot, canonicalRepoPath(rf.path, "rule file"));
+      const dest = safeTarget(realRoot, safeRulePath(rf.path));
       if (existsSync(dest) && readFileSync(dest, "utf8") !== rf.content) throw new ConfigError(`${rf.path} already exists with other content; not overwritten`);
+      writes.push({ dest, content: rf.content });
     }
   }
-  for (const p of chosen) {
-    for (const rf of p.ruleFiles) {
-      const dest = join(repoRoot, rf.path);
-      mkdirSync(dirname(dest), { recursive: true });
-      writeFileSync(dest, rf.content);
-    }
+  for (const w of writes) {
+    mkdirSync(dirname(w.dest), { recursive: true });
+    writeFileSync(w.dest, w.content);
   }
   writeFileSync(abs, next);
 }
