@@ -98,7 +98,7 @@ describe("assertMatchesGolden", () => {
 
   it("reports each difference with its path", () => {
     const r = filled();
-    r.findings[0]!.line = 5;
+    r.findings[0]!.line = 4;
     r.score.head = 35;
     r.decisionHash = "not-a-hash";
     let msg = "";
@@ -108,7 +108,7 @@ describe("assertMatchesGolden", () => {
       msg = (e as Error).message;
     }
     expect(msg).toContain("3 differences");
-    expect(msg).toContain("$.findings[0].line: expected 4, got 5");
+    expect(msg).toContain("$.findings[0].line: expected 5, got 4");
     expect(msg).toContain("$.score.head: expected 36, got 35");
     expect(msg).toContain('$.decisionHash: expected "<hash>", got "not-a-hash"');
   });
