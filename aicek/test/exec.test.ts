@@ -18,3 +18,14 @@ describe("exec wrapper", () => {
     await expect(run("definitely-not-a-binary-xyz", [], { cwd: process.cwd() })).rejects.toBeInstanceOf(ToolError);
   });
 });
+
+describe("forbidden launchers", () => {
+  it("matches by basename and strips Windows extensions", async () => {
+    const { isForbiddenCommand } = await import("../src/util/exec.js");
+    for (const c of ["npx", "/usr/bin/npx", "./npx", "NPX.CMD", "C:\\nodejs\\npx.exe", "node_modules/.bin/pnpx", "bunx"]) {
+      expect(isForbiddenCommand(c), c).toBe(true);
+    }
+    for (const c of ["node", "vitest", "/usr/bin/npxx", "npx-helper"]) expect(isForbiddenCommand(c), c).toBe(false);
+    await expect(run("/usr/bin/npx", ["vitest"], { cwd: process.cwd() })).rejects.toBeInstanceOf(ToolError);
+  });
+});

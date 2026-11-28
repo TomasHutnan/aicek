@@ -1,6 +1,6 @@
-import { delimiter, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 import { execa } from "execa";
-import { ToolError } from "../errors.js";
+import { ConfigError, ToolError } from "../errors.js";
 
 /** The fixed environment every child process gets (determinism.md#mechanisms). */
 export const FIXED_ENV: Readonly<Record<string, string>> = {
@@ -29,12 +29,18 @@ export interface RunResult {
 
 const FORBIDDEN = new Set(["npx", "pnpx", "bunx"]);
 
+/** True for npx-like launchers given by name or path, on any platform ("/usr/bin/npx", "npx.cmd"). */
+export function isForbiddenCommand(command: string): boolean {
+  const base = basename(command.replaceAll("\\", "/")).toLowerCase().replace(/\.(cmd|exe|bat|ps1)$/, "");
+  return FORBIDDEN.has(base);
+}
+
 /**
  * Run a child process with the fixed environment. `node_modules/.bin` of cwd (and of `binRoots`)
  * is prepended to PATH, so tools resolve locally. Never runs npx. Does not throw on non-zero exit.
  */
 export async function run(command: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
-  if (FORBIDDEN.has(command)) throw new ToolError(`refusing to run ${command}: verify must not fetch packages`);
+  if (isForbiddenCommand(command)) throw new ToolError(`refusing to run ${command}: verify must not fetch packages`);
   const bins = [opts.cwd, ...(opts.binRoots ?? [])].map((r) => join(resolve(r), "node_modules", ".bin"));
   const path = [...bins, process.env.PATH ?? ""].join(delimiter);
   try {
@@ -57,10 +63,42 @@ export async function run(command: string, args: readonly string[], opts: RunOpt
   }
 }
 
-/** Shell-free split of a configured command string ("vitest run --coverage") into argv. Quotes "…" and '…' supported. */
+/**
+ * Shell-free POSIX-style split of a configured command string into argv. Never executes a shell.
+ * Adjacent quoted and unquoted segments join into one word (`--flag="a b"` → `--flag=a b`).
+ * Single quotes are literal; inside double quotes and unquoted text, `\` escapes the next character.
+ * An unterminated quote is a ConfigError.
+ */
 export function splitCommand(cmd: string): string[] {
   const out: string[] = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  for (let m = re.exec(cmd); m; m = re.exec(cmd)) out.push(m[1] ?? m[2] ?? m[3] ?? "");
+  let word = "";
+  let inWord = false;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const c = cmd[i]!;
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else word += c;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      else if (c === "\\" && i + 1 < cmd.length && '"\\$`'.includes(cmd[i + 1]!)) word += cmd[++i];
+      else word += c;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      inWord = true;
+    } else if (c === "\\" && i + 1 < cmd.length) {
+      word += cmd[++i];
+      inWord = true;
+    } else if (/\s/.test(c)) {
+      if (inWord) out.push(word);
+      word = "";
+      inWord = false;
+    } else {
+      word += c;
+      inWord = true;
+    }
+  }
+  if (quote) throw new ConfigError(`unterminated ${quote} quote in command: ${cmd}`);
+  if (inWord) out.push(word);
   return out;
 }

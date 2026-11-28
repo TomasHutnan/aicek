@@ -37,4 +37,12 @@ describe("splitCommand", () => {
   it("splits with quotes", () => {
     expect(splitCommand(`vitest run --coverage --coverage.reporter=lcov "a b"`)).toEqual(["vitest", "run", "--coverage", "--coverage.reporter=lcov", "a b"]);
   });
+  it("joins adjacent quoted and unquoted segments into one word", () => {
+    expect(splitCommand(`run --flag="a b" x'y z'w`)).toEqual(["run", "--flag=a b", "xy zw"]);
+    expect(splitCommand(`a ""  '' b`)).toEqual(["a", "", "", "b"]);
+    expect(splitCommand(String.raw`  spaced\ arg  "q\"uote" 'lit\eral'  `)).toEqual(["spaced arg", 'q"uote', String.raw`lit\eral`]);
+  });
+  it("rejects unterminated quotes", () => {
+    expect(() => splitCommand(`vitest "run`)).toThrow(/unterminated/);
+  });
 });
