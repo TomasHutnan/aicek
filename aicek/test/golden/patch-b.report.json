@@ -5,6 +5,10 @@
   "findings": [
     {
       "cost": { "sites": 3 },
+      "edits": [
+        { "column": 56, "endColumn": 56, "endLine": 2, "file": "src/api.ts", "line": 2, "replacement": "\nimport { canDispatch } from \"./orders/policy.js\";" },
+        { "column": 7, "endColumn": 25, "endLine": 5, "file": "src/api.ts", "line": 5, "replacement": "!canDispatch(o)" }
+      ],
       "evidence": [
         {
           "kind": "equivalence",
@@ -19,7 +23,7 @@
       ],
       "file": "src/api.ts",
       "fingerprint": "<hash>",
-      "fix": "if (!canDispatch(o)) return reject(o)",
+      "fix": "if (!canDispatch(o)) return reject(o);",
       "line": 5,
       "message": "handler does not use the shared canDispatch",
       "rule": "CHG-002",
@@ -29,6 +33,10 @@
     },
     {
       "cost": { "sites": 3 },
+      "edits": [
+        { "column": 56, "endColumn": 56, "endLine": 2, "file": "src/batch.ts", "line": 2, "replacement": "\nimport { canDispatch } from \"./orders/policy.js\";" },
+        { "column": 7, "endColumn": 25, "endLine": 5, "file": "src/batch.ts", "line": 5, "replacement": "!canDispatch(o)" }
+      ],
       "evidence": [
         {
           "kind": "equivalence",
@@ -43,7 +51,7 @@
       ],
       "file": "src/batch.ts",
       "fingerprint": "<hash>",
-      "fix": "if (!canDispatch(o)) return reject(o)",
+      "fix": "if (!canDispatch(o)) return reject(o);",
       "line": 5,
       "message": "handler does not use the shared canDispatch",
       "rule": "CHG-002",

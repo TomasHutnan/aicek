@@ -66,6 +66,23 @@ function toResult(f: Finding, ruleIndex: number): Result {
     properties: { severity: f.severity, ...(f.symbol ? { symbol: f.symbol } : {}), ...(f.cost ? { sites: f.cost.sites } : {}) },
   };
   if (related.length > 0) result.relatedLocations = related;
+  if (f.edits && f.edits.length > 0) {
+    const files = sortBytes([...new Set(f.edits.map((e) => e.file))]);
+    result.fixes = [
+      {
+        description: { text: f.fix ?? "apply the generated fix" },
+        artifactChanges: files.map((file) => ({
+          artifactLocation: { uri: file, uriBaseId: "%SRCROOT%" },
+          replacements: f.edits!
+            .filter((e) => e.file === file)
+            .map((e) => ({
+              deletedRegion: { startLine: e.line, startColumn: e.column, endLine: e.endLine, endColumn: e.endColumn },
+              insertedContent: { text: e.replacement },
+            })),
+        })),
+      },
+    ];
+  }
   return result;
 }
 

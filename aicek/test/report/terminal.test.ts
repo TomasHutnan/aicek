@@ -16,7 +16,7 @@ describe("terminal output", () => {
         "   handler does not use the shared canDispatch",
         "   why:  inline `!o.ready || o.hold` (src/api.ts:5) ≡ ¬canDispatch (src/orders/policy.ts:3)",
         "   cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL",
-        "   fix:  if (!canDispatch(o)) return reject(o)",
+        "   fix:  if (!canDispatch(o)) return reject(o);",
         "#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:4 (batchDispatch)   … same rule   fp 41ad…",
         "",
         "Probe canDispatch (one edit at src/orders/policy.ts:3)",

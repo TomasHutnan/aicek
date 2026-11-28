@@ -41,7 +41,7 @@ const policySchema = z.strictObject({
   ]),
   fields: z.array(z.string().min(1)).min(1).optional(),
   severity: z.union([severitySchema, z.partialRecord(policyCheckCodeSchema, severitySchema)]).optional(),
-  fix: z.string().min(1).optional(),
+  hint: z.string().min(1).optional(),
   experiment: experimentSchema.optional(),
 });
 

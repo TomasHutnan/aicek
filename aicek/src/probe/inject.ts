@@ -10,8 +10,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Node, Project, SyntaxKind, ts, type SourceFile } from "ts-morph";
-import { conditionSite, normalizeCondition, otherSite } from "../facts/conditions.js";
-import { compactText } from "../facts/text.js";
+import { normalizeCondition } from "../facts/conditions.js";
+import { locateCondition, readsDestructuredParam, subjectText } from "../facts/site.js";
 import type { CondContext } from "../types.js";
 import { byteCompare } from "../util/sort.js";
 
@@ -229,35 +229,9 @@ export function detectDirection(cond: Node, context: CondContext, policyFunction
 // Subject
 // ---------------------------------------------------------------------------
 
-/** True when the condition reads a binding of a destructured parameter (`({ ready, hold }: Order) => …`). */
-function readsDestructuredParam(cond: Node): boolean {
-  const ids = [cond, ...cond.getDescendants()].filter(Node.isIdentifier);
-  return ids.some((id) =>
-    (id.getSymbol()?.getDeclarations() ?? []).some((d) => {
-      if (!Node.isBindingElement(d)) return false;
-      const holder = d.getParentWhile((p) => Node.isBindingElement(p) || Node.isObjectBindingPattern(p) || Node.isArrayBindingPattern(p));
-      return holder !== undefined && Node.isParameterDeclaration(holder.getParent());
-    }),
-  );
-}
-
-/** The subject as written in the source (`a ?? b`), given the normaliser's compact form (`a??b`). */
-function subjectText(cond: Node, compact: string): string {
-  for (const n of [cond, ...cond.getDescendants()]) {
-    if (n.getText() === compact) return compact;
-    if (Node.isExpression(n) && compactText(n) === compact) return n.getText();
-  }
-  return compact;
-}
-
 // ---------------------------------------------------------------------------
 // Injector
 // ---------------------------------------------------------------------------
-
-interface Located {
-  node: Node;
-  context: CondContext;
-}
 
 function diagKey(d: ts.Diagnostic): string {
   return `${d.code}:${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`;
@@ -302,34 +276,13 @@ export class Injector {
     return this.project.getSourceFile(abs) ?? (existsSync(abs) ? this.project.addSourceFileAtPath(abs) : undefined);
   }
 
-  /** The condition node that starts at the site's position, found the way the fact extractor finds sites. */
-  private locate(sf: SourceFile, site: ProbeSite): Located | undefined {
-    let pos: number;
-    try {
-      pos = sf.compilerNode.getPositionOfLineAndCharacter(site.line - 1, site.column - 1);
-    } catch {
-      return undefined;
-    }
-    const captured = new Set<ts.Node>();
-    let found: Located | undefined;
-    sf.forEachDescendant((node, traversal) => {
-      if (found) return traversal.stop();
-      const s = conditionSite(node) ?? otherSite(node, captured);
-      if (!s) return undefined;
-      captured.add(s.expr.compilerNode);
-      if (s.expr.getStart() === pos) found = { node: s.expr, context: s.context };
-      return undefined;
-    });
-    return found;
-  }
-
   /** Steps 1–3 for one site, without keeping the edit. */
   analyse(site: ProbeSite, requirement: string, policyFunction: string | null): SiteAnalysis {
     const key = siteKey(site);
     const fail = (reason: string): SiteAnalysis => ({ ok: false, site, key, reason });
     const sf = this.sourceFile(site.file);
     if (!sf) return fail("file not found");
-    const loc = this.locate(sf, site);
+    const loc = locateCondition(sf, site.line, site.column);
     if (!loc) return fail("unsupported site shape: no single condition at this position");
     const cond = loc.node;
 
@@ -374,7 +327,7 @@ export class Injector {
         if (!sf) return { ok: false, reason: "file not found" };
         if (!this.baseline.has(file)) this.baseline.set(file, this.errors(sf));
         originals.set(file, { sf, text: sf.getFullText() });
-        const located = ps.map((p) => ({ p, loc: this.locate(sf, p.site) }));
+        const located = ps.map((p) => ({ p, loc: locateCondition(sf, p.site.line, p.site.column) }));
         if (located.some((l) => !l.loc || l.loc.node.getText() !== l.p.original)) return { ok: false, reason: "site moved" };
         const starts = located.map((l) => ({ ...l, start: l.loc!.node.getStart(), end: l.loc!.node.getEnd() })).sort((a, b) => b.start - a.start);
         // A site nested inside another would be overwritten by the outer edit: refuse instead of losing it.
@@ -382,7 +335,7 @@ export class Injector {
           if (starts[i]!.end > starts[i - 1]!.start) return { ok: false, reason: "nested sites can't be injected together" };
         }
         for (const l of starts) {
-          const node = this.locate(sf, l.p.site)!.node;
+          const node = locateCondition(sf, l.p.site.line, l.p.site.column)!.node;
           node.replaceWithText(l.p.injected);
         }
         const before = this.baseline.get(file)!;

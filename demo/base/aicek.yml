@@ -12,7 +12,6 @@ policies:
       portal: src/portal.ts#portalDispatch
       api:    src/api.ts#apiDispatch
       batch:  src/batch.ts#batchDispatch
-    fix: "if (!canDispatch(o)) return reject(o)"
     experiment:
       requirement: "$subject.shippingLabel != null"
       tests: tests/requirements/label.req.ts

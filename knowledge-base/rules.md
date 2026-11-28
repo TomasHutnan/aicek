@@ -17,8 +17,9 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
    handler does not use the shared canDispatch
    why:  inline `!o.ready || o.hold` ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
-   fix:  if (!canDispatch(o)) return reject(o)
+   fix:  if (!canDispatch(o)) return reject(o);
 ```
+**The fix is generated, not configured** (CHG-002 and DUP-001, no LLM). For each inline copy the condition node is replaced by `canDispatch(<subject>)` (polarity "same") or `!canDispatch(<subject>)` ("negated"). The subject is the receiver the condition's field reads hang off, bound as in the probe (`o`, `order`, `job.order`). If the file doesn't import the policy, an import line is added after the last import (relative path, extension and quote style copied from the file's existing imports, `.js` by default). `fix` is the changed source line(s) as they read after the edit; `edits` holds the same change as positions for `patch` and SARIF `fixes`. **Limits:** no single subject (destructured parameter, several receivers), a policy with other than one parameter, or a name clash in the file give the message-only fix `call canDispatch(…) instead of repeating its condition` and no `edits`; so does a handler that doesn't call the policy at all and has no inline copy. The type of the subject is not checked against the policy's parameter. The owner's `hint` appears as a `note` evidence item.
 
 ## DUP: a second way to do what the project already does (the core risk)
 | ID | Rule | Check | Priority |

@@ -16,6 +16,7 @@ import { policySeverity } from "../../config/schema.js";
 import { condText } from "../../facts/index.js";
 import { occurrenceOrdinals, fingerprint } from "../../report/assemble.js";
 import type { Evidence, Finding, ProbeResult, RuleContext, RuleKind } from "../../types.js";
+import { fallbackFix, generateFix } from "./fix.js";
 import { MAX_HOPS, policySites, type PolicyHandler, type PolicySite, type PolicySites } from "./policy.js";
 
 export const CHG_002 = "CHG-002";
@@ -55,19 +56,25 @@ interface Draft {
   normCode: string;
 }
 
-function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["severity"]): Draft[] {
+/** The owner's `hint` as a note evidence item (never the fix). */
+export function hintEvidence(p: PolicySites): Evidence[] {
+  return p.config.hint !== undefined ? [{ kind: "note", message: p.config.hint }] : [];
+}
+
+function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["severity"], dir: string | undefined): Draft[] {
   const base = {
     rule: CHG_002,
     subject: p.policy,
     severity,
     symbol: h.fn.id,
     cost: { sites: p.editSites },
-    ...(p.config.fix !== undefined ? { fix: p.config.fix } : {}),
   };
   if (h.sites.length > 0) {
     return h.sites.map((s) => {
       const evidence: Evidence[] = [equivalenceEvidence(p, s, "inline")];
       if (h.delegation) evidence.push(pathEvidence(h.delegation));
+      evidence.push(...hintEvidence(p));
+      const gen = generateFix(dir, p, s);
       return {
         finding: {
           ...base,
@@ -77,6 +84,8 @@ function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["seve
             ? `handler repeats the shared ${p.policy} inline`
             : `handler does not use the shared ${p.policy}`,
           evidence,
+          fix: gen.fix,
+          ...(gen.edits ? { edits: gen.edits } : {}),
         },
         symbolPath: h.fn.id,
         normCode: siteNormCode(p, s),
@@ -97,7 +106,9 @@ function handlerDrafts(p: PolicySites, h: PolicyHandler, severity: Finding["seve
             message: `no call path to ${p.policyId} within ${MAX_HOPS} calls`,
             loc: { ...p.fn.loc },
           },
+          ...hintEvidence(p),
         ],
+        fix: fallbackFix(p.policy),
       },
       symbolPath: h.fn.id,
       normCode: `${p.policy}:no-delegation`,
@@ -116,9 +127,9 @@ export function withFingerprints(drafts: readonly Draft[]): Finding[] {
 }
 
 /** CHG-002 findings for one policy (pure; used by the RuleKind and directly by tests/engine). */
-export function delegationFindings(p: PolicySites): Finding[] {
+export function delegationFindings(p: PolicySites, dir?: string): Finding[] {
   const severity = policySeverity(p.config, CHG_002);
-  return withFingerprints(p.handlers.flatMap((h) => handlerDrafts(p, h, severity)));
+  return withFingerprints(p.handlers.flatMap((h) => handlerDrafts(p, h, severity, dir)));
 }
 
 /** The probe row as CHG-002 evidence: `after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL`. */
@@ -144,6 +155,6 @@ export const delegationRule: RuleKind<PolicyRuleConfig> = {
   version: "1",
   configSchema: policyRuleConfigSchema,
   async check(ctx) {
-    return selectedPolicies(ctx).flatMap((name) => delegationFindings(policySites(ctx, name)));
+    return selectedPolicies(ctx).flatMap((name) => delegationFindings(policySites(ctx, name), ctx.headDir));
   },
 };

@@ -49,7 +49,7 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
   - Evidence 1 (`equivalence`): inline `!o.ready || o.hold` ≡ ¬canDispatch, pointing at the policy body at `src/orders/policy.ts:3:57`. No separate location item, because the finding's own line is the inline condition.
   - Evidence 2 (`probe`) is the one-edit row from the cost line in cli.md.
   - `cost.sites` 3: the policy plus 2 copies.
-  - `fix` is copied verbatim from `policies.canDispatch.fix`.
+  - `fix` is generated from the AST (rules.md): the condition replaced by `!canDispatch(o)` (the copy is a reject-form, polarity "negated"), so the line reads `if (!canDispatch(o)) return reject(o);`. The trailing `;` is the natural source line (the earlier hand-written string had none). `edits` holds the import insertion after line 2 and the condition replacement at 5:7–5:25, end columns exclusive.
 - Probe matrix, three sites sorted by site:
   - `src/api.ts:5` is `reject` (the true branch is `return reject(o)`), injected `(C) || !(R)`. Measured: api PASS, portal and batch FAIL.
   - `src/batch.ts:5` is the same shape. Measured: batch PASS, the others FAIL.

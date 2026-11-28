@@ -36,7 +36,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - `--agent claude|opencode`, `--dry-run` (print the tasks only).
 
 **Behaviour:**
-- Each finding becomes a task: rule, location, evidence, fix hint, the files the agent must not touch, and (stretch) the matching excerpt from the reference package.
+- Each finding becomes a task: rule, location, evidence, generated fix (`fix`, `edits`) and the owner's `hint`, the files the agent must not touch, and (stretch) the matching excerpt from the reference package.
 - **One commit per fix**, naming the findings it addresses, so each can be reviewed or reverted.
 - **The agent may not edit the config or weaken tests.** GATE-001 and TST-001 block that on the rerun.
 - Agents: Claude Code headless (`claude -p`), or opencode on the PERUN API (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
@@ -57,7 +57,7 @@ FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low
    handler does not use the shared canDispatch
    why:  inline `!o.ready || o.hold` ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
-   fix:  if (!canDispatch(o)) return reject(o)
+   fix:  if (!canDispatch(o)) return reject(o);
 #2 BLOCKER  CHG-002 canDispatch  src/batch.ts:5 (batchDispatch)   … same rule   fp 41ad…
 
 Probe canDispatch (one edit at src/orders/policy.ts:3)
