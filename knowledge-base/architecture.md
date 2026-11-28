@@ -50,7 +50,7 @@ flowchart LR
 | `src/facts/` | AST facts, condition normaliser, complexity | ts-morph |
 | `src/engine.ts` | Rule registry, pipeline steps 1–10, merge of findings / probes / notChecked from every stage. Slots: `DEFAULT_REGISTRY` (kinds `policy-delegation` CHG-002, `condition-clone` DUP-001, `ast-grep`, `dependency-cruiser`), `POLICY_STAGE` (dup/sites for the score, policy notChecked), `PROBE_STAGE` (CHG-003). A planned rule without a kind goes to `notChecked`. `state` rules also run on base for `only_new` | picomatch |
 | `src/rules/own/` | CHG-002, DUP-001, TST-001, GATE-001, CHG-005 | facts |
-| `src/rules/adapters/` | dependency-cruiser, ast-grep; later jscpd, Stryker | the tools' CLIs |
+| `src/rules/conventions/` | `ast-grep.ts`, `dependency-cruiser.ts` (+ `common.ts`): run the pinned CLIs on the snapshot, map output to findings (fingerprint never has a line). A run that can't happen (missing or invalid rule file, tool failure, unparseable output) throws `NotCheckedError`; the engine records one `notChecked` entry for `conventions.<key>` and the verdict is unaffected. Later: jscpd, Stryker, styling linters | the tools' CLIs |
 | `src/probe/` | CHG-003 injection, isolated runs, matrix, minimal set | ts-morph, vitest |
 | `src/score.ts` | Coverage join, CRAP × dup × sites, base/head/delta | LCOV |
 | `src/report/` | Canonical JSON, hashes, terminal, SARIF, HTML | canonicalize, picocolors |
@@ -201,7 +201,7 @@ Versions checked on 2026-11-28; the compatibility notes were tested in a scratch
 | picocolors | 1.1.1 | Terminal colours | |
 | @types/sarif | 2.1.7 | SARIF 2.1.0 types | |
 | vitest, @vitest/coverage-v8 | 5.1.2 | Demo tests, requirement tests, LCOV; aicek's own tests | `poolOptions` is gone (the flag errors). Use `--pool=forks --maxWorkers=1 --no-file-parallelism`, JSON via `--outputFile` |
-| dependency-cruiser | 18.9.0 | ARC-001 / layers | |
+| dependency-cruiser | 18.9.0 | ARC-001 / layers; `depcruise --config <rule> --output-type json <roots>` | A runtime dependency (not dev), so the Docker image keeps it after `npm prune --omit=dev`. Comments come from `summary.ruleSetUsed` |
 | @ast-grep/cli | 0.51.1 | `sg scan --rule <file> --json=stream` on the snapshot | Not `@ast-grep/napi`: napi takes only the inner matcher, not full rule files (`files`, `message`, `fix`). 0.51.1 because 0.51.2+ is under two weeks old |
 | jscpd | 5.4.3 | DUP-002 (later) | |
 | @stryker-mutator/core | 10.1.1 | TST-002 (later) | |
@@ -249,7 +249,7 @@ aicek/
     facts/   extract.ts conditions.ts complexity.ts
     engine.ts
     rules/own/       delegation.ts condition-clone.ts test-tamper.ts gate.ts crap.ts
-    rules/adapters/  dependency-cruiser.ts ast-grep.ts
+    rules/conventions/  dependency-cruiser.ts ast-grep.ts common.ts
     probe/   inject.ts run.ts matrix.ts
     score.ts
     report/  canonical.ts assemble.ts write.ts terminal.ts sarif.ts html.ts

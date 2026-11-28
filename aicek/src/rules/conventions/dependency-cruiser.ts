@@ -32,6 +32,7 @@ interface DcViolation {
   cycle?: { name: string }[];
 }
 
+/** Violations, with each rule's comment taken from the rule set the run reports (violations don't carry it). */
 function parseViolations(stdout: string): DcViolation[] {
   let doc: unknown;
   try {
@@ -41,13 +42,16 @@ function parseViolations(stdout: string): DcViolation[] {
   }
   const vs = (doc as { summary?: { violations?: unknown } }).summary?.violations;
   if (!Array.isArray(vs)) throw new NotCheckedError("dependency-cruiser output had no summary.violations");
+  const used = (doc as { summary?: { ruleSetUsed?: { forbidden?: { name?: string; comment?: string }[] } } }).summary?.ruleSetUsed?.forbidden ?? [];
+  const comments = new Map(used.filter((r) => typeof r.name === "string" && typeof r.comment === "string").map((r) => [r.name!, r.comment!]));
   const out: DcViolation[] = [];
   for (const v of vs as Partial<DcViolation>[]) {
     if (typeof v.from !== "string" || typeof v.to !== "string" || typeof v.rule?.name !== "string") {
       throw new NotCheckedError("dependency-cruiser output had an unexpected violation shape");
     }
     if (v.rule.severity === "ignore") continue;
-    out.push(v as DcViolation);
+    const comment = v.comment ?? comments.get(v.rule.name);
+    out.push({ ...(v as DcViolation), ...(comment !== undefined ? { comment } : {}) });
   }
   return out;
 }
