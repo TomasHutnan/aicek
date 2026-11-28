@@ -116,6 +116,8 @@ The key is the rule ID shown in findings. In v1 a convention is a third-party ru
 - `uses: ast-grep`: a standard ast-grep rule file (`id`, `rule`, `files`, `message`, `fix`), run with `sg scan --json=stream` on the snapshot.
 - `uses: dependency-cruiser`: a dependency-cruiser config, run with `depcruise --output-type json` on the snapshot.
 
+**Styling checks are conventions too** (team decision, 2026-11-28): a linter or formatter plugs in as another `uses:` engine (e.g. `uses: eslint` with the repo's config file), with its own severity, not as a separate config section. Only `ast-grep` and `dependency-cruiser` adapters exist so far.
+
 The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2** (see [roadmap.md](roadmap.md)). The two engines cover the demo's structural and layer rules, and the decorator examples didn't fit the demo app, which uses plain functions.
 
 ### `metrics`
