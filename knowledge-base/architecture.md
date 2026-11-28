@@ -60,51 +60,120 @@ flowchart LR
 Priorities and order are in [roadmap.md](roadmap.md).
 
 ## Contracts
-These are frozen first, before parallel work starts. Every workstream codes against them.
+Frozen before parallel work starts; every workstream codes against them. The code is `aicek/src/types.ts` (with the config types in `aicek/src/config/schema.ts`), and this section mirrors it. Change both together.
+
+Conventions: paths are repo-relative with `/`; lines and columns are 1-based and come from AST nodes; arrays that reach the report are sorted byte-wise by their producer.
+
 ```ts
-interface RuleKind<C> {
-  kind: string;                 // "delegation", "ast-grep", …
-  version: string;              // goes into the report
-  configSchema: ZodType<C>;     // validates the config entry (zod 4)
-  check(ctx: RuleContext<C>): Promise<Finding[]>;
+type Severity = "blocker" | "high" | "medium" | "low" | "info";   // SEVERITY_ORDER, highest first
+type PolicyCheckCode = "CHG-002" | "DUP-001" | "CHG-003";
+const EXIT = { PASS: 0, FAIL: 1, ERROR: 2 } as const;
+
+// Source
+interface ChangedFile { path: string; status: "added" | "modified" | "deleted" | "renamed"; oldPath?: string }
+interface Snapshot { ref: string; commit: string | null; treeHash: string; dir: string }   // dir is absolute, never in the report
+
+// Facts (src/facts/ → rules, probe, score). All arrays sorted by (file, line, column, id).
+interface Loc { file: string; line: number; column: number }
+interface Span { file: string; startLine: number; endLine: number }
+type CondNode =
+  | { op: "atom"; atom: string }            // canonical atom, e.g. "Order.ready"
+  | { op: "not"; arg: CondNode }
+  | { op: "and" | "or"; args: CondNode[] }  // args sorted by canonical text
+  | { op: "const"; value: boolean };
+interface ConditionFact {
+  id: string;                    // `${file}:${line}:${column}`
+  loc: Loc; span: Span; text: string;
+  context: "if" | "return" | "ternary" | "callback" | "while" | "other";
+  inFunction: string | null;     // FunctionFact.id
+  subject: string | null;        // "o", "job.order"; null if none or ambiguous
+  fieldReads: string[];          // sorted typed field paths ("Order.hold")
+  normalized: CondNode | null;   // null when it couldn't be normalised
+  atoms: string[];               // sorted distinct atoms
+  unsupported?: string;          // why, for notChecked
 }
-interface RuleContext<C> {
-  rule: { id: string; severity: Severity; config: C };
-  base: Facts; head: Facts;     // base = empty for full scans
-  baseDir?: string; headDir: string;   // snapshot directories
-  diff: ChangedFile[];          // sorted by path
-  checked: string[];            // sorted
+interface FunctionFact {
+  id: string;                    // symbol path `${file}#${name}`, nested `${file}#outer.inner`
+  name: string; file: string; loc: Loc; span: Span; exported: boolean;
+  params: string[];              // destructured params appear as "{…}"
+  complexity: number;            // McCabe: 1 + if, ?:, case, loops, catch, &&, ||, ??
+  bodyHash: string;              // sha256 of the normalised body
 }
+interface CallFact { from: string; callee: string; resolved: boolean; loc: Loc }   // from "<file>#<module>" at top level
+interface ImportFact { file: string; specifier: string; resolved: string | null; typeOnly: boolean; names: string[] }
+interface TestFact {
+  file: string; id: string;      // `${file}#${describe path} > ${name}`
+  describePath: string[]; name: string; loc: Loc;
+  modifier: "skip" | "only" | "todo" | "fails" | null;
+  assertions: { loc: Loc; text: string; matcher: string; negated: boolean }[];
+}
+interface Facts {
+  snapshot: { ref: string; treeHash: string };
+  files: string[]; functions: FunctionFact[]; conditions: ConditionFact[];
+  calls: CallFact[]; imports: ImportFact[]; tests: TestFact[];
+}
+// emptyFacts() gives the base side of a full scan.
+
+// Findings
+interface Evidence { kind: "location" | "equivalence" | "probe" | "path" | "note"; message: string; loc?: Loc; snippet?: string }
 interface Finding {
-  rule: string; severity: "blocker" | "high" | "medium" | "low" | "info";
+  rule: string;                  // check code or convention key
+  subject?: string;              // what the instance is about, e.g. "canDispatch" (terminal: "CHG-002 canDispatch")
+  severity: Severity;
   file: string; line: number; symbol?: string;
   message: string; evidence: Evidence[];
   cost?: { sites: number };
   fix?: string;
-  fingerprint: string;          // sha256(rule + symbolPath + normCode + ordinal)
+  fingerprint: string;           // sha256(rule + symbolPath + normCode + ordinal); never the line
 }
+
+// Rules
+interface RuleInstance<C> { id: string; severity: Severity; config: C }
+interface RuleContext<C> {
+  rule: RuleInstance<C>;
+  config: AicekConfig;           // the whole head config, for cross-references
+  base: Facts; head: Facts;      // base = emptyFacts() for full scans
+  baseDir?: string; headDir: string;
+  diff: ChangedFile[];           // sorted by path
+  checked: string[];             // sorted checked set
+}
+interface RuleKind<C> {
+  kind: string; version: string;
+  configSchema: ZodType<C>;      // zod 4
+  check(ctx: RuleContext<C>): Promise<Finding[]>;
+}
+
+// Probe (CHG-003)
+interface ProbeSiteRow { site: string; direction: "allow" | "reject"; injected: string; results: Record<string, "PASS" | "FAIL"> }
+interface ProbeFailure { column: string; test: string; input: string; expected: string; actual: string }
 interface ProbeResult {
   policy: string;
-  canonicalSite: string;        // "src/orders/policy.ts:3"
-  columns: string[];            // used_by labels, config order
+  canonicalSite: string;         // "src/orders/policy.ts:3"
+  columns: string[];             // used_by labels, config order
   oneEdit: Record<string, "PASS" | "FAIL">;
-  matrix: { site: string; direction: "allow" | "reject"; injected: string; results: Record<string, "PASS" | "FAIL"> }[];
+  matrix: ProbeSiteRow[];        // sorted by site
   sitesNeeded: number; approximate: boolean;
-  failures: { column: string; test: string; input: string; expected: string; actual: string }[];
+  failures: ProbeFailure[];
 }
+
+// Report (.aicek/report.json)
+interface NotChecked { site: string; reason: string }
 interface Report {
   tool: { name: "aicek"; version: string; deps: Record<string, string> };
-  config: { path: string; hash: string; approved?: string };   // approved = --approve hash
+  config: { path: string; hash: string; approved?: string };
   input: { mode: "diff" | "at" | "tree"; base?: string; head: string; treeHash: string };
   coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };
   verdict: "PASS" | "FAIL";
   score: { base: number; head: number; delta: number; formula: string };
-  findings: Finding[];          // sorted; index + 1 = finding number
-  probes: ProbeResult[];        // printed even when there are no findings
-  notChecked: { site: string; reason: string }[];
-  decisionHash: string;         // see determinism.md; the report hash is sha256 of this file
+  findings: Finding[];           // sorted severity → file → line → rule; index + 1 = finding number
+  probes: ProbeResult[];         // printed even when there are no findings
+  notChecked: NotChecked[];
+  decisionHash: string;          // see determinism.md; the report hash is sha256 of the file
 }
 ```
+The report records the tree hash, so `patch -nX` can refuse a stale report, and every tool version that ran.
+
+Shared helpers already in place: `ConfigError` / `ToolError` (exit 2), `canonicalJson` / `canonicalHash` / `writeCanonical` (RFC 8785 + sha256), `byteCompare` / `compareFindings`, `run()` (fixed env, local bins, refuses npx), `splitCommand()` (POSIX-style, no shell), `loadConfig()`, `usedByEntries()`, `policySeverity()`.
 
 ## Dependencies
 Pin exact versions (no `^`), commit the lockfile, install with `npm ci`. `aicek/package.json` sets `"type": "module"` (execa is ESM-only).

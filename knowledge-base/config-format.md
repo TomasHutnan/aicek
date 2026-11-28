@@ -131,6 +131,17 @@ The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2
 - `fail_on`: `blocker` (default) or `high`. Severities are `blocker > high > medium > low`, plus `info` for tool notes. The same four levels as the `patch -B/-H/-M/-L` flags.
 - `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway, **as a multiset**. Three identical findings at head against two at base means one is new. No baseline file is needed for PRs; a committed `.aicek/baseline.json` for `verify at` is a later option.
 
+## Resolved in the implementation
+Decisions made while writing the schema (`aicek/src/config/schema.ts`):
+- **Config hash** is sha256 over the RFC 8785 canonical JSON of the document **as written**, before defaults. Comments, formatting and key order don't change it; any value edit does. `requires` pins the tool version, so defaults can't drift under the hash.
+- **Every object is strict:** an unknown key is a config error with its line. YAML aliases are rejected.
+- **`conventions.<name>.severity` is required;** there is no default.
+- **`builtins.test_tampering` / `gate_integrity`** accept a severity or `false` to switch the check off.
+- **`metrics.score.w_entropy`** exists, default `0` (the entropy term of [score.md](score.md)).
+- **List-form `used_by` with a glob symbol** (`#*Refund`) has no label until matching; the matched symbol name becomes the label.
+- **`experiment.requirement` must contain `$subject`.** `used_by` must not be empty.
+- **Commands** (`coverage.command`, `regression`) are split POSIX-style without a shell (`--flag="a b"` is one argument), and binaries resolve from `node_modules/.bin`; `npx` is refused.
+
 ## Changes from the draft (riskcheck.yml), and why
 | Draft | Now | Why |
 | :--- | :--- | :--- |

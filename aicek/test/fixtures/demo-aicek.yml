@@ -1,0 +1,57 @@
+version: 1
+requires: aicek 0.1.0                 # exact; another version exits 2
+language: typescript                  # selects the extractor (typescript → ts-morph)
+source:  ["src/**/*.ts"]
+tests:   ["src/**/*.spec.ts", "tests/**/*.spec.ts"]
+exclude: ["src/legacy/**"]
+
+policies:
+  canDispatch:
+    file: src/orders/policy.ts
+    used_by:
+      portal: src/portal.ts#portalDispatch
+      api:    src/api.ts#apiDispatch
+      batch:  src/batch.ts#batchDispatch
+    fix: "if (!canDispatch(order)) return reject(order)"
+
+    experiment:
+      requirement: "$subject.shippingLabel != null"
+      tests: tests/requirements/label.req.ts
+
+  canRefund:
+    file: src/payments/policy.ts
+    used_by: ["src/payments/**/*.ts#*Refund"]
+    severity: { DUP-001: blocker }
+
+conventions:
+  no-raw-sql:
+    uses: ast-grep
+    rule: rules/no-raw-sql.yml
+    severity: high
+  layers:
+    uses: dependency-cruiser
+    rule: .dependency-cruiser.cjs
+    severity: blocker
+
+metrics:
+  coverage:
+    command: "vitest run --coverage --coverage.reporter=lcov"
+    lcov: coverage/lcov.info
+  crap:
+    max: 30
+  score:
+    formula: crap_dup_sites
+    max_increase: null
+
+builtins:
+  test_tampering: blocker
+  gate_integrity: blocker
+  protected: ["Dockerfile", ".github/workflows/**"]
+
+gate:
+  fail_on: blocker
+  only_new: true
+
+output:
+  formats: [text, json, sarif]
+  dir: .aicek/

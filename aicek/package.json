@@ -1,0 +1,39 @@
+{
+  "name": "aicek",
+  "version": "0.1.0",
+  "description": "Deterministic quality gate for AI-written code",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "aicek": "bin/aicek"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "lint:arch": "depcruise src --config .dependency-cruiser.cjs"
+  },
+  "dependencies": {
+    "canonicalize": "5.1.0",
+    "commander": "15.1.0",
+    "execa": "10.2.1",
+    "picocolors": "1.1.1",
+    "picomatch": "4.0.7",
+    "ts-morph": "28.0.0",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/picomatch": "4.0.3",
+    "@types/sarif": "2.1.7",
+    "@vitest/coverage-v8": "5.1.2",
+    "dependency-cruiser": "18.9.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.2",
+    "vitest": "5.1.2"
+  }
+}
