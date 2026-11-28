@@ -40,9 +40,10 @@ Updated after every merge. Branches live in `.worktrees/`.
 | M1 W5 coverage + score | `feat/score` | **merged** (Gemini: 3 bugs fixed; COV-001 info rule added) |
 | M1 W7 builtins (TST-001, GATE-001) | `feat/builtins` | **merged** (Gemini: gate-off bypass and path canonicalisation fixed; approved change stays as an info finding) |
 | M1 W3 policy rules CHG-002, DUP-001 | `feat/policy-rules` | **merged** (matches golden findings; Gemini: 1 bug, handler attribution by label, fixed) |
-| M1 W4 probe CHG-003 | `feat/probe` | in progress |
-| M1 engine + `verify` wiring | `feat/engine` | built, not merged: all three modes and flags wired; goldens match with policy/probe masked (stubbed slots reproduce the full goldens A and B); plug in W3/W4 after they merge |
-| M1 wave 3: W4 probe | — | after W1 + W2 |
+| M1 W4 probe CHG-003 | `feat/probe` | **merged** (golden probes match for A and B; Gemini: nested-site loss and prototype-key bug fixed; B probe ≈ 2.2 s) |
+| M1 engine + `verify` wiring | `feat/engine` | **merged** (all modes and flags; goldens match with policy/probe masked) |
+| M1 plug policy rules + probe into engine, `probe --site` | `feat/integrate` | in progress (Sonnet agent) |
+| UX brief for the HTML report | — | written for the designer: [Claude doc](https://claude.ai/artifact/TS2Np9ySFeBUuSAevXv4rM) (private until shared) |
 
 **Waiting for the user (publishing):**
 - GHCR owner for the image (`<team>` in `demo/workflow.yml`), and pushing the first `v0.1.0` tag, which fills `<IMAGE_DIGEST>`.
