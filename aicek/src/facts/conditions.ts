@@ -42,6 +42,19 @@ export function condText(n: CondNode): string {
   }
 }
 
+/** Module qualifiers in atoms: `src/orders/types.ts#`, `lib/x.mjs#`. */
+const QUALIFIER = /[\w.@$/-]*\.[cm]?[jt]sx?#/g;
+
+/** `src/orders/types.ts#Order` → `Order`. */
+export function unqualify(name: string): string {
+  return name.replace(QUALIFIER, "");
+}
+
+/** condText without module qualifiers, for messages (`!Order.ready || Order.hold`). Not unique; never compare it. */
+export function displayText(n: CondNode): string {
+  return unqualify(condText(n));
+}
+
 function build(op: "and" | "or", raw: CondNode[]): CondNode {
   const identity = op === "and";
   const flat: CondNode[] = [];
@@ -200,7 +213,10 @@ function sideEffect(e: Node): string | null {
   let found = sideEffectOf(e);
   if (found) return found;
   e.forEachDescendant((d, trav) => {
-    if (isFunctionNode(d)) return trav.skip();
+    if (isFunctionNode(d)) {
+      trav.skip();
+      return undefined;
+    }
     found = sideEffectOf(d);
     if (found) trav.stop();
     return undefined;
@@ -220,15 +236,15 @@ function topFunction(n: Node): Node | undefined {
   return top;
 }
 
-/** The root identifier of an assignment target (`o`, `o.a.b`, `o[k]`), if any. */
+/** The root of an access chain (`o`, `o.a.b`, `o[k]`, `this.x`): an identifier or `this`, if any. */
 function targetRoot(t: Node): Node | undefined {
   let cur = unwrap(t);
   while (Node.isPropertyAccessExpression(cur) || Node.isElementAccessExpression(cur)) cur = unwrap(cur.getExpression());
-  return Node.isIdentifier(cur) ? cur : undefined;
+  return Node.isIdentifier(cur) || cur.getKind() === SyntaxKind.ThisKeyword ? cur : undefined;
 }
 
-/** Identifiers written by an assignment-like node (destructuring targets included). */
-function writtenIdentifiers(n: Node): Node[] {
+/** Roots written by an assignment-like node (destructuring targets included). */
+function writtenRoots(n: Node): Node[] {
   let target: Node | undefined;
   if (Node.isBinaryExpression(n) && SIDE_EFFECT_OPS.has(n.getOperatorToken().getKind())) target = n.getLeft();
   else if (
@@ -249,47 +265,106 @@ function writtenIdentifiers(n: Node): Node[] {
   return root ? [root] : [];
 }
 
-const stableCache = new WeakMap<ts.Node, boolean>();
+/** Roots a call may mutate: every argument chain and the method receiver (`f(o)`, `o.reset()`, `new X(o)`). */
+function passedRoots(n: Node): Node[] {
+  if (!Node.isCallExpression(n) && !Node.isNewExpression(n)) return [];
+  const out: Node[] = [];
+  for (const a of n.getArguments()) {
+    const r = targetRoot(a);
+    if (r) out.push(r);
+  }
+  const callee = unwrap(n.getExpression());
+  if (Node.isPropertyAccessExpression(callee) || Node.isElementAccessExpression(callee)) {
+    const r = targetRoot(callee.getExpression());
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+/** Primitive values can't be mutated through a call. */
+function isPrimitive(n: Node): boolean {
+  const t = n.getType();
+  return (
+    t.isString() || t.isNumber() || t.isBoolean() || t.isBooleanLiteral() || t.isStringLiteral() ||
+    t.isNumberLiteral() || t.isNull() || t.isUndefined() || t.isBigInt() || t.isBigIntLiteral()
+  );
+}
+
+const stableCache = new Map<string, boolean>();
 
 /**
- * True when nothing in the declaration's scope writes to the binding or through it
- * (`x = …`, `x++`, `x.f = …`, `for (x of …)`). Calls that mutate are not seen (declared limit).
+ * True when nothing in the scope (outside `except`) writes to the binding or through it
+ * (`x = …`, `x++`, `x.f = …`, `for (x of …)`) and, for objects, nothing passes it to a call or
+ * calls a method on it (`mutate(x)`, `x.reset()`), since that may mutate it.
+ * `this` is a binding too: its scope is the nearest non-arrow function.
  */
-function isStableBinding(decl: Node): boolean {
-  const cached = stableCache.get(decl.compilerNode);
+function isStableRoot(decl: Node, except?: Node): boolean {
+  const key = `${declId(decl)}:${except ? declId(except) : ""}`;
+  const cached = stableCache.get(key);
   if (cached !== undefined) return cached;
-  let stable = true;
-  if (Node.isParameterDeclaration(decl) || Node.isVariableDeclaration(decl) || Node.isBindingElement(decl)) {
-    const scope = owningFunction(decl) ?? decl.getSourceFile();
+  let matches: ((n: Node) => boolean) | undefined;
+  let scope: Node | undefined;
+  let primitive = false;
+  if (decl.getKind() === SyntaxKind.ThisKeyword) {
+    scope = decl.getFirstAncestor((a) => isFunctionNode(a) && !Node.isArrowFunction(a)) ?? decl.getSourceFile();
+    matches = (n) => n.getKind() === SyntaxKind.ThisKeyword;
+  } else if (Node.isParameterDeclaration(decl) || Node.isVariableDeclaration(decl) || Node.isBindingElement(decl)) {
     const nameNode = decl.getNameNode();
     const sym = Node.isIdentifier(nameNode) ? nameNode.getSymbol() : undefined;
-    if (!sym) stable = false;
-    else
-      scope.forEachDescendant((d, trav) => {
-        if (writtenIdentifiers(d).some((w) => w.getSymbol() === sym)) {
-          stable = false;
-          trav.stop();
-        }
-      });
+    if (sym) {
+      scope = owningFunction(decl) ?? decl.getSourceFile();
+      matches = (n) => Node.isIdentifier(n) && n.getSymbol() === sym;
+      primitive = isPrimitive(nameNode);
+    }
+  } else {
+    stableCache.set(key, true); // imports, functions, classes, enums
+    return true;
   }
-  stableCache.set(decl.compilerNode, stable);
+  let stable = matches !== undefined && scope !== undefined;
+  if (stable && scope && matches) {
+    const m = matches;
+    scope.forEachDescendant((d, trav) => {
+      if (except && d === except) {
+      trav.skip();
+      return undefined;
+    }
+      if (writtenRoots(d).some(m) || (!primitive && passedRoots(d).some(m))) {
+        stable = false;
+        trav.stop();
+      }
+      return undefined;
+    });
+  }
+  stableCache.set(key, stable);
   return stable;
 }
 
-/** Every binding the expression reads is stable, so substituting it at a later use is sound. */
+function isStableBinding(decl: Node, except?: Node): boolean {
+  return isStableRoot(decl, except);
+}
+
+/**
+ * Every binding the expression reads (and `this`) is stable, so substituting it at a later use is
+ * sound. Writes and calls inside the initializer itself happen before the value is fixed, so they don't count.
+ */
 function isUnfoldable(init: Node): boolean {
   const own = new Set<ts.Node>();
   init.forEachDescendant((d) => {
     if (Node.isParameterDeclaration(d) || Node.isVariableDeclaration(d) || Node.isBindingElement(d)) own.add(d.compilerNode);
   });
-  const ids = Node.isIdentifier(init) ? [init] : init.getDescendantsOfKind(SyntaxKind.Identifier);
-  for (const id of ids) {
+  const all = [init, ...init.getDescendants()];
+  for (const id of all) {
+    if (id.getKind() === SyntaxKind.ThisKeyword) {
+      if (!isStableRoot(id, init)) return false;
+      continue;
+    }
+    if (!Node.isIdentifier(id)) continue;
     const p = id.getParent();
     if ((Node.isPropertyAccessExpression(p) && p.getNameNode() === id) || (Node.isPropertyAssignment(p) && p.getNameNode() === id))
       continue;
     const decl = id.getSymbol()?.getDeclarations()[0];
     if (!decl || own.has(decl.compilerNode)) continue;
-    if (!isStableBinding(decl)) return false;
+    if (!isStableBinding(decl, init)) return false;
   }
   return true;
 }
@@ -310,14 +385,17 @@ function constAlias(id: Identifier): VariableDeclaration | undefined {
   return decl;
 }
 
-/** Name of a project-declared named type (interface, class, alias, enum), or null. */
-function namedType(e: Node): string | null {
+/**
+ * A project-declared named type (interface, class, alias, enum, namespace), qualified by its
+ * declaring file (`src/orders/types.ts#Order`) so same-named types never share atoms; or null.
+ */
+function namedType(e: Node, rel: RelPath): string | null {
   let t = e.getType();
   if (t.isNullable()) t = t.getNonNullableType();
   if (t.isUnion() || t.isIntersection()) return null;
   const sym = t.getAliasSymbol() ?? t.getSymbol();
   if (!sym) return null;
-  const ok = sym.getDeclarations().some(
+  const decl = sym.getDeclarations().find(
     (d) =>
       !d.getSourceFile().isDeclarationFile() &&
       (Node.isInterfaceDeclaration(d) ||
@@ -326,7 +404,9 @@ function namedType(e: Node): string | null {
         Node.isEnumDeclaration(d) ||
         Node.isModuleDeclaration(d)),
   );
-  return ok ? sym.getName() : null;
+  if (!decl) return null;
+  const file = rel(decl.getSourceFile());
+  return file === null ? null : `${file}#${sym.getName()}`;
 }
 
 const localsCache = new WeakMap<ts.Node, ts.Node[]>();
@@ -435,7 +515,8 @@ class Normalizer {
     if (Node.isPropertyAccessExpression(e))
       return `${this.receiverKey(e.getExpression())}${e.hasQuestionDotToken() ? "?." : "."}${e.getName()}`;
     if (e.getKind() === SyntaxKind.ThisKeyword) return "this";
-    return `x:${compactText(e)}`;
+    // A call or other computed receiver (`next().ready`) is its own receiver at every occurrence.
+    return `x${declId(e)}`;
   }
 
   private placeholder(type: string, key: string): string {
@@ -559,7 +640,7 @@ class Normalizer {
       case SyntaxKind.NullKeyword:
         return lit("null");
       case SyntaxKind.ThisKeyword: {
-        const t = namedType(e);
+        const t = namedType(e, this.rel);
         return plain(t ? this.placeholder(t, "this") : "this");
       }
     }
@@ -656,15 +737,15 @@ class Normalizer {
           return { text: this.property(holder.getInitializerOrThrow(), prop, false), literal: false };
         // A destructured parameter (`{ ready, hold }: Order`) is one receiver without a subject.
         if (Node.isParameterDeclaration(holder) && isStableBinding(decl)) {
-          const t = namedType(pattern);
+          const t = namedType(pattern, this.rel);
           this.destructured = true;
-          if (t) this.fieldReads.add(`${t}.${prop}`);
+          if (t) this.fieldReads.add(`${unqualify(t)}.${prop}`);
           return { text: `${this.placeholder(t ?? "$", `p${declId(pattern)}`)}.${prop}`, literal: false };
         }
       }
     }
     if (decl && (Node.isParameterDeclaration(decl) || Node.isVariableDeclaration(decl) || Node.isBindingElement(decl)) && owningFunction(decl)) {
-      const t = namedType(id);
+      const t = namedType(id, this.rel);
       if (t) return { text: this.placeholder(t, this.receiverKey(id)), literal: false };
       return { text: `$${localIndex(decl.getNameNode())}`, literal: false };
     }
@@ -677,11 +758,11 @@ class Normalizer {
     const dot = optional ? "?." : ".";
     const rootDecl = Node.isIdentifier(r) ? r.getSymbol()?.getDeclarations()[0] : undefined;
     const isStatic = rootDecl !== undefined && isStaticDecl(rootDecl);
-    const t = isStatic ? null : namedType(r);
+    const t = isStatic ? null : namedType(r, this.rel);
     const base = t === null ? this.render(r).text : "";
     if (t !== null || /^\$\d+$/.test(base)) {
       const key = this.receiverKey(r);
-      if (t !== null) this.fieldReads.add(`${t}.${name}`);
+      if (t !== null) this.fieldReads.add(`${unqualify(t)}.${name}`);
       if (!this.subjects.has(key)) this.subjects.set(key, compactText(r));
       return `${this.placeholder(t ?? "$", key)}${dot}${name}`;
     }

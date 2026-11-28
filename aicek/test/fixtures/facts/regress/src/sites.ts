@@ -67,3 +67,57 @@ export async function rootEffects(a: boolean, b: boolean, f: () => Promise<boole
 export function defaults(o: Order): boolean {
   return checkA(o) && checkB(o);
 }
+
+// round 2 -------------------------------------------------------------------
+
+declare function mutate(o: Order): void;
+declare function next(): Order;
+
+// 1. passing a binding to a call, or calling a method on it, may mutate it
+export function passedToCall(o: Order): boolean {
+  const r = o.ready;
+  mutate(o);
+  return r;
+}
+export class Holder {
+  constructor(public order: Order) {}
+  reset(): void {
+    this.order = next();
+  }
+  // 2. `this` is a binding root
+  viaThis(): boolean {
+    const r = this.order.ready;
+    this.order = next();
+    return r;
+  }
+  viaThisCall(): boolean {
+    const r = this.order.ready;
+    this.reset();
+    return r;
+  }
+  thisStable(): boolean {
+    const r = this.order.ready;
+    return r;
+  }
+}
+
+// 4. a computed receiver is a new receiver at every occurrence
+export function twoCalls(): boolean {
+  return next().ready && !next().hold;
+}
+export function oneCall(): boolean {
+  const n = next();
+  return n.ready && !n.hold;
+}
+
+// nested functions don't end the scan early
+export function nestedThenEffect(o: Order, xs: number[]): boolean {
+  const r = o.ready;
+  xs.forEach((x) => x + 1);
+  o = next();
+  return r;
+}
+export function nestedComplexity(xs: number[]): number {
+  const inner = (x: number) => (x > 0 ? 1 : 0);
+  return xs.length > 0 && xs[0] !== undefined ? inner(xs[0]) : 0;
+}

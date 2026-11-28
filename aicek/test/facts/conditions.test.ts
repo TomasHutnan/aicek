@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ATOM_CAP, canonicalize, condText, equivalent, negate } from "../../src/facts/conditions.js";
+import { ATOM_CAP, canonicalize, condText, displayText, equivalent, negate } from "../../src/facts/conditions.js";
 import type { CondNode } from "../../src/types.js";
 import { condIn, condsIn, factsOf } from "./helpers.js";
 
@@ -39,12 +39,14 @@ describe("CondNode algebra", () => {
   });
 
   it("negate gives the canonical negation", () => {
-    expect(negate(and(a("Order.ready"), not(a("Order.hold"))))).toEqual(or(not(a("Order.ready")), a("Order.hold")));
+    expect(negate(and(a("src/types.ts#Order.ready"), not(a("src/types.ts#Order.hold"))))).toEqual(or(not(a("src/types.ts#Order.ready")), a("src/types.ts#Order.hold")));
   });
 
   it("renders readable text", () => {
-    expect(condText(canonicalize(or(not(a("Order.ready")), a("Order.hold"))))).toBe("!Order.ready || Order.hold");
-    expect(condText(not(a('Order.status === "READY"')))).toBe('!(Order.status === "READY")');
+    const reject = canonicalize(or(not(a("src/types.ts#Order.ready")), a("src/types.ts#Order.hold")));
+    expect(condText(reject)).toBe("!src/types.ts#Order.ready || src/types.ts#Order.hold");
+    expect(displayText(reject)).toBe("!Order.ready || Order.hold");
+    expect(displayText(not(a('src/types.ts#Order.status === "READY"')))).toBe('!(Order.status === "READY")');
     expect(condText(and(or(a("x"), a("y")), a("z")))).toBe("(x || y) && z");
   });
 
@@ -69,10 +71,10 @@ describe("normalising source conditions", () => {
   const canDispatch = () => norm(`${P}canDispatch`);
 
   it("types attribute paths through the checker", () => {
-    expect(canDispatch()).toEqual(and(not(a("Order.hold")), a("Order.ready")));
+    expect(canDispatch()).toEqual(and(not(a("src/types.ts#Order.hold")), a("src/types.ts#Order.ready")));
     const c = condIn(factsOf("conds"), `${P}canDispatch`);
     expect(c.fieldReads).toEqual(["Order.hold", "Order.ready"]);
-    expect(c.atoms).toEqual(["Order.hold", "Order.ready"]);
+    expect(c.atoms).toEqual(["src/types.ts#Order.hold", "src/types.ts#Order.ready"]);
     expect(c.subject).toBe("o");
     expect(c.context).toBe("return");
   });
@@ -87,8 +89,8 @@ describe("normalising source conditions", () => {
   it("canonicalises !== into the negation of ===, and puts literals on the right", () => {
     const ne = norm(`${S}statusNotReady`);
     const eq = norm(`${S}statusReadyFlipped`);
-    expect(eq).toEqual(a('Order.status === "READY"'));
-    expect(ne).toEqual(not(a('Order.status === "READY"')));
+    expect(eq).toEqual(a('src/types.ts#Order.status === "READY"'));
+    expect(ne).toEqual(not(a('src/types.ts#Order.status === "READY"')));
     expect(equivalent(ne, negate(eq))).toBe(true);
     expect(equivalent(eq, norm(`${P}isReadyStatus`))).toBe(true);
   });
@@ -109,21 +111,21 @@ describe("normalising source conditions", () => {
 
   it("canonicalises comparisons and null checks", () => {
     const fn = `${S}comparisons`;
-    expect(norm(fn, 0)).toEqual(not(a("Order.qty < 10")));
+    expect(norm(fn, 0)).toEqual(not(a("src/types.ts#Order.qty < 10")));
     expect(norm(fn, 1)).toEqual(norm(fn, 0));
-    expect(norm(fn, 2)).toEqual(a("10 < Order.qty"));
+    expect(norm(fn, 2)).toEqual(a("10 < src/types.ts#Order.qty"));
     expect(norm(fn, 3)).toEqual(norm(fn, 2));
     expect(norm(fn, 4)).toEqual(negate(norm(fn, 2)));
-    expect(norm(fn, 5)).toEqual(not(a("Order.shippingLabel == null")));
+    expect(norm(fn, 5)).toEqual(not(a("src/types.ts#Order.shippingLabel == null")));
     expect(norm(fn, 6)).toEqual(norm(fn, 5));
   });
 
   it("folds constants, including const-bound flags", () => {
     const fn = `${S}folding`;
-    expect(norm(fn, 0)).toEqual(a("Order.ready"));
-    expect(norm(fn, 1)).toEqual(a("Order.ready"));
+    expect(norm(fn, 0)).toEqual(a("src/types.ts#Order.ready"));
+    expect(norm(fn, 1)).toEqual(a("src/types.ts#Order.ready"));
     expect(norm(fn, 2)).toEqual(F);
-    expect(norm(fn, 3)).toEqual(a("Order.ready"));
+    expect(norm(fn, 3)).toEqual(a("src/types.ts#Order.ready"));
   });
 
   it("detects contexts", () => {
@@ -143,7 +145,7 @@ describe("normalising source conditions", () => {
   it("keeps different receivers of one type apart, with no subject", () => {
     const c = condIn(factsOf("conds"), `${S}mixedSubjects`);
     expect(c.subject).toBeNull();
-    expect(c.normalized).toEqual(and(not(a("Order#2.hold")), a("Order#1.ready")));
+    expect(c.normalized).toEqual(and(not(a("src/types.ts#Order#2.hold")), a("src/types.ts#Order#1.ready")));
     expect(equivalent(c.normalized!, canDispatch())).toBe(false);
     expect(c.fieldReads).toEqual(["Order.hold", "Order.ready"]);
   });
