@@ -17,8 +17,10 @@
     "lint:arch": "depcruise src --config .dependency-cruiser.cjs"
   },
   "dependencies": {
+    "@ast-grep/cli": "0.51.1",
     "canonicalize": "5.1.0",
     "commander": "15.1.0",
+    "dependency-cruiser": "18.9.0",
     "execa": "10.2.1",
     "picocolors": "1.1.1",
     "picomatch": "4.0.7",
@@ -31,7 +33,6 @@
     "@types/picomatch": "4.0.3",
     "@types/sarif": "2.1.7",
     "@vitest/coverage-v8": "5.1.2",
-    "dependency-cruiser": "18.9.0",
     "tsx": "4.23.15",
     "typescript": "6.0.2",
     "vitest": "5.1.2"

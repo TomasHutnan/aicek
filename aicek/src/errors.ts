@@ -14,3 +14,12 @@ export class ConfigError extends Error {
 export class ToolError extends Error {
   override readonly name = "ToolError";
 }
+
+/**
+ * A rule could not run on this input (tool missing, rule file unreadable or invalid, output unparseable).
+ * The engine records one `notChecked` entry with this message; the verdict is not affected
+ * (declare limits instead of guessing).
+ */
+export class NotCheckedError extends Error {
+  override readonly name = "NotCheckedError";
+}
