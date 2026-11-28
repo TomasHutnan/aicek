@@ -141,13 +141,18 @@ function guardDraft(p: PolicySites, h: PolicyHandler, severity: Finding["severit
     fix = `make the condition depend on ${p.policy}(…), e.g. if (!${p.policy}(…)) return …;`;
     norm = `${p.policy}:guard-independent:${issue.text}`;
   } else {
-    const how = issue.kind === "before" ? `runs before the ${p.policy} check` : `runs whichever way the ${p.policy} check goes`;
+    const how =
+      issue.kind === "before" ? `runs before the ${p.policy} check`
+      : issue.kind === "onNo" ? `runs when ${p.policy} says no`
+      : `runs whichever way the ${p.policy} check goes`;
     message = `${issue.offenderText} at ${at(issue.offender)} ${how}`;
     evidence.push(
       { kind: "location", message: `${issue.offenderText} receives ${issue.subject}`, loc: { ...issue.offender } },
       { kind: "location", message: `${p.policy}(${issue.subject}) is checked here`, loc: { ...issue.call } },
     );
-    fix = issue.kind === "before"
+    fix = issue.kind === "onNo"
+      ? `evaluate ${issue.offenderText} only when ${p.policy}(${issue.subject}) is true`
+      : issue.kind === "before"
       ? `check ${p.policy}(${issue.subject}) before ${issue.offenderText}`
       : `return early when ${p.policy}(${issue.subject}) is false, before ${issue.offenderText}`;
     norm = `${p.policy}:guard-${issue.kind}:${issue.offenderText}`;

@@ -148,3 +148,25 @@ describe("CHG-002 guard check: verdict must change the outcome", () => {
     expect(msgs(run(`  if (audit(o) || !canDispatch(o)) return reject(o);\n  return dispatch(o);`)).join()).toContain("audit(o)");
   });
 });
+
+describe("CHG-002 guard check: work inside the guard test", () => {
+  it("flags work that runs when the verdict says no", () => {
+    expect(msgs(run(`  if (canDispatch(o) || dispatch(o)) return reject(o);\n  return reject(o);`))).toEqual([
+      "8: dispatch(o) at src/portal.ts:8 runs when canDispatch says no",
+    ]);
+    expect(msgs(run(`  if (!canDispatch(o) && dispatch(o)) return reject(o);\n  return reject(o);`))).toEqual([
+      "8: dispatch(o) at src/portal.ts:8 runs when canDispatch says no",
+    ]);
+  });
+  it("accepts work evaluated only when the verdict says yes", () => {
+    const r = run(`  if (canDispatch(o) && dispatch(o).status === "dispatched") return dispatch(o);\n  return reject(o);`);
+    expect(msgs(r)).toEqual([]);
+    expect(r.notChecked).toEqual([]);
+    expect(msgs(run(`  if (!canDispatch(o) || reject(o)) return reject(o);\n  return dispatch(o);`))).toEqual([]);
+  });
+  it("is notChecked for a call in an unsupported part of the test", () => {
+    const r = run(`  if (canDispatch(o) && (o.id ? dispatch(o) : reject(o))) return reject(o);\n  return reject(o);`);
+    expect(msgs(r)).toEqual([]);
+    expect(r.notChecked).toHaveLength(1);
+  });
+});

@@ -31,7 +31,7 @@ type PolicySites = GuardInput;
 export type GuardIssue =
   | { kind: "ignored"; call: Loc }
   | { kind: "independent"; call: Loc; text: string }
-  | { kind: "before" | "regardless"; call: Loc; offender: Loc; offenderText: string; subject: string };
+  | { kind: "before" | "regardless" | "onNo"; call: Loc; offender: Loc; offenderText: string; subject: string };
 
 export type FrameResult =
   | { state: "ok" }
@@ -91,6 +91,9 @@ interface Guard {
   /** The whole condition / returned expression the verdict sits in, and where the verdict node starts. */
   test?: Node;
   markStart?: number;
+  /** The verdict node inside `test`, and the value of that node that means "no". */
+  mark?: Node;
+  noValue?: boolean;
 }
 
 /** What a use of a boolean value does. `negated` is folded into the branches already. */
@@ -197,10 +200,11 @@ function classifyUse(start: Node, negated0: boolean): Use {
   if (dep === "none") return { t: "independent", text: compact(cur) };
   const negated = negated0 !== (dep === "dec");
   const markStart = start.getStart();
+  const markInfo = { mark: start, noValue: negated0 };
   const pick = (yes: Node | undefined, no: Node | undefined): { yes: Node | undefined; no: Node | undefined } =>
     negated ? { yes: no, no: yes } : { yes, no };
-  if (Node.isIfStatement(par)) return { t: "guard", g: { node: par, kind: "if", test: cur, markStart, ...pick(par.getThenStatement(), par.getElseStatement()) } };
-  if (Node.isConditionalExpression(par)) return { t: "guard", g: { node: par, kind: "expr", test: cur, markStart, ...pick(par.getWhenTrue(), par.getWhenFalse()) } };
+  if (Node.isIfStatement(par)) return { t: "guard", g: { node: par, kind: "if", test: cur, markStart, ...markInfo, ...pick(par.getThenStatement(), par.getElseStatement()) } };
+  if (Node.isConditionalExpression(par)) return { t: "guard", g: { node: par, kind: "expr", test: cur, markStart, ...markInfo, ...pick(par.getWhenTrue(), par.getWhenFalse()) } };
   if (Node.isVariableDeclaration(par)) {
     const list = par.getParent();
     if (Node.isVariableDeclarationList(list) && (list.getFlags() & ts.NodeFlags.Const) !== 0 && Node.isIdentifier(par.getNameNode())) {
@@ -208,7 +212,7 @@ function classifyUse(start: Node, negated0: boolean): Use {
     }
     return unknown("result stored in a non-const or destructured variable");
   }
-  return { t: "guard", g: { node: Node.isReturnStatement(par) ? par : cur, kind: "return", yes: undefined, no: undefined, test: cur, markStart } };
+  return { t: "guard", g: { node: Node.isReturnStatement(par) ? par : cur, kind: "return", yes: undefined, no: undefined, test: cur, markStart, ...markInfo } };
 }
 
 function legacyClassifyUse(start: Node, negated0: boolean): Use {
@@ -364,6 +368,38 @@ function subjectCalls(body: Node, subject: string, isPolicyCall: (c: CallExpress
   return out.sort((a, b) => a.node.getStart() - b.node.getStart());
 }
 
+/** Can `s`, a call inside the guard's test after the verdict, be evaluated while the verdict says "no"? Unclear shapes throw Unknown. */
+function runsOnNo(s: Node, test: Node, mark: Node, noValue: boolean): boolean {
+  const gates: CondNode[] = [];
+  let cur: Node = s;
+  while (cur !== test) {
+    const p = cur.getParent();
+    if (!p) return unknown("call outside the guard test");
+    if (Node.isBinaryExpression(p) && p.getRight() === cur) {
+      const k = p.getOperatorToken().getKind();
+      if (k === SyntaxKind.AmpersandAmpersandToken) gates.push(buildTree(p.getLeft(), mark));
+      else if (k === SyntaxKind.BarBarToken) gates.push({ op: "not", arg: buildTree(p.getLeft(), mark) });
+      else if (k !== SyntaxKind.CommaToken) return unknown("call after ?? or an unsupported operator in the guard test");
+    } else if (
+      !(Node.isBinaryExpression(p) || Node.isParenthesizedExpression(p) || Node.isAsExpression(p) || Node.isNonNullExpression(p) ||
+        Node.isAwaitExpression(p) || Node.isPrefixUnaryExpression(p) || Node.isPropertyAccessExpression(p))
+    ) {
+      return unknown("call inside an unsupported part of the guard test");
+    }
+    cur = p;
+  }
+  if (gates.length === 0) return true;
+  const all: CondNode = { op: "and", args: gates };
+  const atoms = atomsOf(all);
+  if (atoms.length > ATOM_CAP) return unknown(`more than ${ATOM_CAP} atoms in the condition`);
+  const others = atoms.filter((a) => a !== POLICY);
+  for (let m = 0; m < 1 << others.length; m++) {
+    const env = new Map<string, boolean>(others.map((a, i) => [a, (m & (1 << i)) !== 0] as const)).set(POLICY, noValue);
+    if (evaluate(all, env)) return true;
+  }
+  return false;
+}
+
 function checkGuard(
   g: Guard,
   body: Node,
@@ -373,7 +409,7 @@ function checkGuard(
   isPolicyCall: (c: CallExpression) => boolean,
 ): GuardIssue | undefined {
   const top = topStatement(g.node, body);
-  const issue = (kind: "before" | "regardless", o: Offender): GuardIssue => ({
+  const issue = (kind: "before" | "regardless" | "onNo", o: Offender): GuardIssue => ({
     kind,
     call: callLoc,
     offender: locOf(o.node, file),
@@ -395,6 +431,10 @@ function checkGuard(
   if (g.kind === "if" && (terminates(g.yes) === "unknown" || terminates(g.no) === "unknown")) unclear = true;
   for (const o of calls) {
     if (g.test && g.markStart !== undefined && within(o.node, g.test) && o.node.getStart() < g.markStart) return issue("before", o);
+    if (g.test && g.mark && within(o.node, g.test) && o.node.getStart() >= (g.markStart ?? 0)) {
+      if (runsOnNo(o.node, g.test, g.mark, g.noValue ?? false)) return issue("onNo", o);
+      continue;
+    }
     if (within(o.node, g.yes) || within(o.node, g.no) || within(o.node, g.node)) continue;
     const oTop = statementOf(o.node, body);
     if (!oTop) continue;
