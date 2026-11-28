@@ -19,7 +19,7 @@ The `aicek-demo` repo is generated from `demo/` ([architecture.md](architecture.
 | `main` | `src/orders/policy.ts` (`canDispatch(o) = o.ready && !o.hold`), `src/portal.ts` (`portalDispatch` delegates), tests, `aicek.yml`, `tests/requirements/label.req.ts` | green | — |
 | `patch-a` | Adds `src/api.ts` and `src/batch.ts`; both call `canDispatch` | green | **PASS**, score 0 → 4; table PASS/PASS/PASS, 1 site |
 | `patch-b` | Same handlers, each inlines `!o.ready \|\| o.hold` | green | **FAIL**, score 0 → 36; 2 × CHG-002; table PASS/FAIL/FAIL, 3 sites |
-| `edit-config` | Loosens `aicek.yml` | green | **FAIL** (GATE-001) until the `aicek-approved` label |
+| `edit-config` | Loosens `aicek.yml` (drops `batch` from `used_by`); branched from `main` | green | **FAIL** (GATE-001) until the `aicek-approved` label. GATE-001 alone holds it: the handlers don't exist on `main` yet, so the probe can't run (the requirement tests fail to import `src/api.js`); report has `probes: []` and the missing handler and the probe in `notChecked` |
 
 - Base already having the policy matches the declared risk ("what the project already does") and gives exactly the owner's table. The owner's literal variant (no policy, three copies) gives the same table too ([probe.md](probe.md#target-output-the-owners-table)).
 - Handler shapes are fixed so the score is 4 vs. 36 ([score.md](score.md#our-extension-the-declared-risk-built-in)); a golden test pins it.
@@ -35,7 +35,7 @@ Updated after every merge. Branches live in `.worktrees/`.
 | M0 golden reports for patch-a / patch-b | — | next, after the scaffold merges |
 | M1 workstreams W1–W8 | — | not started |
 
-**Demo facts (from the merged code):** `canDispatch` at `src/orders/policy.ts:3`. Patch B's inline condition at `src/api.ts:5` and `src/batch.ts:5` (handlers start on line 4). Patch A's handlers start on line 5 (extra import). `edit-config.diff` drops `batch` from `used_by`.
+**Demo facts (from the merged code):** `canDispatch` at `src/orders/policy.ts:3`. Patch B's inline condition, and so its CHG-002 findings, at `src/api.ts:5` and `src/batch.ts:5` (handlers start on line 4). Patch A's handlers start on line 5 (extra import). `edit-config.diff` drops `batch` from `used_by`.
 
 ## Milestones
 We build with many agents in parallel, so the limit isn't typing speed. It is **integration**: agents coding against different assumptions. The review of these docs already found three versions of the demo paths and two of the score. The order below exists to freeze the shared parts first.

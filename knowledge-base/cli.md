@@ -51,17 +51,17 @@ Patch B on the demo repo. Paths and numbers match [roadmap.md](roadmap.md#demo-s
 aicek verify main..patch-b            aicek.yml@a3f9  aicek 0.1.0
 FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low
 
-#1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch)             fp 7c1e…
+#1 BLOCKER  CHG-002 canDispatch  src/api.ts:5 (apiDispatch)             fp 7c1e…
    handler does not use the shared canDispatch
-   why:  inline `!o.ready || o.hold` (src/api.ts:5) ≡ ¬canDispatch (src/orders/policy.ts:3)
+   why:  inline `!o.ready || o.hold` ≡ ¬canDispatch (src/orders/policy.ts:3)
    cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
    fix:  if (!canDispatch(o)) return reject(o)
-#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:4 (batchDispatch)   … same rule   fp 41ad…
+#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:5 (batchDispatch)   … same rule   fp 41ad…
 
 Probe canDispatch (one edit at src/orders/policy.ts:3)
            Portal  API   Batch  sites needed
            PASS    FAIL  FAIL   3
-   API accepted an order without a label (expected reject)   tests/requirements/label.req.ts:14
+   API accepted an order without a label (expected reject)   tests/requirements/label.req.ts:17
 
 score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
 next:  ./aicek patch -B      or   ./aicek patch -n1
