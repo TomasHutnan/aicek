@@ -11,6 +11,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { Node, Project, SyntaxKind, ts, type SourceFile } from "ts-morph";
 import { conditionSite, normalizeCondition, otherSite } from "../facts/conditions.js";
+import { compactText } from "../facts/text.js";
 import type { CondContext } from "../types.js";
 import { byteCompare } from "../util/sort.js";
 
@@ -240,6 +241,15 @@ function readsDestructuredParam(cond: Node): boolean {
   );
 }
 
+/** The subject as written in the source (`a ?? b`), given the normaliser's compact form (`a??b`). */
+function subjectText(cond: Node, compact: string): string {
+  for (const n of [cond, ...cond.getDescendants()]) {
+    if (n.getText() === compact) return compact;
+    if (Node.isExpression(n) && compactText(n) === compact) return n.getText();
+  }
+  return compact;
+}
+
 // ---------------------------------------------------------------------------
 // Injector
 // ---------------------------------------------------------------------------
@@ -327,13 +337,14 @@ export class Injector {
     if (a.subject === null) {
       return fail(readsDestructuredParam(cond) ? "no subject: destructured parameter" : "no subject: the condition reads no single receiver");
     }
+    const subject = subjectText(cond, a.subject);
     const inFunction = functionPath(cond);
     const dir = detectDirection(cond, loc.context, policyFunction);
     if (dir.direction === null) return fail(dir.why);
 
     const original = cond.getText();
-    const injected = injectedText(original, dir.direction, bindRequirement(requirement, a.subject));
-    return { ok: true, site, key, direction: dir.direction, subject: a.subject, original, injected, inFunction };
+    const injected = injectedText(original, dir.direction, bindRequirement(requirement, subject));
+    return { ok: true, site, key, direction: dir.direction, subject, original, injected, inFunction };
   }
 
   /** Errors of a file as a multiset of `code:message` (positions shift with an edit). */
