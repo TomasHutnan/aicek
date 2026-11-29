@@ -88,6 +88,13 @@ ci:
   pr_comment: always                 # always | on-failure | never
   sarif_upload: true
   annotations: false                 # ::error/::warning workflow commands from verify
+
+# 8. RECONFIG: advisory only. Proposals and near-misses `aicek reconfig` should stop showing.
+#    Written by `aicek reconfig --dismiss <id>... --reason "<text>"`; never read by verify.
+reconfig:
+  dismissed:
+    - id: near-miss:3f9a1c0b7d2e
+      reason: sort comparators, not a business rule
 ```
 
 ## Field reference
@@ -176,6 +183,15 @@ Everything is optional; omitted keys take the defaults in the example. **Output 
 
 **Precedence:** CLI flags, then `aicek.yml`, then the defaults above. `--format` replaces `output.formats`; `--color` / `--no-color` replace `terminal.color`; `--annotations` / `--no-annotations` replace `ci.annotations`. `terminal.color: always` beats `NO_COLOR`; an explicit choice wins over the environment hint.
 
+### `reconfig`
+Optional. Dismissals for `aicek reconfig` ([reconfig.md](reconfig.md#dismissing)). **Advisory only: `verify` never reads it.**
+
+| Key | Meaning |
+| :--- | :--- |
+| `dismissed` | List of `{id, reason}`, default empty. `id` is a proposal id (`policy:<name>`, `convention:<key>`, `experiment:<policy>`) or a near-miss id (`near-miss:<hex>`). `reason` is required and non-empty. Every object is strict; a duplicate `id` is a config error (exit 2) pointing at the second entry's line. `--dismiss` appends and keeps the list sorted by `id` |
+
+**Verdict and hash (decision):** `reconfig` is **excluded from the config hash**, so adding or removing a dismissal changes neither `report.json` (`config.hash` included) nor the decision hash. It cannot hide anything from `verify`: a dismissal only mutes what a later `reconfig` prints. **GATE-001** still protects `aicek.yml`, so a PR that adds a dismissal is held and reviewed like any config change (the raw diff shows the added `reconfig.dismissed` item with its reason); only the approval hash no longer depends on it.
+
 ### `ci`
 Switches for the CI integration. The CLI does not post comments or upload anything itself; the workflow reads these values with `aicek config --github-output` ([cli.md](cli.md#aicek-config)) and branches on them.
 
@@ -189,12 +205,12 @@ Switches for the CI integration. The CLI does not post comments or upload anythi
 
 **Which config the workflow trusts:** the demo workflow reads `ci.*` from the **base** branch's `aicek.yml` (`aicek config --from origin/<base>`), falling back to the checkout only when the base has none (a PR that adds the config). Otherwise a PR could switch its own comment and upload off.
 
-**GATE-001 and the output keys (decision):** `output` and `ci` are **not exempt**; any edit to `aicek.yml` is still held. The tempting argument for an exemption (they cannot change the verdict) is true for the verdict but not for what reviewers see: `ci.pr_comment: never`, `markdown.max_findings: 0` or `sarif.min_severity: blocker` hide findings from the people who approve the PR, and `output.dir` moves where reports go. Cost of keeping it: a cosmetic output edit needs the same `aicek-approved` label as a rule edit. That is cheap next to a PR that quietly mutes its own report. The config hash is therefore still over the whole document as written, `output` and `ci` included.
+**GATE-001 and the output keys (decision):** `output` and `ci` are **not exempt**; any edit to `aicek.yml` is still held. The tempting argument for an exemption (they cannot change the verdict) is true for the verdict but not for what reviewers see: `ci.pr_comment: never`, `markdown.max_findings: 0` or `sarif.min_severity: blocker` hide findings from the people who approve the PR, and `output.dir` moves where reports go. Cost of keeping it: a cosmetic output edit needs the same `aicek-approved` label as a rule edit. That is cheap next to a PR that quietly mutes its own report. The config hash is therefore still over the whole document as written, `output` and `ci` included. The one exception is `reconfig`, which is left out of the hash (see above).
 
 ## Resolved in the implementation
 Decisions made while writing the schema (`aicek/src/config/schema.ts`):
 - **`output` and `ci`** are described under their own headings above. Their defaults reproduce the behaviour before they existed; `sarif.min_severity` defaults to `info` (not `low`) for that reason.
-- **Config hash** is sha256 over the RFC 8785 canonical JSON of the document **as written**, before defaults. Comments, formatting and key order don't change it; any value edit does. `requires` pins the tool version, so defaults can't drift under the hash.
+- **Config hash** is sha256 over the RFC 8785 canonical JSON of the document **as written** (without the advisory `reconfig` key), before defaults. Comments, formatting and key order don't change it; any value edit does. `requires` pins the tool version, so defaults can't drift under the hash.
 - **Every object is strict:** an unknown key is a config error with its line. YAML aliases are rejected.
 - **`conventions.<name>.severity` is required;** there is no default.
 - **`builtins.test_tampering` / `gate_integrity` / `empty_tests` / `diff_coverage`** accept a severity or `false` to switch the check off.

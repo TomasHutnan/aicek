@@ -75,7 +75,7 @@ export type ParsedCommand =
       agent?: "claude" | "opencode" | "none";   // absent: none when every selected finding has edits, else claude
       dryRun: boolean;
     }
-  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; drafts: string[]; experimentDrafts: { policy: string; prose: string }[] }
+  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; drafts: string[]; experimentDrafts: { policy: string; prose: string }[] }
   | { cmd: "help"; output: string }
   | { cmd: "version"; output: string };
 
@@ -241,15 +241,22 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .argument("[target...]", "at <commit> (default: the working tree)")
     .option("--accept <id...>", "write these proposals into the config", [] as string[])
     .option("--accept-all", "write every proposal into the config", false)
+    .option("--dismiss <id...>", "stop showing these proposals / near-misses; recorded in aicek.yml (reconfig.dismissed)", [] as string[])
+    .option("--reason <text>", "why (required with --dismiss)")
+    .option("--show-dismissed", "list dismissed ids with their reasons", false)
     .option("--draft <prose>", "draft a rule from prose with the LLM (repeatable)", (v: string, prev: string[] = []) => [...prev, v], [] as string[])
     .option("--draft-experiment <policy-and-prose...>", 'draft a policy\'s experiment (requirement + tests) from the prose of the next requirement: --draft-experiment canDispatch "every order needs a shipping label"')
-    .action((target: string[], o: { accept: string[]; acceptAll: boolean; draft: string[]; draftExperiment?: string[] }) => {
+    .action((target: string[], o: { accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; draft: string[]; draftExperiment?: string[] }) => {
       const t = parseVerifyTarget(target);
       if (t.mode === "diff") throw new InvalidArgumentError("usage: aicek reconfig [at <commit>]");
+      if (o.dismiss.length > 0 && (o.reason === undefined || o.reason.trim() === "")) throw new InvalidArgumentError("--dismiss needs --reason \"<text>\"");
+      if (o.reason !== undefined && o.dismiss.length === 0) throw new InvalidArgumentError("--reason only goes with --dismiss");
+      const clash = o.acceptAll ? o.dismiss : o.dismiss.filter((id) => o.accept.includes(id));
+      if (clash.length > 0) throw new InvalidArgumentError(`cannot both accept and dismiss ${clash.join(", ")}`);
       const de = o.draftExperiment ?? [];
       if (de.length % 2 !== 0) throw new InvalidArgumentError('usage: aicek reconfig --draft-experiment <policy> "<prose of the next requirement>"');
       const experimentDrafts = Array.from({ length: de.length / 2 }, (_, i) => ({ policy: de[2 * i]!, prose: de[2 * i + 1]! }));
-      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, drafts: o.draft, experimentDrafts };
+      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, dismiss: o.dismiss, ...(o.reason !== undefined ? { reason: o.reason } : {}), showDismissed: o.showDismissed, drafts: o.draft, experimentDrafts };
     });
 
   try {
@@ -383,14 +390,18 @@ async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): P
     configPath: p.global.config,
     accept: p.accept,
     acceptAll: p.acceptAll,
+    ...(p.dismiss.length > 0 && p.reason !== undefined ? { dismiss: p.dismiss, reason: p.reason } : {}),
     ...(p.drafts.length > 0 ? { drafts: p.drafts } : {}),
     ...(p.experimentDrafts.length > 0 ? { experimentDrafts: p.experimentDrafts } : {}),
     ...(p.drafts.length + p.experimentDrafts.length > 0 ? { client: perunClient() } : {}),
   });
-  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel));
+  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel, { dismissed: res.file.dismissed, show: p.showDismissed }));
   if (res.accepted.length > 0) process.stderr.write(`aicek: accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review\n`);
   for (const id of res.unknownIds) process.stderr.write(`aicek: unknown proposal ${id}; nothing accepted\n`);
-  return res.rejectedDrafts.length > 0 || res.unknownIds.length > 0 ? EXIT.FAIL : EXIT.PASS;
+  if (res.dismissedNow.length > 0) process.stderr.write(`aicek: dismissed ${res.dismissedNow.join(", ")} in ${p.global.config} (reconfig.dismissed); GATE-001 will hold the change for review\n`);
+  for (const id of res.alreadyDismissed) process.stderr.write(`aicek: ${id} is already dismissed; nothing changed\n`);
+  for (const id of res.unknownDismissIds) process.stderr.write(`aicek: unknown id ${id}; nothing dismissed\n`);
+  return res.rejectedDrafts.length > 0 || res.unknownIds.length > 0 || res.unknownDismissIds.length > 0 ? EXIT.FAIL : EXIT.PASS;
 }
 
 /** `aicek patch`: fix findings from the last verify (edits first, agents for the rest), rerun verify. */

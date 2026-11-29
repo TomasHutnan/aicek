@@ -14,7 +14,8 @@ import { readSnapshotFile, resolveInput, type InputSpec } from "../source/index.
 import { draftRule, type LlmClient } from "./draft.js";
 import { draftExperiment } from "./experiment.js";
 import { mine } from "./mine.js";
-import { applyProposals } from "./render.js";
+import { byteCompare } from "../util/sort.js";
+import { applyDismissals, applyProposals } from "./render.js";
 import type { NotProposed, Proposal, ProposalsFile } from "./types.js";
 
 export { renderProposals } from "./render.js";
@@ -40,6 +41,9 @@ export interface ReconfigOptions {
   /** Proposal ids to write into aicek.yml. */
   accept?: readonly string[];
   acceptAll?: boolean;
+  /** Proposal / near-miss ids to dismiss into aicek.yml (reconfig.dismissed); needs `reason`. */
+  dismiss?: readonly string[];
+  reason?: string;
 }
 
 export interface ReconfigResult {
@@ -49,9 +53,19 @@ export interface ReconfigResult {
   /** Ids written into the config (--accept). */
   accepted: string[];
   unknownIds: string[];
+  /** Ids written into reconfig.dismissed (--dismiss). */
+  dismissedNow: string[];
+  /** --dismiss ids that were already dismissed (no-op). */
+  alreadyDismissed: string[];
+  unknownDismissIds: string[];
 }
 
 export async function reconfig(opts: ReconfigOptions): Promise<ReconfigResult> {
+  if ((opts.dismiss?.length ?? 0) > 0) {
+    if (opts.reason === undefined || opts.reason.trim() === "") throw new ConfigError("--dismiss needs a non-empty --reason");
+    const both = opts.acceptAll ? opts.dismiss! : opts.dismiss!.filter((id) => opts.accept?.includes(id));
+    if (both.length > 0) throw new ConfigError(`cannot both accept and dismiss ${both.join(", ")}`);
+  }
   const cfgPath = canonicalRepoPath(opts.configPath ?? "aicek.yml", "--config");
   const outRel = outDirOf(opts.repoRoot, cfgPath);
   const cacheOpt = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
@@ -93,23 +107,62 @@ export async function reconfig(opts: ReconfigOptions): Promise<ReconfigResult> {
     }
   }
 
+  // Dismissals: everything this run found, before filtering, is what an id may refer to.
+  const allNotProposed = [...notProposed, ...rejectedDrafts];
+  const known = new Set([...proposals.map((p) => p.id), ...allNotProposed.flatMap((n) => (n.id !== undefined ? [n.id] : []))]);
+  const dismissedCfg = new Map((loaded.config.reconfig?.dismissed ?? []).map((d) => [d.id, d.reason] as const));
+  const result: ReconfigResult = { file: undefined as unknown as ProposalsFile, outDirRel: outRel, rejectedDrafts, accepted: [], unknownIds: [], dismissedNow: [], alreadyDismissed: [], unknownDismissIds: [] };
+  if (opts.dismiss && opts.dismiss.length > 0) {
+    const ids = [...new Set(opts.dismiss)];
+    result.unknownDismissIds = ids.filter((id) => !known.has(id) && !dismissedCfg.has(id));
+    if (result.unknownDismissIds.length === 0) {
+      const onDisk = dismissedOnDisk(opts.repoRoot, cfgPath);
+      result.alreadyDismissed = ids.filter((id) => dismissedCfg.has(id) || onDisk.has(id)).sort(byteCompare);
+      const fresh = ids.filter((id) => !result.alreadyDismissed.includes(id)).sort(byteCompare);
+      if (fresh.length > 0) {
+        dismissInto(opts.repoRoot, cfgPath, fresh.map((id) => ({ id, reason: opts.reason!.trim() })));
+        result.dismissedNow = fresh;
+        for (const id of fresh) dismissedCfg.set(id, opts.reason!.trim());
+      }
+    }
+  }
+  const muted = (id: string): boolean => dismissedCfg.has(id);
+  const kept = proposals.filter((p) => !muted(p.id));
   const file: ProposalsFile = {
     version: 1,
     input: { mode: input.mode as "tree" | "at", ref: input.head.commit ?? "WORKTREE", treeHash: input.head.treeHash },
-    proposals,
-    notProposed: [...notProposed, ...rejectedDrafts],
+    proposals: kept,
+    notProposed: allNotProposed.filter((n) => n.id === undefined || !muted(n.id)),
+    dismissed: [...dismissedCfg].map(([id, reason]) => ({ id, reason, present: known.has(id) })).sort((a, b) => byteCompare(a.id, b.id)),
   };
+  result.file = file;
   writeOutputs(outDir, file, configText);
 
-  const result: ReconfigResult = { file, outDirRel: outRel, rejectedDrafts, accepted: [], unknownIds: [] };
-  const wanted = opts.acceptAll ? proposals.map((p) => p.id) : [...(opts.accept ?? [])];
-  result.unknownIds = wanted.filter((id) => !proposals.some((p) => p.id === id));
-  const chosen = proposals.filter((p) => wanted.includes(p.id));
+  const wanted = opts.acceptAll ? kept.map((p) => p.id) : [...(opts.accept ?? [])];
+  result.unknownIds = wanted.filter((id) => !kept.some((p) => p.id === id));
+  const chosen = kept.filter((p) => wanted.includes(p.id));
   if (chosen.length > 0 && result.unknownIds.length === 0) {
     acceptInto(opts.repoRoot, cfgPath, chosen);
     result.accepted = chosen.map((p) => p.id);
   }
   return result;
+}
+
+function dismissedOnDisk(repoRoot: string, cfgPath: string): Set<string> {
+  try {
+    return new Set((loadConfig(cfgPath, { content: readFileSync(join(repoRoot, cfgPath), "utf8") }).config.reconfig?.dismissed ?? []).map((d) => d.id));
+  } catch {
+    return new Set();
+  }
+}
+
+/** Appends the entries to `reconfig.dismissed` of the working-tree config (comments kept, list sorted by id). */
+function dismissInto(repoRoot: string, cfgPath: string, entries: readonly { id: string; reason: string }[]): void {
+  const realRoot = realpathSync(repoRoot);
+  const abs = safeTarget(realRoot, cfgPath);
+  const next = applyDismissals(readFileSync(abs, "utf8"), entries);
+  loadConfig(cfgPath, { content: next });   // must still be a valid config before anything is written
+  writeFileSync(abs, next);
 }
 
 function outDirOf(repoRoot: string, cfgPath: string): string {
