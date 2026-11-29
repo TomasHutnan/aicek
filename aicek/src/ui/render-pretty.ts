@@ -2,7 +2,7 @@
 import { GLYPHS } from "./glyphs.js";
 import { charWidth, displayWidth } from "./sanitize.js";
 import { makePainter, SEVERITY_TONE, type Span } from "./theme.js";
-import type { FindingVM, ProbeVM, RowLabel, VerifyViewModel } from "./view-model.js";
+import type { FindingVM, ProbeVM, RowLabel, ScoreBreakdownVM, TermVM, VerifyViewModel } from "./view-model.js";
 
 type Line = Span[];
 
@@ -127,6 +127,33 @@ function probeBlock(p: ProbeVM, width: number): Line[] {
   return [head, ...gutterRows(rows, width, 0)];
 }
 
+const pad = (n: number): Span => ({ text: " ".repeat(Math.max(0, n)) });
+
+function termRow(t: TermVM, nameW: number, riskW: number): Span[] {
+  const spans: Span[] = [{ text: t.name, tone: "code", repo: true }, pad(nameW - displayWidth(t.name) + 2), pad(riskW - t.risk.length), { text: t.risk, bold: true }, muted(" = "), { text: `CRAP ${t.crap}` }];
+  if (t.dup === 1) {
+    spans.push(muted(" × "), { text: "2 copies" });
+    if (t.copies) spans.push({ text: " " }, { text: t.copies, tone: "code", repo: true });
+  }
+  if (t.dup === 1 || t.sites !== "1") spans.push(muted(" × "), { text: `${t.sites} site${t.sites === "1" ? "" : "s"}` });
+  spans.push({ text: "   " }, { text: t.loc, tone: "path", repo: true });
+  return spans;
+}
+
+/** The "Score" block: header, then one row per scored function (gutter like findings). */
+function scoreBlock(vm: VerifyViewModel, width: number): Line[] {
+  const b: ScoreBreakdownVM = vm.scoreBreakdown;
+  const head: Line = [{ text: "Score", bold: true }, { text: " " }, { text: vm.score.head, bold: true }];
+  if (vm.score.delta !== undefined) head.push({ text: " " }, muted(`(${vm.score.delta} from ${vm.score.base})`));
+  head.push({ text: "  " }, muted(b.formula));
+  const nameW = Math.max(0, ...b.rows.map((t) => displayWidth(t.name)));
+  const riskW = Math.max(0, ...b.rows.map((t) => t.risk.length));
+  const rows: { spans: Span[] }[] = b.rows.map((t) => ({ spans: termRow(t, nameW, riskW) }));
+  if (b.plain) rows.push({ spans: [muted(`+ ${b.plain.count} functions without copies: ${b.plain.risk}`)] });
+  if (b.more > 0) rows.push({ spans: [muted(`+${b.more} more in ${b.reportPath}`)] });
+  return rows.length === 0 ? [head] : [head, ...gutterRows(rows, width, 0)];
+}
+
 function header(vm: VerifyViewModel): Line {
   const line: Line = [
     { text: ` ${vm.verdict} `, tone: vm.verdict === "FAIL" ? "badgeFail" : "badgePass" },
@@ -160,7 +187,7 @@ export function renderPrettyLines(vm: VerifyViewModel, width: number): Line[] {
     lines.push([{ text: `! Not checked (${vm.notChecked.length})`, tone: "warn" }]);
     lines.push(...gutterRows(vm.notChecked.map((n) => ({ spans: [...n.reason, { text: "  " }, { ...muted(n.site), repo: true }] })), width, 0), []);
   }
-  lines.push([muted(`score   ${vm.formula.text}   ${vm.formula.where}`)]);
+  lines.push(...scoreBlock(vm, width), []);
   lines.push([muted(`report  ${vm.report.path}${vm.report.sha ? ` · sha256 ${vm.report.sha}…` : ""} · decision ${vm.report.decision}…`)]);
   if (vm.next.length > 0) {
     const next: Line = [{ text: "next    ", bold: true }];

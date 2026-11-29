@@ -51,6 +51,29 @@ export interface NotCheckedVM {
   reason: Span[];
 }
 
+export interface TermVM {
+  name: string;                 // symbol, e.g. `apiDispatch`
+  loc: string;                  // `src/api.ts:4`
+  crap: string;
+  dup: 0 | 1;
+  copies?: string;              // policy name
+  sites: string;
+  risk: string;
+}
+
+/** The "Score" block: rows by risk (descending), at most SCORE_MAX_ROWS; functions without copies are summed up when there are many. */
+export interface ScoreBreakdownVM {
+  formula: string;              // "Σ CRAP × (1 + copy) × sites"
+  formulaPlain: string;         // "sum(CRAP*(1+dup)*sites)"
+  rows: TermVM[];
+  plain?: { count: number; risk: string };   // functions without copies, summarised in one line
+  more: number;                 // terms not shown (beyond the row cap)
+  reportPath: string;
+}
+
+export const SCORE_MAX_ROWS = 10;
+export const SCORE_PLAIN_COLLAPSE = 5;   // more than this many functions without copies → one summary line
+
 export interface VerifyViewModel {
   verdict: "PASS" | "FAIL";
   score: { head: string; base?: string; delta?: string; deltaSign: -1 | 0 | 1 };
@@ -63,15 +86,43 @@ export interface VerifyViewModel {
   omitted?: { count: number; counts: { severity: Severity; n: number }[]; reportPath: string };
   probes: ProbeVM[];
   notChecked: NotCheckedVM[];
-  formula: { text: string; where: string };
+  scoreBreakdown: ScoreBreakdownVM;
   report: { path: string; sha?: string; decision: string };
   next: { command: string; label: string }[];
 }
 
 /** Human names for score formulas (config-format.md: metrics.score.formula). */
-const FORMULAS: Record<string, string> = {
-  crap_dup_sites: "Σ CRAP(m) × (1 + dup(m)) × sites(m)",
+const FORMULAS: Record<string, { text: string; plain: string }> = {
+  crap_dup_sites: { text: "Σ CRAP × (1 + copy) × sites", plain: "sum(CRAP*(1+dup)*sites)" },
 };
+
+/** The score breakdown of the head side (score.md#breakdown); text from the report goes through the sanitiser. */
+export function scoreBreakdown(report: Report, reportPath: string): ScoreBreakdownVM {
+  const terms = report.score.terms;
+  const f = FORMULAS[report.score.formula];
+  const noCopy = terms.filter((t) => t.dup === 0 && t.sites === 1);
+  const collapse = noCopy.length > SCORE_PLAIN_COLLAPSE;
+  const listed = (collapse ? terms.filter((t) => !(t.dup === 0 && t.sites === 1)) : [...terms]).sort(
+    (a, b) => b.risk - a.risk || (a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0),
+  );
+  const shown = listed.slice(0, SCORE_MAX_ROWS);
+  return {
+    formula: san(f?.text ?? report.score.formula),
+    formulaPlain: san(f?.plain ?? report.score.formula),
+    rows: shown.map((t) => ({
+      name: san(t.symbol),
+      loc: san(`${t.file}:${t.line}`),
+      crap: String(t.crap),
+      dup: t.dup,
+      ...(t.copies !== undefined ? { copies: san(t.copies) } : {}),
+      sites: String(t.sites),
+      risk: String(t.risk),
+    })),
+    ...(collapse ? { plain: { count: noCopy.length, risk: String(Math.round(noCopy.reduce((a, t) => a + t.risk, 0) * 1e4) / 1e4) } } : {}),
+    more: listed.length - shown.length,
+    reportPath,
+  };
+}
 
 const NEXT_FLAG = { blocker: "-B", high: "-H", medium: "-M", low: "-L", info: "-L" } as const;
 const NEXT_LABEL = { "-B": "fix all blockers", "-H": "fix high and above", "-M": "fix medium and above", "-L": "fix all" } as const;
@@ -233,7 +284,7 @@ export function buildViewModel(report: Report, opts: Partial<ViewOptions> = {}):
     ...(rest.length > 0 ? { omitted: { count: rest.length, counts: count(rest).filter((c) => c.n > 0), reportPath } } : {}),
     probes: report.probes.map(probeVM),
     notChecked: o.notChecked ? report.notChecked.map((nc) => ({ site: san(nc.site), reason: rich(nc.reason) })) : [],
-    formula: { text: san(FORMULAS[report.score.formula] ?? report.score.formula), where: san(`(${report.config.path} → metrics.score)`) },
+    scoreBreakdown: scoreBreakdown(report, reportPath),
     report: { path: reportPath, ...(o.reportSha ? { sha: short(o.reportSha, hn) } : {}), decision: san(short(report.decisionHash, hn)) },
     next: flag ? [{ command: `aicek patch ${flag}`, label: NEXT_LABEL[flag] }, { command: "aicek patch -n1", label: "fix #1" }] : [],
   };
