@@ -15,6 +15,7 @@ import { dirname, join, posix, relative, sep } from "node:path";
 import { ToolError } from "../errors.js";
 import { defaultCacheRoot } from "../source/snapshot.js";
 import type { ProbeFailure, ProbeOutcome, Snapshot } from "../types.js";
+import { trustedCacheDir } from "../util/cache-dir.js";
 import { run } from "../util/exec.js";
 import { byteCompare } from "../util/sort.js";
 
@@ -32,8 +33,10 @@ export class Workspace {
 
   static async open(snapshot: Snapshot, cacheRoot = defaultCacheRoot()): Promise<Workspace> {
     if (!/^[0-9a-f]{40,64}$/.test(snapshot.treeHash)) throw new ToolError(`unexpected tree hash: ${snapshot.treeHash}`);
-    const root = join(cacheRoot, snapshot.treeHash, `probe-${process.pid}-${randomBytes(6).toString("hex")}`);
-    await mkdir(root, { recursive: true });
+    const parent = trustedCacheDir(cacheRoot, snapshot.treeHash);
+    if (parent === null) throw new ToolError(`cache directory under ${cacheRoot} is not safe to use (not a private directory owned by this user)`);
+    const root = join(parent, `probe-${process.pid}-${randomBytes(6).toString("hex")}`);
+    await mkdir(root, { mode: 0o700 });
     return new Workspace(snapshot, root);
   }
 
@@ -47,8 +50,7 @@ export class Workspace {
 
   async close(): Promise<void> {
     await rm(this.root, { recursive: true, force: true });
-    // Remove the per-tree parent too when nothing else uses it.
-    await rm(dirname(this.root), { recursive: false }).catch(() => undefined);
+    // Only this workspace's own probe-* directory: <treeHash> is shared with the facts and coverage caches.
   }
 }
 

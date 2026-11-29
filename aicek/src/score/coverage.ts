@@ -21,13 +21,15 @@
  * makes that visible.
  */
 import { randomBytes } from "node:crypto";
-import { cp, lstat, mkdir, readFile, realpath, rm } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { cp, lstat, readFile, realpath, rm } from "node:fs/promises";
+import { join, posix, sep } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
 import { ConfigError, ToolError } from "../errors.js";
 import { defaultCacheRoot } from "../source/snapshot.js";
 import type { Snapshot } from "../types.js";
+import { trustedCacheDir } from "../util/cache-dir.js";
 import { isForbiddenCommand, run, splitCommand } from "../util/exec.js";
+import { coverageCacheEntry, readCoverageEntry, writeCoverageEntry } from "./coverage-cache.js";
 import { lcovHash, parseLcov, type LcovData } from "./lcov.js";
 
 export type CoverageSide = "base" | "head";
@@ -35,6 +37,8 @@ export type CoverageSide = "base" | "head";
 export interface CoverageOptions {
   side?: CoverageSide;          // default "head"; names the copy directory
   cacheRoot?: string;           // default `$TMPDIR/aicek`
+  /** Reuse and store the result of a successful run (coverage-cache.ts). Default false; the engine enables it for the base side only. */
+  cache?: boolean;
   timeoutMs?: number;           // default 10 minutes
 }
 
@@ -75,17 +79,36 @@ export async function runCoverage(
   if (!/^[0-9a-f]{40,64}$/.test(snapshot.treeHash)) throw new ToolError(`unexpected tree hash: ${snapshot.treeHash}`);
 
   const side = opts.side ?? "head";
-  const parent = join(opts.cacheRoot ?? defaultCacheRoot(), snapshot.treeHash);
-  await mkdir(parent, { recursive: true });
+  const cacheRoot = opts.cacheRoot ?? defaultCacheRoot();
+  const entry = opts.cache ? await coverageCacheEntry(cacheRoot, snapshot.treeHash, snapshot.dir, cov) : null;
+  if (entry) {
+    const hit = await readCoverageEntry(entry);
+    if (hit) return hit;
+  }
+  const result = await runUncached(snapshot, cmd, args, lcovRel, side, cacheRoot, opts.timeoutMs);
+  if (entry) await writeCoverageEntry(entry, result);
+  return result;
+}
+
+async function runUncached(
+  snapshot: Snapshot, cmd: string, args: string[], lcovRel: string, side: CoverageSide, cacheRoot: string, timeoutMs: number | undefined,
+): Promise<CoverageResult> {
+  const parent = trustedCacheDir(cacheRoot, snapshot.treeHash);
+  if (parent === null) throw new ToolError(`cache directory under ${cacheRoot} is not safe to use (not a private directory owned by this user)`);
   const dir = join(parent, `coverage-${side}-${process.pid}-${randomBytes(6).toString("hex")}`);
   try {
     // verbatimSymlinks: copy link targets as written (node_modules stays a link to the repo install).
     await cp(snapshot.dir, dir, { recursive: true, verbatimSymlinks: true, dereference: false, errorOnExist: true });
-    await rm(join(dir, lcovRel), { force: true });
+    // Remove a committed LCOV from the copy, but never through a symlinked directory that leads outside it.
+    const realCopy = await realpath(dir).catch(() => null);
+    const realParent = await realpath(join(dir, posix.dirname(lcovRel))).catch(() => null);
+    if (realCopy !== null && realParent !== null && (realParent === realCopy || realParent.startsWith(realCopy + sep))) {
+      await rm(join(dir, lcovRel), { force: true });
+    }
 
     let exitCode: number;
     try {
-      exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS })).exitCode;
+      exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: timeoutMs ?? DEFAULT_TIMEOUT_MS })).exitCode;
     } catch (e) {
       if (e instanceof ToolError) return missing([`coverage command did not run to completion (failed to start or timed out): ${cmd}`]);
       throw e;
@@ -94,7 +117,10 @@ export async function runCoverage(
 
     const lcovAbs = join(dir, lcovRel);
     const st = await lstat(lcovAbs).catch(() => null);
-    if (!st || !st.isFile()) return missing([`coverage command wrote no LCOV at ${lcovRel}: coverage counts as 0 %`]);
+    // A symlinked directory (or file) along the LCOV path must not lead outside the copy.
+    const [realLcov, realDir] = await Promise.all([realpath(lcovAbs).catch(() => null), realpath(dir).catch(() => null)]);
+    const inside = realLcov !== null && realDir !== null && (realLcov === realDir || realLcov.startsWith(realDir + sep));
+    if (!st || !st.isFile() || !inside) return missing([`coverage command wrote no LCOV at ${lcovRel}: coverage counts as 0 %`]);
     const text = await readFile(lcovAbs, "utf8");
     const roots = [dir];
     const real = await realpath(dir).catch(() => dir);
