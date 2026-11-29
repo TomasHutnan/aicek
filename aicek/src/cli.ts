@@ -3,12 +3,13 @@
  * aicek command tree (knowledge-base/cli.md). `parseCli` is pure and tested; `main` dispatches.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
-import { basename, join, posix } from "node:path";
+import { basename, join, posix, relative, isAbsolute } from "node:path";
 import { outputDir, replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
+import { canonicalRepoPath } from "./config/protected.js";
 import { exitCodeFor } from "./report/assemble.js";
 import { renderTerminal } from "./report/terminal.js";
 import { resolveTerminal } from "./config/terminal-options.js";
@@ -443,16 +444,30 @@ async function runPatchCmd(p: Extract<ParsedCommand, { cmd: "patch" }>): Promise
   return res.exit;
 }
 
-/** Where `$VISUAL` / `$EDITOR` is told to go: `+line file`, or `--goto file:line` for the VS Code family. */
-function openInEditor(repoRoot: string, file: string, line: number): { message: string; spawned: boolean } {
+/**
+ * Where `$VISUAL` / `$EDITOR` is told to go: `+line -- file`, or `--goto file:line` for the VS Code family. `file` comes
+ * from the report, so it must stay inside the repo (no `..`, no symlink out) and never look like an option. No shell.
+ */
+export function openInEditor(repoRoot: string, file: string, line: number): { message: string; spawned: boolean } {
   const where = `${file}:${line}`;
   const editor = process.env["VISUAL"] || process.env["EDITOR"];
   if (!editor) return { message: `no $VISUAL or $EDITOR set; the finding is at ${where}`, spawned: false };
-  if (!existsSync(join(repoRoot, file))) return { message: `${where} is not in the working tree`, spawned: false };
+  let rel: string;
+  try {
+    rel = canonicalRepoPath(file, "finding path");
+    const real = realpathSync(join(repoRoot, rel));
+    const inside = relative(realpathSync(repoRoot), real);
+    if (inside === ".." || inside.startsWith("../") || isAbsolute(inside)) throw new Error("resolves outside the repo");
+  } catch (e) {
+    const why = (e as NodeJS.ErrnoException).code === "ENOENT" ? "is not in the working tree" : "is outside the repo; not opened";
+    return { message: `${where} ${why}`, spawned: false };
+  }
+  if (rel.startsWith("-")) return { message: `${where} starts with "-"; not opened`, spawned: false };
   try {
     const [cmd, ...args] = splitCommand(editor);
     if (!cmd) return { message: `$EDITOR is empty; the finding is at ${where}`, spawned: false };
-    const goto = /^(code|codium|cursor)(\.cmd)?$/.test(basename(cmd)) ? ["--goto", where] : [`+${line}`, file];
+    const vscode = /^(code|codium|cursor)(\.cmd)?$/.test(basename(cmd));
+    const goto = vscode ? ["--goto", `${rel}:${line}`] : [`+${line}`, "--", rel];
     const r = spawnSync(cmd, [...args, ...goto], { stdio: "inherit", cwd: repoRoot });
     return r.error ? { message: `could not start ${cmd}: ${r.error.message}; the finding is at ${where}`, spawned: false } : { message: `back from ${basename(cmd)} (${where})`, spawned: true };
   } catch (e) {

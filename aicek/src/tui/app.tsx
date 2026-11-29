@@ -5,6 +5,7 @@
 import { Box, Text, useApp, useInput, useStdin, useStdout } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { GLYPHS } from "../ui/glyphs.js";
+import { sanitize } from "../ui/sanitize.js";
 import { headerParts, type Line } from "../ui/render-pretty.js";
 import { plainFinding } from "../ui/render-plain.js";
 import type { Span } from "../ui/theme.js";
@@ -101,7 +102,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         signal: c.signal,
         onProgress: (p) => {
           setStages((s) => ({ ...s, [p.stage]: p.status === "start" ? "running" : "done" }));
-          if (p.detail !== undefined) setDetail((d) => ({ ...d, [p.stage]: p.detail }));
+          if (p.detail !== undefined) setDetail((d) => ({ ...d, [p.stage]: sanitize(p.detail!) }));
         },
       })
       .then(
@@ -116,7 +117,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         (e: unknown) => {
           if (ctrl.current !== c) return;
           if (c.signal.aborted || isCancel(e)) finish(130);
-          else finish(2, e instanceof Error ? e.message : String(e));
+          else finish(2, sanitize(e instanceof Error ? e.message : String(e)));
         },
       );
   }, [opts.deps, finish]);
@@ -131,7 +132,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     [outcome],
   );
 
-  const flash = (text: string, tone: Status["tone"] = "muted"): void => setStatus({ text, tone });
+  const flash = (text: string, tone: Status["tone"] = "muted"): void => setStatus({ text: sanitize(text), tone });
 
   useInput((input, key) => {
     if (finished.current) return;

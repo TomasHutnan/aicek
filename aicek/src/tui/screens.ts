@@ -3,6 +3,7 @@
  * so what is on screen is what these functions return and tests can assert it directly.
  */
 import { GLYPHS } from "../ui/glyphs.js";
+import { sanitize } from "../ui/sanitize.js";
 import { findingBody, findingHead, footerLines, notCheckedBlock, probeBlock, type Line } from "../ui/render-pretty.js";
 import type { Span } from "../ui/theme.js";
 import type { VerifyViewModel } from "../ui/view-model.js";
@@ -78,13 +79,13 @@ export function tabBody(vm: VerifyViewModel, tab: Tab, selected: number, expande
 
 /** The preview screen: title, the reason there is none, or one diff per file. */
 export function previewBody(n: number, rule: string, p: Preview, width: number): Body {
-  const lines: Line[] = [[{ text: `Preview of the fix for #${n} ${rule}`, bold: true }], []];
+  const lines: Line[] = [[{ text: `Preview of the fix for #${n} ${sanitize(rule)}`, bold: true }], []];
   if (p.method === "none" || p.files.length === 0) {
-    lines.push([{ text: p.reason ?? "nothing to apply", tone: "warn" }]);
+    lines.push([{ text: sanitize(p.reason ?? "nothing to apply"), tone: "warn" }]);
     return { lines, focus: 0 };
   }
   for (const f of p.files) {
-    lines.push([{ text: f.file, tone: "path", repo: true }]);
+    lines.push([{ text: sanitize(f.file), tone: "path", repo: true }]);
     for (const d of f.diff) lines.push(diffLine(d, width));
     lines.push([]);
   }
@@ -92,6 +93,7 @@ export function previewBody(n: number, rule: string, p: Preview, width: number):
 }
 
 function diffLine(d: DiffLine, width: number): Line {
+  d = { ...d, text: sanitize(d.text) };   // source lines may carry ESC and other control characters
   const text = d.text.length > width - 2 ? `${d.text.slice(0, Math.max(0, width - 3))}…` : d.text;
   switch (d.kind) {
     case "hunk": return [muted(text)];
