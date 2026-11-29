@@ -30,6 +30,13 @@ module.exports = {
       to: { path: "^src/(patch|reconfig|engine\\.ts)" , dependencyTypesNot: ["type-only"] },
     },
     {
+      name: "skills-cli-only",
+      comment: "`aicek skills` copies files; only src/cli.ts (lazily) may import it, so it can never sit on the verify path.",
+      severity: "error",
+      from: { path: "^src/", pathNot: "^src/(cli\\.ts$|skills/)" },
+      to: { path: "^src/skills/" },
+    },
+    {
       name: "no-circular",
       severity: "error",
       from: {},
