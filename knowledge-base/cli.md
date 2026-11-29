@@ -25,7 +25,7 @@ Every output is configurable in `aicek.yml` (`output:` and `ci:`, [config-format
 - `--verify`: run twice in-process and compare report hashes; a mismatch is exit 2.
 - `--fail-on high`: overrides `gate.fail_on`.
 - `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
-- `--approve-head`: the same, for the head config's hash. CI passes it only when the PR has the `aicek-approved` label.
+- `--approve-head`: the same, for the head config's hash. CI passes it only in the run triggered by a human adding the `aicek-approved` label, for that event's head commit; every other run is unapproved, and the `reset-approval` job removes the label after new commits, a reopen or a base change, so an approval covers exactly the head a human reviewed.
 - `--no-tests`: do not run the repo's tests: coverage is not measured (cov = 100 % in CRAP, no COV-001) and the probe is skipped like `--no-probe`, with notChecked reason `CHG-003 skipped (--no-tests)`. `perturb` accepts and forwards it. The terminal header then adds `coverage not measured` (plain: `coverage=not-measured`).
 - `--pretty` / `--plain` (global): force the terminal mode ([Terminal output](#terminal-output)). `--max-findings <n>`: print only the first n findings (default: all).
 - `--no-probe`: skips CHG-003 for a fast static-only run; each skipped experiment is listed in `notChecked`.

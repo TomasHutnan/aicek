@@ -6,7 +6,13 @@
 name: aicek
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]   # edited: only a base-branch change reruns (see gate.if)
+
+# One run per PR at a time: a new push cancels an in-flight (possibly approved) run of older commits.
+# A title/body edit runs nothing, so it gets its own group and never cancels a real run.
+concurrency:
+  group: aicek-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.changes.base == null && '-noop' || '' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -14,6 +20,7 @@ permissions:
 
 jobs:
   gate:
+    if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/tomashutnan/aicek@sha256:2a124d507d09c2dcff2a2e6bbd94ca5fefe613a3b4b69bda09e6ca050b8958a1   # v0.2.1
@@ -26,6 +33,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}   # the exact commit this event (and an approval) refers to
       # Network here, never inside verify. npm sometimes skips an optional native package (npm/cli#4828),
       # which leaves vitest unable to start; aicek would then report less evidence (no coverage, no witness).
       # Check that vitest's bundler loads and reinstall up to 3 times.
@@ -50,7 +58,11 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           ANNOTATIONS: ${{ steps.cfg.outputs.annotations }}
           VERIFY_FORMATS: ${{ steps.cfg.outputs.verify_formats }}
-          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') }}
+          # Approval = the run triggered by a human adding the aicek-approved label, for the head commit of that
+          # event (checked out above). Any other run (a new push, reopen, base change, another label) is unapproved,
+          # even with the label still on the PR; reset-approval removes it after new commits. Limit: GitHub can't tell
+          # a reviewer from a PR author who has triage rights; restrict who may label (repo permissions).
+          APPROVED: ${{ github.event.action == 'labeled' && github.event.label.name == 'aicek-approved' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -113,3 +125,30 @@ jobs:
             const mine = comments.find((c) => c.body && c.body.includes(marker) && c.user && c.user.login === 'ai-cek[bot]');
             if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
             else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  # A push after approval must be reviewed again: drop the aicek-approved label on new commits, a reopen or a
+  # base change, so the PR shows it needs a new review. Runs no PR code (no checkout); the app token lives only
+  # here. Fork PRs get no secrets, so it's skipped for them; the gate still never approves those runs (above).
+  reset-approval:
+    if: ${{ (github.event.action == 'synchronize' || github.event.action == 'reopened' || (github.event.action == 'edited' && github.event.changes.base != null)) && contains(github.event.pull_request.labels.*.name, 'aicek-approved') && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.AICEK_APP_ID }}
+          private-key: ${{ secrets.AICEK_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            try {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'aicek-approved' });
+            } catch (e) {
+              if (e.status !== 404) throw e;   // already removed
+            }
+            core.notice('New commits after approval: aicek-approved removed; review the new head and label it again.');
