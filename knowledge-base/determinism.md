@@ -39,4 +39,15 @@ A reformat or rebase legitimately changes line numbers, the tree hash and snippe
 - The CI run in the demo repo prints the same decision hash as the local run.
 - **Measured (2026-11-28, `main..patch-b`, `--runs 3`):** reruns share one report hash; the four variants each have their own; every row has the same decision hash. No nondeterminism found.
 - **Human-visible version:** `patch-b-restyled` is patch B's mistake written by a "different author" (other names, shapes, comments, about 4 times the lines) and gives the same findings, score and decision hash; asserted in `aicek/test/engine/e2e.test.ts`, branch in [roadmap.md](roadmap.md#demo-setup).
+- **Evidence, `aicek perturb main..patch-b --runs 3 --no-tests --plain`, run on a fresh demo repo for these notes:**
+
+  | run | variant | verdict | score | report hash | decision hash |
+  | :--- | :--- | :--- | :--- | :--- | :--- |
+  | 1-3 | exact rerun | FAIL | 36 | f0cc6e6c9524 (all three) | 02c24209b560 |
+  | 4 | reformatted | FAIL | 36 | 19ca0e283909 | 02c24209b560 |
+  | 5 | rebased onto a newer base | FAIL | 36 | 8a3f31ef7db4 | 02c24209b560 |
+  | 6 | files and functions reordered | FAIL | 36 | 8fdaa27c08b7 | 02c24209b560 |
+  | 7 | local variables renamed | FAIL | 36 | 1fb7e201c15a | 02c24209b560 |
+
+  The report hash must differ on variants (lines and SHAs move); the decision hash (verdict, score, rule + severity + fingerprint multiset) must not. The three summary lines print `yes`.
 - **Limits of perturb:** transforms touch only the TS files the range changes; variants are re-committed trees, not the user's real SHAs; the rename variant renames every local in those files; the reorder variant only reverses top-level function declarations (files with overloads are skipped). A variant that changes nothing fails the run, since it proves nothing.

@@ -1,0 +1,327 @@
+Challenge #4: A Deterministic Code Gate for AI-Generated Code That Scales to 100M Lines
+
+Build a rule gate, not a reviewer. The environment owner writes executable rules once. A deterministic engine checks only the changed code and its dependency closure, and caches every result by content hash. A Claude Code hook sends each failure back to the agent as one short line: rule ID, file, line and fix hint. This is the strongest answer to challenge #4. It also matches the published "fitness functions" and "harness engineering" material that the organizers most likely had in mind.
+
+TL;DR
+What "not static analysis, not AI" most likely means: "Do not wrap SonarQube and do not ask an LLM to review. Make the rules executable and enforced, not prose in .md files." Strictly speaking, every check that reads code without running it is static analysis, so you must state your definition in the pitch. Anthropic's own docs back the core idea. They say CLAUDE.md is advisory and hooks are what the harness "has to execute".
+Recommended build (20 hours): "RuleGate". It has a YAML rule file, rule kinds backed by mature engines (ast-grep, dependency-cruiser or import-linter, test commands, path and diff rules), a diff-scoped and content-addressed cache, a baseline ratchet for legacy code, and Claude Code PostToolUse and Stop hooks plus a git pre-commit hook and a CI job. Prove the scaling claim with a chart of check time against repo size: full scan against diff plus cache.
+Why it keeps cost flat: Check work grows with the size of the change, not the size of the repo. This is the same principle as Meta Infer's diff-time analysis, Google's TAP affected-target selection and Meta Glean's incremental indexing. The token cost also stays small, because the agent gets a few exact error lines instead of a large rules file. An ETH Zurich study (Gloaguen et al., arXiv:2602.11988) found that context files like AGENTS.md do "not generally improve task success rates, while increasing inference cost by over 20% on average".
+1. Definitions First (Read This Before the Mentor Meeting)
+1.1 The tension
+
+"Static analysis" means any analysis that inspects code without running it. By that strict definition, linters, type checkers, AST queries, Semgrep, CodeQL, ArchUnit, import-boundary checkers and Packwerk are all static analysis. Even a grep rule is static analysis. So a check that is "deterministic, not AI, and not static" can only be:
+
+Dynamic: it runs the code. Examples are tests, property tests, mutation tests, fuzzing, contract tests, runtime monitors and sanitizers.
+Process or harness enforcement: it controls when and whether a change can land. Examples are hooks, required checks, branch protection and ownership rules.
+Proof checking: the generator supplies a proof or certificate, and a small trusted checker verifies it. Examples are Dafny and Lean. These are technically static, but the checker does not "analyze" in the heuristic sense. It verifies.
+Prevention: the system makes violations impossible to produce. Examples are constrained decoding, generators and templates.
+1.2 The most likely meaning of the constraint
+
+The challenge owner said models "often don't look through the .md files, or don't implement the rules, or don't implement ALL the rules". That complaint is about enforcement, not about analysis technique. So the most likely meaning is:
+
+Not an LLM reviewer. The verdict must be the same every time for the same input.
+Not "run SonarQube and dump 4,000 warnings". A generic quality-metrics tool does not encode the environment owner's own rules, and it does not scale to a fast agent loop.
+Rules must be executable and enforced. Rules must not live as prose that the model may skip.
+
+Our interpretation is an inference. Confirm it with the questions in section 1.4. In the pitch, say: "We use static techniques where they are the cheapest correct tool. The product is the enforcement layer, the rule format and the incremental engine. It is not a new analyzer."
+
+1.3 Is "fitness functions" the material they meant?
+
+Probably yes, at least in part. The user's diagram (rules, then generate, then evolve to fit, then check, then FAIL or PASS) is the fitness-function loop from Building Evolutionary Architectures by Neal Ford, Rebecca Parsons and Patrick Kua. That book describes fitness functions as an objective integrity check of architectural characteristics. 
+medium
+ The 2026 material maps the idea directly onto coding agents:
+
+OpenAI, "Harness engineering: leveraging Codex in an agent-first world" (Ryan Lopopolo, 11 February 2026). Over 5 months from late August 2025, the team built a repository with "on the order of a million lines of code" and "0 lines of manually-written code". They state: "Each business domain is divided into a fixed set of layers, with strictly validated dependency directions and a limited set of permissible edges. These constraints are enforced mechanically via custom linters (Codex-generated, of course!) and structural tests." They also say: "Because the lints are custom, we write the error messages to inject remediation instructions into agent context."
+Birgitta Böckeler, "Harness engineering for coding agent users" (martinfowler.com, 2 April 2026). She separates "computational" sensors ("deterministic and fast, run by the CPU. Tests, linters, type checkers, structural analysis") from inferential ones. She names an "Architecture fitness harness: ... Basically: Fitness Functions". She also praises "custom linter messages that include instructions for the self-correction - a positive kind of prompt injection." 
+martinfowler
+A Devoxx Belgium 2026 talk, "Stopping AI-Generated Architectural Drift: Deterministic Guardrails for Agentic Coding", describes "executable architectural rules acting as fitness functions for AI-generated code, built with ArchUnit, custom linters, and CI gates". 
+devoxx
+InfoQ, "Agentic Fitness Functions" (Mahato, Sieczkowski and Kuppusamy, 17 August 2026) says "Deterministic fitness functions should remain the primary enforcement mechanism for measurable invariants", and that an agentic fitness function "should usually begin as an advisory signal."
+
+Use the words "fitness functions" and "harness engineering" in the pitch. They are the shared vocabulary of the judges' field.
+
+1.4 Clarifying questions to ask the mentor now
+"Do AST-level rules count as allowed?" Examples are "no import from infra in domain" checked by ast-grep or dependency-cruiser. Or do you want only dynamic checks such as tests? Most likely answer: the rules must be deterministic and enforced, and the technique is free.
+"Who writes the rules, and in what form?" Will the environment owner write YAML or code? Or must we convert an existing .md rule file? Can we use an LLM once, offline, to draft rules that a human approves, if the runtime check has no AI?
+"What is the target: a new repo, an existing repo, or both?" For an existing repo, is it fine to baseline old violations and block only new ones (a ratchet)?
+"What does 'flat cost' mean for you?" Is it check wall-clock time per change, agent tokens per request, or both? Which repo size and language should the demo use?
+"Where must the check run?" In the agent loop (Claude Code hooks), at commit (pre-commit), in CI (required check), or in all three?
+2. The Recommended Concept: "RuleGate"
+2.1 What the MVP does, end to end
+Rule authoring. The environment owner writes rules.yaml. Each rule has: id, severity (block or warn), scope (path globs or package names), kind, kind-specific config, message and fix_hint. Rule kinds for the MVP:
+pattern: an ast-grep YAML rule. Example: "no console.log in src/**" or "every API handler calls validate()".
+boundary: an import or layer rule. Example: "domain/** must not import infra/**". The engine is dependency-cruiser (TypeScript and JavaScript) or import-linter (Python).
+diff: a rule about the change itself. Examples: "a change to src/X.ts needs a change to src/X.test.ts", "no edits in src/gen/**", "max 400 changed lines per change", "no new dependency without an entry in ALLOWED_DEPS".
+command: any program with an exit code. Examples: a type check, the related unit tests, a property test, or an API-surface diff. This kind makes the gate dynamic where the owner wants it.
+Rule compilation (optional, one time). A rulegate compile AGENTS.md step drafts rules.yaml from an existing prose file. You can do this by hand or with Claude, once, offline. A human reviews the draft. RuleGate then writes rules.lock with a hash of every rule. The compile step lists every prose line it could not turn into a check, so the owner sees the coverage gap. At runtime no model is involved.
+Diff and scope. rulegate check reads git diff (staged, working tree, or base...HEAD). It maps each changed file to the rules whose scope matches. For boundary and command rules it adds the reverse-dependency closure of the changed files. That closure is the set of files that import them.
+Cache. The key is hash(rule_id + rule_version + file_content_hash + hashes of relevant dependencies). The verdict is stored in SQLite. An unchanged file under an unchanged rule is never checked again. This is the Bazel and Nx idea, applied to rules.
+Baseline and ratchet (legacy mode). rulegate baseline records all current violations in rulegate.baseline.json, keyed by rule, file and a stable fingerprint. New violations block. Old ones only warn. If a count goes down, the baseline shrinks automatically, like Betterer. 
+github
+Feedback to the agent. RuleGate prints one line per violation, max 20, sorted by severity: RG-ARCH-003 src/domain/order.ts:14:1 domain must not import infra (imported: src/infra/db.ts). Fix: inject OrderRepository via constructor; see src/domain/ports.ts It also writes the same data as JSON for CI and dashboards. RuleGate exits with code 2 on a block.
+The loop. A Claude Code PostToolUse hook on Edit|Write runs rulegate check --files <edited file>. A Stop hook runs rulegate check --diff and exits 2 until PASS. Anthropic's docs explain that "Whatever the command prints to stderr goes back to Claude as the reason it can't finish yet". 
+claude
+ A git pre-commit hook (pre-commit or lefthook) and a CI job run the same command. So a human, an agent or a different tool (GLM through Z.ai, Cursor, Copilot) all hit the same gate.
+2.2 Tech stack (mature parts only)
+Layer	Choice	Why
+Orchestrator	Python 3.11 CLI (Typer) or Node/TypeScript CLI	Pick the language your coders type fastest.
+Pattern rules	ast-grep (Rust, tree-sitter, YAML rules with fix:)	It is fast and multi-language, and its rules are YAML that a non-coder can read. Its blog says it "only scans rule-sensitive files". 
+github
+
+Boundary rules	dependency-cruiser (TS/JS) or import-linter (Python)	These are mature, declarative layer and forbidden-import rules.
+Dynamic rules	vitest related / jest --findRelatedTests (TS) or pytest with a test map (Python), Hypothesis or fast-check for properties	These run only the tests that touch the change.
+Cache	SQLite plus SHA-256 of file content	This needs zero infrastructure.
+Ratchet	Own baseline JSON (the Betterer model)	It is about 100 lines of code.
+Harness	Claude Code hooks (PostToolUse, Stop), lefthook or pre-commit, GitHub Actions	All three are deterministic entry points.
+Optional MCP	Expose rulegate.check and rulegate.explain(rule_id) as an MCP server	This fits Kováčik's MCP and evidence focus.
+
+Language to target first: TypeScript. ast-grep, dependency-cruiser, tsc --incremental and related-test runners all work out of the box. Large public TypeScript repos exist for the scaling demo. Python is a good second choice (import-linter plus ast-grep plus pytest).
+
+2.3 Demo that proves the scaling claim
+Chart 1: check time against repo size. Use 4 repo sizes, for example your demo app, a mid-size OSS repo, a large OSS repo, and the large repo duplicated to simulate 10x. Measure the real line counts with tokei or cloc. Do not guess them. Plot three lines: (a) full scan of all rules, (b) diff-scoped, (c) diff-scoped plus warm cache. Expected shape: (a) grows linearly, while (b) and (c) stay almost flat for a fixed-size change. Present this as a prediction until you measure it.
+Chart 2: tokens per agent task. Run the same 5 to 10 tasks with Claude Code in headless mode, which reports usage. Condition A puts the rules as prose in CLAUDE.md. Condition B keeps a short CLAUDE.md and puts the rules in RuleGate hooks. Report tokens, turns, wall time and rule violations that reached the commit.
+Chart 3: escape rate. Plant 10 tasks that tempt a violation, such as "quick fix: import the DB client in the domain service". Count how many violations land in each condition. With the gate, the target is zero, because the commit cannot land.
+Live moment: The agent writes a violating change. The hook blocks it. The one-line message appears. The agent fixes it. PASS. Then show git log: clean commits, each one passed the gate.
+2.4 Legacy mode (existing large codebase)
+
+Run rulegate baseline on a large public repo with 3 real rules. Show the baseline count. Make an agent change that adds one new violation and one fix of an old one. The gate blocks the new one and shrinks the baseline for the fix. This is the "ratchet" model. Stripe used it for the Sorbet migration. Stripe's engineers describe a good ratchet as "local, incremental, and actionable". 
+infoq
+ Shopify's Packwerk also records existing violations so that teams can enforce boundaries in old Rails monoliths. 
+shopify
+
+2.5 Backup concept: "Behavior Lock" (dynamic, zero static analysis)
+
+Use this if the mentor says "no AST rules at all".
+
+Generate characterization (golden) tests for the touched module before the agent edits it.
+The agent changes the code.
+The gate runs only the related tests, plus property tests for declared invariants (Hypothesis or fast-check).
+The gate runs mutation testing on the changed lines only, for example StrykerJS or mutmut, limited to the diff. This proves that the tests check something.
+FAIL returns the failing test name, input and diff of output.
+
+It is fully dynamic and deterministic, if you fix the random seeds. It is weaker on architecture rules. It is stronger on behavior.
+
+3. All Approaches Compared
+Approach	How it works	Strictly static?	Deterministic?	How the owner authors rules	Scaling on 100M LOC	Example tools	Maturity
+Architecture fitness functions / boundary rules	Tests or configs assert layer, dependency and visibility rules	Yes	Yes	Code (ArchUnit) or config (YAML, package.yml, BUILD visibility)	Good if diff-scoped; Bazel visibility is checked as part of the build graph	ArchUnit, NetArchTest, ArchUnitTS / ts-arch, dependency-cruiser, import-linter, Packwerk, Nx module boundaries, Bazel visibility, jMolecules	High
+Structural pattern rules	AST pattern matching with optional auto-fix	Yes	Yes	YAML patterns that look like code	Linear in files scanned; flat with diff scope plus cache	ast-grep, Semgrep, Comby, custom ESLint rules	High
+Code-as-data queries	Index code into facts; query with Datalog-like languages	Yes	Yes	Declarative queries	Built for huge repos; incremental indexing	CodeQL, Meta Glean (Angle), Google Kythe, Joern (code property graph), Soufflé	High (indexing cost is big)
+Policy-as-code	Rules over structured data (configs, manifests, diff metadata)	Yes (on data)	Yes	Rego or Cedar policies	Cheap; input is the diff or manifest	OPA/Rego, Conftest, Cedar	High
+Unit and integration tests as rules	Run code; assert behavior	No	Yes, if not flaky	Test code	Needs test selection; Google TAP runs only affected targets	pytest, JUnit, Vitest, Bazel test	High
+Property-based testing	Generate many inputs; assert invariants	No	Yes with fixed seed	Invariants as code	Same as tests	Hypothesis, QuickCheck, fast-check	High
+Mutation testing	Mutate code; check that tests fail	No	Yes with fixed seed	No new rules; it rates the tests	Expensive; only feasible per diff	Stryker, PIT, mutmut	Medium to high
+Fuzzing / sanitizers	Random or guided inputs; memory and UB detectors	No	Mostly (seeded corpus)	Harness code	Per-target, continuous	libFuzzer, AFL++, ASan, UBSan	High
+Contract testing	Consumer and provider agree on API contracts	No	Yes	Contract files	Per service; scales by service	Pact	High
+Snapshot / golden / approval / characterization tests	Record output; diff later	No	Yes	Recorded outputs	Per module	Jest snapshots, ApprovalTests	High
+Differential / metamorphic testing	Compare two versions or input transforms	No	Yes	Relations as code	Per changed function	Custom harnesses	Medium
+Invariant mining	Infer likely invariants from runs, then enforce	Mining dynamic; check either	Yes	Review mined invariants	Costly mining; cheap checks	Daikon	Research to medium
+Runtime verification / monitors	Check properties during execution or in production	No	Yes	Temporal properties, asserts	Per run	Design-by-contract asserts, runtime monitors	Medium
+Executable specifications	Scenarios or specs that run as tests	No	Yes	Gherkin, spec files	Same as tests	Cucumber; GitHub Spec Kit, AWS Kiro, Tessl (spec-driven, but they use AI to generate)	Medium
+Type systems / compiler rules	Make illegal states unrepresentable	Yes	Yes	Types, branded types, compiler plugins	Incremental compilers scale well	strict TypeScript, Rust ownership, Sorbet, NullAway, refinement types, effect systems	High
+Formal verification / vericoding	AI writes code plus proof; verifier checks	Yes (proof checking)	Yes	Formal specs	Per function; spec cost is high	Dafny, Verus, Lean, TLA+, Z3	Medium for new code; low for legacy
+Codemods / auto-fixers	Deterministic rewrite recipes	Yes	Yes	Recipes	Built for large-scale changes	OpenRewrite, jscodeshift, LibCST, Uber Piranha, Google Rosie / ClangMR	High
+Constrained generation	Decoder only emits grammar- or type-valid tokens	N/A (prevention)	The constraint is; the model is not	Grammar or type system	Per generation	Outlines, XGrammar, llguidance, llama.cpp GBNF, type-constrained decoding	Medium (needs model access)
+Generators / templates / MDE	Code comes from approved templates	N/A (prevention)	Yes	Templates	Excellent	Backstage templates, cookiecutter, Yeoman	High
+Harness enforcement	Hooks and gates decide if a change can proceed	N/A (process)	Yes (command and http hooks)	Config plus scripts	Cost equals the cost of the checks it calls	Claude Code hooks, pre-commit, lefthook, husky, CI required checks, Danger.js, branch protection, merge queues	High
+Ratchets / baselines	Block only new violations	N/A	Yes	Baseline file	Excellent for legacy	Betterer, Sorbet typed: sigils, Packwerk recorded violations	High
+API surface diffing / lockfiles	Diff the public API against a committed lock	Yes	Yes	The committed API file	Per package	api-extractor, japicmp	High
+Ownership / visibility manifests	Who may change or depend on what	N/A	Yes	CODEOWNERS, BUILD visibility	Excellent	CODEOWNERS, Bazel visibility	High
+
+How to read the table: No single row solves the challenge. The winning product is the harness plus incremental engine plus ratchet layer. It can call any deterministic row as a rule kind.
+
+4. Details by Approach Family
+4.1 Harness-level enforcement: the core of the answer
+
+Anthropic's Claude Code best-practices page states the contrast exactly:
+
+"Non-deterministic: you write the instruction, and Claude (the model) reads it. This can be your prompt, CLAUDE.md, or a skill. ... there's no guarantee that it'll follow your instructions." 
+claude
+"Deterministic: you configure the instruction, and Claude Code (the harness) has to execute this. This can be a hook, a deny rule, or a managed setting." 
+claude
+"If you keep adding emphasis to a CLAUDE.md line and Claude still misses it, that's a sign the line belongs in a hook." 
+claude
+claude
+"A prompt or agent hook asks another model to decide, so it isn't deterministic either. For real enforcement, use a command or http hook, and add onFailure: "block" if the action should also be stopped when the hook itself crashes or times out." 
+claude
+
+Two practical limits matter. First, a Stop hook that blocks "eight stops in a row with no tool call between them" is overridden by Claude Code. You can raise the cap with CLAUDE_CODE_STOP_HOOK_BLOCK_CAP. 
+claude
+ So for fatal rules, the git pre-commit hook and the CI required check are the final gates. Second, path-scoped .claude/rules/ files load guidance only for matching paths. 
+claude
+ Use them for hints, not for enforcement.
+
+The empirical case against prose rules is strong. The ETH Zurich study "Evaluating AGENTS.md" (Gloaguen et al., arXiv:2602.11988, ICLR 2026 workshop) found that "providing context files does not generally improve task success rates, while increasing inference cost by over 20% on average", with cost rises of 20% and 23% in its two settings. The finding held across Claude Code, Codex and Qwen Code. 
+arxiv
+ The study also found that agents do follow the instructions they see. 
+arxiv
+ The problem is cost and broad exploration, not obedience alone. That supports a lean CLAUDE.md plus a deterministic gate.
+
+4.2 Evolve-and-check loops
+
+The user's diagram matches the loops in DeepMind's AlphaEvolve, FunSearch, OpenEvolve, ShinkaEvolve, the Darwin Gödel Machine, and genetic improvement tools (GenProg, Gin, PyGGI). In all of them, an LLM or a mutation operator proposes, and a programmatic evaluator decides. 
+medium
+ The AlphaEvolve paper says it "directs evolution using programmatic evaluation functions", which lets it "substantially sidestep LLM hallucinations". 
+parasdahal
+ GenProg uses the test suite as the fitness function.
+
+RuleGate plugs into such a loop as a hard constraint filter plus a score. A candidate with any blocking violation gets fitness 0. Otherwise its fitness is a weighted sum of passed rules, tests and metrics. The same exit code and JSON that the Claude Code hook uses can feed OpenEvolve's evaluator. This is a strong slide: "Our checker is the evaluator that makes evolutionary coding safe on enterprise code."
+
+4.3 Executable specifications and "compile once, check forever"
+
+The pattern is: natural-language rule, then a one-time translation into a deterministic check, then a human approves it and it is frozen with a hash, then it runs forever with no AI. This is how the user's ".md is anti-AI" complaint becomes a product feature. Spec-driven tools (GitHub Spec Kit, AWS Kiro, Tessl) and BDD (Cucumber/Gherkin) are related, but they use AI to generate code from specs. Their checking is ordinary tests. Some rules cannot be compiled, for example "code must be readable". RuleGate must list those rules as "not enforceable" instead of pretending. rulewarden uses the same honest approach, with classes deterministic, heuristic and undecidable. 
+github
+
+4.4 Type systems and compiler-enforced rules
+
+These count as static, but they are the cheapest rules at scale, because incremental compilers already do the dependency tracking. Examples: branded or phantom types (type UserId = string & {__brand: "UserId"}), strict TypeScript flags, Rust ownership, Sorbet for Ruby and Uber's NullAway for Java. Uber reported that NullAway "added only a small overhead to normal build times (around 10 percent in our measurements)", so Uber ran it "on every single build" of its Android code. 
+uber
+ The later FSE 2019 paper reports 1.15x build-time overhead against 2.8x to 5.1x for comparable tools. 
+arxiv
+ Lesson for the pitch: a rule that runs on every build must be cheap, and a cheap rule gets enforced everywhere.
+
+4.5 Formal methods and vericoding
+
+The "vericoding" benchmark (Beneficial AI Foundation, 2025) has 12,504 formal specifications: 3,029 in Dafny, 2,334 in Verus/Rust and 7,141 in Lean, with 6,174 new unseen problems. It reports model-union success rates for off-the-shelf LLMs of 82.2% in Dafny, 44.2% in Verus/Rust and 26.8% in Lean. Pure Dafny verification rose from 68% to 96% over the past year in the arXiv v1, and to 97% in the later TMLR revision. The key property for this challenge is that checking a proof is much cheaper than producing it, and the checker is deterministic. The limit is that someone must write formal specs, and legacy code has none. Position formal methods as a premium rule kind for critical modules, such as billing or auth. It is not the MVP.
+
+4.6 Constrained generation (prevent instead of detect)
+
+Mündler et al., "Type-Constrained Code Generation with Language Models" (PLDI 2025), constrains decoding with TypeScript's type system. It cuts compilation errors "by more than half": 75.3% on HumanEval and 52.1% on MBPP. 
+acm
+ Grammar engines (Outlines, XGrammar, llguidance, llama.cpp GBNF) do the same for syntax. Microsoft's monitor-guided decoding uses static analysis during decoding. Does this satisfy "the checker is not AI"? Yes. The generator is AI, and the constraint is deterministic. But it needs control over the decoder. Claude Code with hosted Claude or GLM does not expose that. So this is a future-work slide, not an MVP.
+
+4.7 Codemods and auto-fixers
+
+OpenRewrite recipes, jscodeshift, LibCST, Comby, ast-grep fix: and Uber Piranha can both detect and fix rules deterministically. 
+lobehub
+github
+ Google combines Tricorder suggested fixes with Rosie, which splits large changes into many small reviewed changes. 
+acm
+ For RuleGate, a rule with an auto-fix should fix first, then report. That saves an agent round-trip and tokens.
+
+4.8 Policy-as-code and code-as-data
+
+OPA/Rego, Conftest and Cedar make rules declarative over JSON input. A good RuleGate trick is to feed the diff metadata (files, sizes, owners, new dependencies) as JSON into a Rego policy. Glean, Kythe, CodeQL and Joern turn code into queryable facts. Meta describes Glean's Angle as "a declarative logic-based query language". 
+fb
+ Glean supports incremental indexing, so indexing work tracks the change. 
+daily
+toolify
+ These tools show the enterprise path: at 100M LOC, rules become queries over an incrementally updated fact database.
+
+5. Scaling: How to Keep Time and Tokens Flat
+5.1 The principle: cost proportional to the change, not the repo
+Technique	What it does	Real-world evidence
+Diff-time analysis	Analyze only the change and its context	Meta Infer runs on each diff in CI. Its aim is "to run in 15min-20min on a diff on average" on codebases with tens of millions of lines. Meta found that the same analysis "had much greater impact when deployed at diff time" than in batch mode. 
+acm
+
+Affected-target selection	Use the build graph to find what depends on the change	Google TAP handles "more than 50,000 unique changes and running more than four billion individual test cases" per day, and it "can quickly determine which tests are downstream from any change and run the minimal set". 
+abseil
+ In one TAP study, of 5.5 million affected test targets, only 63K ever failed. 
+vanderbilt
+
+Predictive test selection	An ML model ranks tests within the dependent set	Meta's system halves testing infrastructure cost while still reporting "over 95% of individual test failures and over 99.9% of faulty changes". 
+github
+ This step is ML, so it is not deterministic. Keep it optional and never let it replace a blocking rule.
+Content-addressed caching	Same inputs give the same cached verdict	Bazel, Buck2, Pants, Nx affected and Turborepo remote caches. The incremental frameworks Salsa (rust-analyzer) and Adapton apply the same idea inside one process.
+Incremental indexing	Update facts for changed files only	Meta Glean, Google Kythe.
+Platform for many analyzers	One pipeline, many plug-in checks, results in code review	Sadowski et al. (ICSE 2015) report that Tricorder averaged 31K runs and 93K findings per day over 90 days, and "A small team of 2-3 people maintain TRICORDER". Owners can add custom presubmit checks that run only on their directories. 
+acm
+
+Rule scoping	Each rule declares the paths or packages it covers	Google per-directory presubmits; Claude Code .claude/rules/ paths: filters; RuleGate scope:.
+
+Rule scoping in RuleGate: Build an index once: rule_id -> globs and glob -> rule_ids. For a change, the active rule set is the union of rules whose scope matches a changed file, plus boundary rules for the packages in the reverse-dependency closure. Unchanged rule, unchanged file and unchanged dependencies give a cache hit. Work = O(changed files x matching rules), not O(repo x rules).
+
+5.2 The token side
+
+Why do agent requests get slower and more expensive as a repo grows? The agent must discover where to work (search, open files, re-open files), and it must carry instructions in context. The data is mixed, so be careful in the pitch:
+
+GitTaskBench (2025) found that "LLM input token costs do not scale proportionally with repository size". 
+arxiv
+ Agents do not read the whole repo. So the growth comes from exploration and context, not from raw size alone.
+A controlled minimal-pair study with Claude Code (660 trials) found that cleaner code did not change pass rate. But agents "use 7 to 8% fewer tokens and reduce file revisitations by 34%". 
+arxiv
+ Rule-enforced structure, such as clear boundaries, therefore has a token benefit.
+The ETH Zurich AGENTS.md study found over 20% higher inference cost from context files, with no general success gain. 
+arxiv
+Execution feedback helps. In Commit0 (ICLR 2025), iterating on unit-test error messages raised the pass rate on the easier libraries from 17% to 26%. 
+iclr
+Linter feedback alone is not enough. LintEval (2026) found that repeated linter feedback removes alerts but slightly lowers Pass@1. So keep tests as a gate next to style or pattern rules. 
+arxiv
+
+How RuleGate cuts tokens: (1) CLAUDE.md shrinks to commands and pointers. The rules live outside the context window. (2) The agent reads only the failure lines, typically under 100 tokens each, instead of a long rules file. (3) Each message names the file, line, rule and fix, so the agent does not need to search. (4) Auto-fixable rules never reach the agent. We did not find a published benchmark that isolates "hook gate vs. prose rules" on tokens. That gap is your opportunity: Chart 2 can be original evidence.
+
+6. Competitive Landscape (2025 to 2026)
+Project	What it does	Deterministic?	Notes
+rulewarden (open source, Apache-2.0)	Enforces CLAUDE.md / AGENTS.md rules in a pre-tool hook, a git hook and CI	Yes: "No model in the enforcement path. The same diff and rule set give a byte-identical report." 
+github
+	Classes rules as deterministic, heuristic or undecidable. 
+github
+ It is the closest prior art, so cite it and show what you add (scaling and cache).
+ruleproof (MIT)	compile drafts ruleproof.toml from AGENTS.md; check runs on the diff and the agent transcript	Yes: "No model is called. Same input, same verdict." 
+github
+	It also catches unverified claims such as "all tests pass" with no test run. 
+github
+ It is a very small project (2 GitHub stars when we checked). 
+github
+
+agents-md-ci-gate	Reads a fenced rules block in AGENTS.md plus a unified diff; exits 1 on violation	Yes ("no network, no model call") 
+github
+	Small rule set: forbidden paths, required tests, secret patterns, commit format, file count. 
+github
+
+Agent.md (activate-agentmd)	26 deterministic checks on instruction files; turns "never" lines into permission deny rules 
+github
+	Checks yes	The CLI is MIT. The runtime guard binary is proprietary. 
+github
+
+Taskless	Generates deterministic rules from AGENTS.md or past corrections 
+devhunt
+	The checks are deterministic	Rule generation is AI-assisted, so it is a one-time cost. This matches the compile-once pattern.
+agentsmd (Codex)	AGENTS.md discipline enforced by Codex hooks plus telemetry 
+github
+	Partly	It is open about not automating every semantic rule. 
+github
+
+Semgrep, SonarQube, CodeQL	General static analysis platforms	Yes	They are strong engines but not an agent-loop product. They do not compile the owner's rules from prose or ratchet per rule by default. Some vendors now add AI triage, which is not deterministic.
+LLM review bots	AI pull-request reviewers	No	These are the thing the challenge excludes.
+
+Your differentiation: none of the small open-source projects above focuses on flat cost at enterprise scale (diff closure plus content cache plus ratchet) with a measured chart. That is the gap the challenge describes.
+
+7. Pitch and Hard Q&A
+
+Pitch angle (60 seconds): "Prose rules are advice. Anthropic's own docs say so. Enterprise code needs rules that always run. RuleGate turns the environment owner's rules into executable checks once. Then it enforces them in the agent loop, at commit and in CI, with no AI in the verdict. The check cost follows the size of the change, not the size of the repo. That is how Meta, Google and Shopify keep checks fast on huge codebases. Here is the chart. Here is the agent failing, reading one line and fixing it. Here is a 100% clean git history."
+
+Hard question	Answer
+"Isn't this just static analysis?"	"Some rule kinds use static techniques, because they are the cheapest correct tool. Others run code: tests, property tests, mutation checks. Our product is the enforcement and incremental layer. We do not add a new analyzer. The challenge problem is enforcement and cost, not analysis."
+"How is this different from SonarQube or Semgrep?"	"Those are engines. We can call Semgrep or ast-grep as one rule kind. We add four things they do not give you by default in an agent loop: owner rules compiled from prose with a coverage report; diff-closure plus content-hash caching for flat cost; a per-rule ratchet for legacy code; and agent-ready one-line feedback through hooks that the model cannot skip."
+"Who writes the rules?"	"The environment owner, in YAML that reads like the code. Optionally an LLM drafts rules once from the existing .md file. A human approves them, and we lock them with a hash. After that no AI is involved."
+"What about rules that cannot be checked deterministically?"	"We say so. The compiler lists every prose line it could not enforce. Those rules stay as guidance in CLAUDE.md or go to human review. We never claim coverage we do not have."
+"What if the agent edits the rules or disables the hook?"	"Protect rules.yaml and .claude/settings.json with a deny rule and CODEOWNERS. CI runs the same check as a required status, so local bypass cannot merge."
+"Does it scale to 100M LOC?"	"The per-change work is bounded by the change and its dependents. The cache makes unchanged code free. Google TAP and Meta Infer use the same principle at that scale. Our chart shows the trend on real repos."
+"Flaky tests make the gate non-deterministic."	"command rules pin seeds and run in a hermetic environment. A flaky test is quarantined by the owner, like Google does, and not silently ignored."
+"Why not let an LLM judge 'good design'?"	"It can be an advisory layer later. InfoQ's 'agentic fitness functions' article recommends exactly that split. But the merge decision stays deterministic." 
+infoq
+8. Build Plan for the Remaining ~20 Hours
+Hours	Who	Task
+0 to 1	All	Ask the mentor the 5 questions. Freeze the scope. Pick TypeScript or Python.
+1 to 5	Dev 1	RuleGate CLI: load rules.yaml, git diff, scope matching, ast-grep and dependency-cruiser adapters, exit codes, one-line output.
+1 to 5	Dev 2	Demo repo with clear layers, 8 to 12 rules, and planted tasks. Claude Code hooks (PostToolUse, Stop) plus lefthook plus a GitHub Action.
+1 to 5	A (UI/UX)	Pitch story, slide skeleton, the one-line message format (it is UX for an agent), and a small HTML report or dashboard.
+5 to 9	Dev 1	Content-hash cache (SQLite), reverse-dependency closure, command rule kind (related tests).
+5 to 9	Dev 2	Baseline and ratchet; compile from AGENTS.md (manual or one Claude pass) with an "unenforceable lines" report.
+9 to 13	Dev 1 + 2	Benchmark scripts: time against repo size (full, diff, diff plus cache) on 3 to 4 repos; token runs in headless mode, A against B.
+13 to 16	All	Charts, legacy-mode demo on a large OSS repo, clean git history, README with a 60-second quick start.
+16 to 18	All	Dry runs of the live demo; record a backup video.
+18 to 20	Buffer	Fix, rest, rehearse Q&A.
+
+Stretch goals, only if ahead: an MCP server (rulegate.check, rulegate.explain); OpenEvolve evaluator adapter; mutation testing limited to the diff.
+
+9. Caveats
+Interpretation risk. "Not static analysis" may be literal. If the mentor says so, switch to the "Behavior Lock" backup, which is fully dynamic.
+Unmeasured claims. The flat-time and token-saving curves are predictions until your benchmark runs. Present measured numbers only. Show the method and the raw data.
+Secondary studies. Several 2026 papers cited here (LintEval, the code-cleanliness study, GitTaskBench) are preprints. Some have small samples. The ETH Zurich AGENTS.md study is the strongest evidence, and even it reports mixed per-setting results.
+Prior-art size. The competing open-source projects are very new and small. Treat them as proof that the idea is valid, not as market leaders.
+Determinism limits. Predictive test selection (Meta) and any prompt or agent hook are not deterministic. Keep them out of the blocking path.
+Hook limits. Claude Code stop hooks have a block cap, and local hooks can be bypassed. 
+claude
+ CI required checks and branch protection are the real final gate.
+Formal methods and constrained decoding are strong but need specs or decoder access. They are future work, not a 20-hour build.
