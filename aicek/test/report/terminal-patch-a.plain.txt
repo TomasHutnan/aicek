@@ -1,0 +1,6 @@
+PASS score=4 base=0 delta=+4 blocker=0 high=0 medium=0 low=0 info=0 range=b07a7c5..c0c0b2e config=aicek.yml@063f version=0.2.0
+
+PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=1 portal=PASS api=PASS batch=PASS
+
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
+REPORT .aicek/report.json sha256=0180... decision=918b...

@@ -1,0 +1,7 @@
+ PASS  score 4 (+4 from 0) · no findings   b07a7c5..c0c0b2e · aicek.yml@063f · aicek 0.2.0
+
+Probe canDispatch one edit at src/orders/policy.ts:3 · 1 site needed
+└ ✓ portal   ✓ api   ✓ batch
+
+score   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
+report  .aicek/report.json · sha256 0180… · decision 918b…

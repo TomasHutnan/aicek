@@ -14,6 +14,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolError } from "../errors.js";
+import { asciify } from "../ui/glyphs.js";
+import { makePainter } from "../ui/theme.js";
 import { canonicalJson, sha256Hex } from "../report/canonical.js";
 import { git, gitRaw, mergeBase, resolveCommit, treeOf } from "../source/git.js";
 import { run } from "../util/exec.js";
@@ -164,7 +166,8 @@ export async function perturb(opts: PerturbOptions): Promise<PerturbResult> {
 const short = (h: string): string => h.slice(0, 12);
 
 /** The table printed to stdout: one line per run, ✓/✗ against run 1. */
-export function renderPerturb(res: PerturbResult): string {
+export function renderPerturb(res: PerturbResult, opts: { mode?: "pretty" | "plain"; color?: boolean } = {}): string {
+  const paint = makePainter(opts.color === true);
   const first = res.runs[0];
   const rows = res.runs.map((r) => {
     const exact = r.variant === EXACT;
@@ -177,11 +180,18 @@ export function renderPerturb(res: PerturbResult): string {
   const head = ["run", "variant", "verdict", "score", "report", "decision", "vs run 1"];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
   const fmt = (cells: string[]): string => cells.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ").trimEnd();
-  const lines = [fmt(head), ...rows.map(fmt), ""];
+  // Colour only the verdict mark (pad first, so widths stay right).
+  const fmtRow = (cells: string[]): string => {
+    const mark = cells[cells.length - 1] ?? "";
+    const tone = mark.startsWith("✓") ? "ok" : "danger";
+    return cells.slice(0, -1).map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ") + "  " + paint({ text: mark, tone });
+  };
+  const lines = [fmt(head), ...rows.map(opts.color ? fmtRow : fmt), ""];
   lines.push(`exact reruns share one report hash: ${res.exactReportsMatch ? "yes" : "NO"}`);
   lines.push(`every run shares one decision hash: ${res.allDecisionsMatch ? "yes" : "NO"}`);
   lines.push(`every variant changed the input: ${res.variantsEffective ? "yes" : "NO"}`);
-  return lines.join("\n") + "\n";
+  const text = lines.join("\n") + "\n";
+  return opts.mode === "plain" ? asciify(text) : text;
 }
 
 /** Write `.aicek/perturb.json` (canonical JSON + newline) under `dir`. */

@@ -1,0 +1,26 @@
+FAIL score=10 base=0 delta=+10 blocker=2 high=0 medium=0 low=0 info=0 range=b5b2e0b..5550d3a config=aicek.yml@cd15 version=0.2.0
+
+#1 BLOCKER CHG-002 canDispatch src/api.ts:4 (apiDispatch) fp=da2b
+  msg: handler does not use the shared canDispatch
+  why: no call path to canDispatch within 3 calls src/orders/policy.ts:3
+  cost: 1 edit site
+  fix: call canDispatch(...) instead of repeating its condition
+
+#2 BLOCKER DUP-002 canDispatch src/api.ts:5 (apiDispatch) fp=4240
+  msg: condition copies canDispatch but already disagrees with it
+  why: `!Order.ready` is equivalent to neither canDispatch nor !canDispatch; it agrees with !canDispatch on most inputs src/orders/policy.ts:3
+  input: { hold: true, ready: true } -> src/api.ts:5 dispatches, canDispatch rejects
+  proof: confirmed by running .aicek/witness/3a607ec13b08.test.ts
+  cost: 2 edit sites
+  fix: if (!canDispatch(o)) return reject(o);
+
+PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=1 portal=PASS api=FAIL batch=PASS
+  fail: api: rejects a ready order without a label -> expected rejected, got dispatched tests/requirements/label.req.ts
+
+NOT_CHECKED 2
+  - tests/requirements/label.req.ts CHG-003 canDispatch: no single-site edit makes api pass; not counted in sites needed
+  - tests/requirements/label.req.ts CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
+
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
+REPORT .aicek/report.json sha256=0180... decision=fbfa...
+NEXT aicek patch -B | aicek patch -n1

@@ -1,0 +1,15 @@
+FAIL score=0 base=0 delta=0 blocker=1 high=0 medium=0 low=0 info=0 range=4a64d12..2ebb8eb config=aicek.yml@0bb4 version=0.2.0
+
+#1 BLOCKER GATE-001 aicek.yml:11 fp=a024
+  msg: PR changes the gate's config; held until approved
+  why: removed policies.canDispatch.used_by.batch aicek.yml:11
+  why: canDispatch handlers checked: before portal, api, batch; after portal, api
+  fix: review the config change, then approve it with the aicek-approved label (verify --approve-head)
+
+NOT_CHECKED 2
+  - src/api.ts#apiDispatch canDispatch: used_by handler not found
+  - tests/requirements/label.req.ts CHG-003 canDispatch: requirement tests failed to load; experiment not run
+
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
+REPORT .aicek/report.json sha256=0180... decision=91d1...
+NEXT aicek patch -B | aicek patch -n1

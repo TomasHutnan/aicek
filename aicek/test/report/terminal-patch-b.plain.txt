@@ -1,0 +1,21 @@
+FAIL score=36 base=0 delta=+36 blocker=2 high=0 medium=0 low=0 info=0 range=510c712..c093362 config=aicek.yml@f07e version=0.2.0
+
+#1 BLOCKER CHG-002 canDispatch src/api.ts:5 (apiDispatch) fp=3629
+  msg: handler does not use the shared canDispatch
+  why: inline `!o.ready || o.hold` == !canDispatch src/orders/policy.ts:3
+  cost: 3 edit sites
+  fix: if (!canDispatch(o)) return reject(o);
+
+#2 BLOCKER CHG-002 canDispatch src/batch.ts:5 (batchDispatch) fp=0235
+  msg: handler does not use the shared canDispatch
+  why: inline `!o.ready || o.hold` == !canDispatch src/orders/policy.ts:3
+  cost: 3 edit sites
+  fix: if (!canDispatch(o)) return reject(o);
+
+PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=3 portal=PASS api=FAIL batch=FAIL
+  fail: api: rejects a ready order without a label -> expected rejected, got dispatched tests/requirements/label.req.ts
+  fail: batch: rejects a ready order without a label -> expected rejected, got dispatched tests/requirements/label.req.ts
+
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
+REPORT .aicek/report.json sha256=0180... decision=9f71...
+NEXT aicek patch -B | aicek patch -n1

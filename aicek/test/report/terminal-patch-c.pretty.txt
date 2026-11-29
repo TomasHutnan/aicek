@@ -1,0 +1,31 @@
+[1m[30m[41m FAIL [49m[39m[22m [1mscore 10[22m [31m(+10 from 0)[39m[2m · [22m[1m[31m2 blocker[39m[22m   [2mb5b2e0b..5550d3a · aicek.yml@cd15 · aicek 0.2.0[22m
+
+[1m[31m× #1 BLOCKER[39m[22m  [1mCHG-002[22m [36mcanDispatch[39m  [4msrc/api.ts:4[24m[2m (apiDispatch) · fp da2b[22m
+[2m│[22m handler does not use the shared canDispatch
+[2m│[22m [2mwhy  [22m no call path to canDispatch within 3 calls [4msrc/orders/policy.ts:3[24m
+[2m│[22m [2mcost [22m 1 edit site
+[2m└[22m [32mfix  [39m call [36mcanDispatch(…)[39m instead of repeating its condition
+
+[1m[31m× #2 BLOCKER[39m[22m  [1mDUP-002[22m [36mcanDispatch[39m  [4msrc/api.ts:5[24m[2m (apiDispatch) · fp 4240[22m
+[2m│[22m condition copies canDispatch but already disagrees with it
+[2m│[22m [2mwhy  [22m [36m!Order.ready[39m is equivalent to neither canDispatch nor ¬canDispatch; it agrees with
+[2m│[22m       ¬canDispatch on most inputs [4msrc/orders/policy.ts:3[24m
+[2m│[22m [2minput[22m [33m{[39m [33mhold:[39m [33mtrue,[39m [33mready:[39m [33mtrue[39m [33m}[39m → [4msrc/api.ts:5[24m dispatches, canDispatch rejects
+[2m│[22m [32mproof[39m confirmed by running [4m.aicek/witness/3a607ec13b08.test.ts[24m
+[2m│[22m [2mcost [22m 2 edit sites
+[2m└[22m [32mfix  [39m [36mif[39m [36m(!canDispatch(o))[39m [36mreturn[39m [36mreject(o);[39m
+
+[1mProbe[22m [36mcanDispatch[39m[2m one edit at [22m[4msrc/orders/policy.ts:3[24m[2m · 1 site needed[22m
+[2m│[22m [32m✓[39m [32mportal[39m   [1m[31m×[39m[22m [1m[31mapi[39m[22m   [32m✓[39m [32mbatch[39m
+[2m└[22m [31mapi[39m  rejects a ready order without a label → expected rejected, got dispatched
+[2m [22m [2mtests/requirements/label.req.ts[22m
+
+[33m! Not checked (2)[39m
+[2m│[22m CHG-003 canDispatch: no single-site edit makes api pass; not counted in sites needed
+[2m│[22m [2mtests/requirements/label.req.ts[22m
+[2m└[22m CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
+[2m [22m [2mtests/requirements/label.req.ts[22m
+
+[2mscore   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)[22m
+[2mreport  .aicek/report.json · sha256 0180… · decision fbfa…[22m
+[1mnext    [22m[36maicek patch -B[39m [2mfix all blockers[22m   [36maicek patch -n1[39m [2mfix #1[22m
