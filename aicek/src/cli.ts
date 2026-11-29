@@ -2,10 +2,12 @@
 /**
  * aicek command tree (knowledge-base/cli.md). `parseCli` is pure and tested; `main` dispatches.
  */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
-import { join, posix } from "node:path";
-import { replayProbe, reportText, verify } from "./engine.js";
+import { basename, join, posix } from "node:path";
+import { outputDir, replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
 import { renderTerminal } from "./report/terminal.js";
@@ -19,7 +21,9 @@ import { selectMode, terminalWidth, useColor } from "./ui/index.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
-import { runPatch } from "./patch/index.js";
+import { previewFix, runPatch } from "./patch/index.js";
+import { sha256Hex } from "./report/canonical.js";
+import { splitCommand } from "./util/exec.js";
 import { repoRootOf } from "./source/git.js";
 import { EXIT, type ExitCode, type Severity } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
@@ -63,6 +67,7 @@ export type ParsedCommand =
       annotations?: boolean;          // --annotations / --no-annotations, overrides ci.annotations
       maxFindings?: number;           // --max-findings
     }
+  | { cmd: "ui"; global: GlobalOptions; target: VerifyTarget; probe: boolean; tests: boolean }
   | { cmd: "config"; global: GlobalOptions; json: boolean; githubOutput: boolean; from?: string }
   | { cmd: "probe"; global: GlobalOptions; site: { file: string; line: number }; target: VerifyTarget }
   | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number; tests: boolean }
@@ -133,6 +138,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--no-color", "disable colours")
     .option("--pretty", "force the pretty terminal view (glyphs, colour, wrapping)")
     .option("--plain", "force the plain terminal view (ASCII, stable prefixes, no colour)")
+    .option("-i, --interactive", "open the interactive session (same as `aicek ui`; TTY only)", false)
     .exitOverride()
     .configureOutput({ writeOut: (s) => (out += s), writeErr: (s) => (out += s) });
 
@@ -172,6 +178,16 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         ...(o.annotations !== undefined ? { annotations: o.annotations } : {}),
         ...(o.maxFindings ? { maxFindings: o.maxFindings } : {}),
       };
+    });
+
+  program
+    .command("ui")
+    .description("interactive session: live progress, findings, evidence, fix preview (TTY only)")
+    .argument("[target...]", "<base>..<head> | at <commit>")
+    .option("--no-probe", "skip the change experiment (CHG-003)")
+    .option("--no-tests", "do not run the repo's tests")
+    .action((target: string[], o: { probe: boolean; tests: boolean }) => {
+      result = { cmd: "ui", global: global(), target: parseVerifyTarget(target), probe: o.probe, tests: o.tests };
     });
 
   program
@@ -260,6 +276,12 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     }
     if (e instanceof CommanderError && e.code === "commander.version") return { cmd: "version", output: out };
     throw e;
+  }
+  if (program.opts<{ interactive: boolean }>().interactive) {
+    // `-i` alone opens the session on the working tree; `-i verify <target>` opens it on that target.
+    if (!result) return { cmd: "ui", global: global(), target: { mode: "tree" }, probe: true, tests: true };
+    if (result.cmd === "verify") return { cmd: "ui", global: result.global, target: result.target, probe: result.probe, tests: result.tests };
+    if (result.cmd !== "ui") throw new InvalidArgumentError("-i works with `aicek`, `aicek ui` and `aicek verify`");
   }
   if (!result) {
     // No subcommand: show help.
@@ -408,6 +430,73 @@ async function runPatchCmd(p: Extract<ParsedCommand, { cmd: "patch" }>): Promise
   return res.exit;
 }
 
+/** Where `$VISUAL` / `$EDITOR` is told to go: `+line file`, or `--goto file:line` for the VS Code family. */
+function openInEditor(repoRoot: string, file: string, line: number): { message: string; spawned: boolean } {
+  const where = `${file}:${line}`;
+  const editor = process.env["VISUAL"] || process.env["EDITOR"];
+  if (!editor) return { message: `no $VISUAL or $EDITOR set; the finding is at ${where}`, spawned: false };
+  if (!existsSync(join(repoRoot, file))) return { message: `${where} is not in the working tree`, spawned: false };
+  try {
+    const [cmd, ...args] = splitCommand(editor);
+    if (!cmd) return { message: `$EDITOR is empty; the finding is at ${where}`, spawned: false };
+    const goto = /^(code|codium|cursor)(\.cmd)?$/.test(basename(cmd)) ? ["--goto", where] : [`+${line}`, file];
+    const r = spawnSync(cmd, [...args, ...goto], { stdio: "inherit", cwd: repoRoot });
+    return r.error ? { message: `could not start ${cmd}: ${r.error.message}; the finding is at ${where}`, spawned: false } : { message: `back from ${basename(cmd)} (${where})`, spawned: true };
+  } catch (e) {
+    return { message: `${(e as Error).message}; the finding is at ${where}`, spawned: false };
+  }
+}
+
+/**
+ * `aicek ui`: the interactive session (src/tui/, loaded only here). The engine, preview and apply are handed
+ * to it as callbacks, so the TUI imports neither. Exits with the verdict at quit (0/1), 130 when cancelled.
+ */
+async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode> {
+  if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
+    process.stderr.write("aicek: ui needs an interactive terminal (stdin and stdout must be TTYs); use `aicek verify` here\n");
+    return EXIT.ERROR;
+  }
+  const repoRoot = await repoRootOf(process.cwd());
+  const configPath = p.global.config;
+  const colorEnv = { flag: undefined, isTTY: true, env: process.env, color: p.global.color };
+  const { runInteractive } = await import("./tui/index.js");
+  const outcomeOf = (report: Awaited<ReturnType<typeof verify>>["report"], sha: string, rel: string) => ({ report, reportSha: sha, reportPath: posix.join(rel, REPORT_JSON) });
+  const res = await runInteractive({
+    color: useColor(selectMode(colorEnv), colorEnv),
+    target: p.target.mode === "diff" ? `${p.target.base}..${p.target.head}` : p.target.mode === "at" ? `at ${p.target.commit}` : "the working tree",
+    deps: {
+      verify: async ({ signal, onProgress }) => {
+        const r = await verify({ repoRoot, target: p.target, configPath, probe: p.probe, tests: p.tests, signal, onProgress });
+        return outcomeOf(r.report, r.reportSha, r.outDirRel);
+      },
+      preview: (report, n) => {
+        try {
+          return previewFix(repoRoot, configPath, report, n);
+        } catch (e) {
+          return { method: "none", files: [], reason: (e as Error).message };
+        }
+      },
+      apply: async (n) => {
+        const lines: string[] = [];
+        try {
+          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests, out: (s) => void lines.push(s.trimEnd()) });
+          const rel = outputDir(loadConfig(join(repoRoot, configPath)).config).replace(/\/+$/, "");
+          const text = readFileSync(join(repoRoot, rel, REPORT_JSON), "utf8");
+          const message = lines.filter((l) => l !== "").join("  |  ") || "nothing changed";
+          return { ok: patched.log.iterations.some((i) => i.findings.some((f) => f.status === "committed")), message, outcome: outcomeOf(JSON.parse(text), sha256Hex(text), rel) };
+        } catch (e) {
+          if (e instanceof ConfigError || e instanceof ToolError) return { ok: false, message: e.message.split("\n")[0] ?? "patch failed" };
+          throw e;
+        }
+      },
+      openEditor: (file, line) => openInEditor(repoRoot, file, line),
+    },
+  });
+  if (res.error) process.stderr.write(`aicek: ${res.error.split("\n")[0] ?? ""}\n`);
+  if (res.printAfter) process.stdout.write(res.printAfter);
+  return res.exitCode;
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -418,8 +507,14 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
     process.stderr.write(`aicek: ${msg}\n`);
     return EXIT.ERROR;
   }
+  // Bare `aicek` in a terminal opens the session; piped, it prints the usage as before.
+  if (parsed.cmd === "help" && argv.length === 0 && process.stdin.isTTY === true && process.stdout.isTTY === true) {
+    parsed = { cmd: "ui", global: { config: "aicek.yml", json: false, color: undefined }, target: { mode: "tree" }, probe: true, tests: true };
+  }
   try {
     switch (parsed.cmd) {
+      case "ui":
+        return await runUi(parsed);
       case "help":
       case "version":
         process.stdout.write(parsed.output);
