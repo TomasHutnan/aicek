@@ -3,7 +3,7 @@
 node_modules/
 dist/
 coverage/
-.aicek/cache/
+.aicek/
 *.log
 .worktrees/
 reference/
