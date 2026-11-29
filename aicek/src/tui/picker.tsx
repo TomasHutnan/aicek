@@ -247,7 +247,7 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, o
         ? [field("base", "b", fields.base, summary.baseSha), field("head", "h", fields.head === null ? "working tree" : fields.head, summary.headSha)]
         : [field("commit", "c", fields.at, summary.headSha)]),
       [],
-      [{ text: summary.text, tone: summary.tone }],
+      [{ text: sanitize(summary.text), tone: summary.tone }],
     ];
   }
   const hints = list ? "type to filter  ↑↓ move  Enter choose  Esc back" : "b base  h head  s swap  m mode  Enter run  Esc back";

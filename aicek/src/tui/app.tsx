@@ -138,7 +138,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       setTick(0);
       const go = async (): Promise<Outcome | undefined> => {
         if (prev) await prev;
-        if (ctrl.current !== c) return undefined;
+        if (ctrl.current !== c || c.signal.aborted) return undefined;
         return opts.deps.verify({
           signal: c.signal,
           onProgress: (p) => {
@@ -399,7 +399,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         initial={target ?? null}
         recent={recent}
         onRun={switchTo}
-        onCancel={() => (target === undefined && opts.pick ? finish(130) : setPicking(false))}
+        onCancel={() => (inflight.current === null && opts.pick ? finish(130) : setPicking(false))}
       />
     );
   }

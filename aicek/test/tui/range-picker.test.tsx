@@ -108,11 +108,11 @@ interface Rig {
   type: (s: string) => Promise<void>;
   frame: () => string;
 }
-function rig(over: { verify?: UiDeps["verify"]; pick?: boolean; start?: UiTarget; repoRoot?: string } = {}): Rig {
+function rig(over: { verify?: UiDeps["verify"]; pick?: boolean; start?: UiTarget; repoRoot?: string; onDone?: (r: { exitCode: number }) => void } = {}): Rig {
   const verify = vi.fn(over.verify ?? (async () => outcome(golden("patch-b"))));
   const deps: UiDeps = { verify, preview: () => ({ method: "none", files: [] }), apply: async () => ({ ok: false, message: "" }), openEditor: () => ({ message: "", spawned: false }) };
   const opts: UiOptions = { deps, color: false, target: "main..patch-b", repoRoot: over.repoRoot ?? clone, size: { columns: 100, rows: 40 }, ...(over.pick ? { pick: true } : {}), ...(over.start ? { startTarget: over.start } : {}) };
-  const t = render(<App opts={opts} onDone={() => {}} />);
+  const t = render(<App opts={opts} onDone={over.onDone ?? (() => {})} />);
   return {
     verify,
     t,
@@ -218,6 +218,17 @@ describe("range picker", () => {
     await r.type(KEY.enter);
     expect(r.verify.mock.calls.at(-1)![0].target).toEqual({ mode: "tree" });
     expect(r.frame()).toContain("working tree");
+    r.t.unmount();
+  });
+
+  it("Esc on the start picker (launched with no target, as the CLI does) exits 130 without running", async () => {
+    const done = vi.fn();
+    const r = rig({ pick: true, start: { mode: "tree" }, onDone: done });
+    await tick(300);
+    expect(r.frame()).toContain("choose what to check");
+    await r.type(KEY.esc);
+    expect(done).toHaveBeenCalledWith(expect.objectContaining({ exitCode: 130 }));
+    expect(r.verify).not.toHaveBeenCalled();
     r.t.unmount();
   });
 
