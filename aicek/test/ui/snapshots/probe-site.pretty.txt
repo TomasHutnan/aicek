@@ -1,0 +1,5 @@
+[1mProbe[22m [36mcanDispatch[39m[2m one edit at [22m[4msrc/orders/policy.ts:3[24m[2m · tighten · [22m[36m&& o.label[39m
+[2m│[22m [32m✓[39m [32mportal[39m   [1m[31m×[39m[22m [1m[31mapi[39m[22m   [32m✓[39m [32mbatch[39m
+[2m└[22m [31mapi[39m  rejects an order without a label [2m(expected[22m [2mrejected,[22m [2mactual[22m [2mdispatched)[22m
+[2m [22m [2mtests/label.req.ts#api[22m [2m>[22m [2mx[22m
+[1mnext    [22m[36maicek verify[39m [2mthe full report with this probe[22m

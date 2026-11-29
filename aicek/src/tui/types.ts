@@ -46,6 +46,8 @@ export interface UiOptions {
   deps: UiDeps;
   /** false with NO_COLOR, TERM=dumb or --no-color. */
   color: boolean;
+  /** aicek's version, shown under the logo of the start screen. */
+  version?: string;
   /** Free-form label of what is being checked, for the progress screen ("main..patch-b"). */
   target: string;
   stdin?: NodeJS.ReadStream;

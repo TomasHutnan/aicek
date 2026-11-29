@@ -1,0 +1,5 @@
+Probe canDispatch one edit at src/orders/policy.ts:3 · tighten · && o.label
+│ ✓ portal   × api   ✓ batch
+└ api  rejects an order without a label (expected rejected, actual dispatched)
+  tests/label.req.ts#api > x
+next    aicek verify the full report with this probe

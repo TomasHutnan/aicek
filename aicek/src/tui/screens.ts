@@ -4,10 +4,31 @@
  */
 import { GLYPHS } from "../ui/glyphs.js";
 import { sanitize } from "../ui/sanitize.js";
+import { LOGO_LINES, LOGO_MIN_COLUMNS, LOGO_MIN_ROWS } from "../ui/logo.js";
 import { findingBody, findingHead, footerLines, notCheckedBlock, probeBlock, scoreBlock, type Line } from "../ui/render-pretty.js";
 import type { Span } from "../ui/theme.js";
 import type { VerifyViewModel } from "../ui/view-model.js";
 import type { DiffLine, Preview, StageName } from "./types.js";
+
+/** True when the logo fits: at least 46 columns and 24 rows (the start screen is 23 lines high with it). */
+export function logoFits(size: { columns: number; rows: number }): boolean {
+  return size.columns >= LOGO_MIN_COLUMNS && size.rows >= LOGO_MIN_ROWS;
+}
+
+/**
+ * The top of the start / progress screen. Big enough: the logo in the accent tone with the version under it.
+ * Otherwise a one-line `aicek` title. The results screen never shows it (it keeps the compact header).
+ */
+export function startHeader(size: { columns: number; rows: number }, version: string, target: string, secs: number): Line[] {
+  const title: Line = [{ text: "aicek", bold: true }, muted(`  checking ${sanitize(target)}`), muted(`  ${secs}s`)];
+  if (!logoFits(size)) return [title];
+  return [
+    ...LOGO_LINES.map((l): Line => [{ text: l, tone: "accent" }]),
+    [muted(`aicek ${version} · deterministic quality gate`)],
+    [],
+    [muted(`checking ${sanitize(target)}  ${secs}s`)],
+  ];
+}
 
 export const TABS = ["Findings", "Probe", "Not checked", "Score"] as const;
 export type Tab = (typeof TABS)[number];

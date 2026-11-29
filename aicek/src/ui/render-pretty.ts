@@ -65,7 +65,7 @@ export function wrapSpans(body: readonly Span[], avail: number): Line[] {
 }
 
 /** Gutter + optional label + wrapped body. `last` switches the first gutter glyph to └. */
-export function gutterRows(rows: { label?: RowLabel | undefined; labelTone?: "ok" | undefined; spans: Span[] }[], width: number, labelWidth: number): Line[] {
+export function gutterRows(rows: { label?: string | undefined; labelTone?: "ok" | "warn" | "danger" | undefined; spans: Span[] }[], width: number, labelWidth: number): Line[] {
   const out: Line[] = [];
   rows.forEach((r, i) => {
     const isLast = i === rows.length - 1;

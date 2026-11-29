@@ -1,0 +1,17 @@
+[1m[30m[42m PASS [49m[39m[22m [1mscore 4[22m [32m(-32 from 36)[39m[2m · [22m[32m2 applied[39m[2m · [22m[33m1 skipped[39m[2m · [22m[31m1 rejected[39m
+
+[32m✓ #1[39m [1mCHG-002[22m [4msrc/api.ts:5[24m[2m (apiDispatch) · fp 235dabcd[22m
+[2m└[22m [2mcommit   [22m[36m4caa379[39m [2maicek[22m [2mpatch:[22m [2mfix[22m [2m#1[22m [2mCHG-002[22m [2msrc/api.ts:5[22m [2m(fp[22m [2mx)[22m
+
+[32m✓ #2[39m [1mCHG-002[22m [4msrc/batch.ts:5[24m[2m (batchDispatch) · fp 9f01c2de[22m
+[2m└[22m [2mcommit   [22m[36mb81d0e9[39m [2maicek[22m [2mpatch:[22m [2mfix[22m [2m#2[22m [2mCHG-002[22m [2msrc/batch.ts:5[22m [2m(fp[22m [2mx)[22m
+
+[33m! #3[39m [1mGATE-001[22m [4maicek.yml:1[24m[2m · fp 00aa11bb[22m
+[2m└[22m [33mskipped  [39mneeds an owner decision (config and tests are protected)
+
+[1m[31m× #4[39m[22m [1mDUP-002[22m [4msrc/x.ts:9[24m[2m · fp 11223344[22m
+[2m└[22m [31mrejected [39magent touched protected file(s): tests/a.test.ts
+
+[2mrerun   [22m[1m[32mPASS[39m[22m  score 4[2m · 0 of 4 selected findings remain[22m
+[2mlog     .aicek/patch-log.json[22m
+[1mnext    [22m[36mgit log -p -n2[39m [2mreview the commits[22m
