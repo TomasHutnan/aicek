@@ -15,6 +15,7 @@ Needs Node 22 or later and git.
 
 ```bash
 git clone https://github.com/TomasHutnan/aicek-demo && cd aicek-demo
+git fetch -q origin '+refs/heads/*:refs/heads/*' --update-head-ok   # local copies of the demo PR branches
 npm ci
 npm run aicek -- verify main..patch-b     # FAIL, score 36: the handlers copy the rule instead of calling canDispatch
 npm run aicek -- ui main..patch-b         # the same, as an interactive terminal view
