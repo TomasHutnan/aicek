@@ -16,6 +16,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json` (print `report.j
 | `aicek perturb <from>..<to> [--runs N] [--no-tests]` | Yes | Reproducibility proof ([below](#perturb)) |
 | `aicek patch [selection]` | No (agents) | Fixes findings, then reruns `verify` ([below](#patch)) |
 | `aicek reconfig …` | Mining yes, drafting no | Proposes rules ([reconfig.md](reconfig.md)). Flags: `at <commit>`, `--accept <id>...`, `--accept-all`, `--dismiss <id>... --reason "<text>"`, `--show-dismissed`, `--draft "<prose>"`, `--draft-probe <policy> "<next requirement>"`. Exit 1 on a rejected draft or unknown id; 2 for `--dismiss` without `--reason` or with the same id in `--accept` |
+| `aicek mcp [--repo <dir>] [--config <path>]` | Yes | MCP server over stdio ([below](#mcp)) |
 | `aicek skills install [--dir <repo>] [--agents claude,codex,opencode] [--force]` / `skills list` | Yes (file copy) | Installs the agent skills ([below](#skills)) |
 
 ### `verify` flags
@@ -87,6 +88,26 @@ Three skills teach a coding agent to drive aicek: `aicek-feedback-loop` (run `ve
 - **`install`:** copies each skill to `<dir>/.agents/skills/<name>/` and links it per agent: `claude` → `.claude/skills/<name>`, `opencode` → `.opencode/skills/<name>`, `codex` reads `.agents/skills` itself (no link). Only the Claude Code path was tested; the Codex and OpenCode paths come from their documentation.
 - Identical existing files are left (`same`); a different file, wrong symlink or real directory is a `conflict`: nothing is written, exit 1. `--force` overwrites files and replaces wrong links, never a real directory. Exit 2 for a bad argument.
 - **Rot guard:** `aicek/test/skills/docs.test.ts` checks every `aicek …` command and flag in the skills against `--help`.
+
+## `mcp`
+`aicek mcp` serves the gate as [MCP](https://modelcontextprotocol.io) tools over stdio (`@modelcontextprotocol/sdk`, low-level `Server` with plain JSON-schema tool definitions; arguments validated with zod 4). No LLM, no network, read-only toward the source; like `verify` it writes `.aicek/`. stdout carries only MCP messages, diagnostics go to stderr. Tool calls run one at a time. The repo is the one containing `--repo <dir>` (default: the cwd); `--config` works as for `verify`.
+
+| Tool | Arguments | Returns |
+| :--- | :--- | :--- |
+| `verify` | `target?` (`"<base>..<head>"` or `"at <commit>"`; none: working tree), `noTests?`, `noProbe?` | Text: the `verify --plain` view. Structured: `verdict`, `exitCode` (0 PASS, 1 FAIL), `score`, `findings` (with `number`), `notChecked`, `decisionHash`, `reportSha` |
+| `explain` | `target?`, `finding` (`"#2"`, `"2"` or a fingerprint prefix) | The finding (message, evidence, cost, fix, edits), the probe for its policy, its witness test if any |
+| `config` | none | The resolved config as JSON (`aicek config --json`) |
+
+Errors (bad target, config error, tool failure) are tool results with `isError: true` and `{ "exitCode": 2, "error": … }`. The `verify` result is the CLI's: same target → same `report.json` bytes (`test/mcp/server.test.ts` compares the hashes and the plain text).
+
+Register it in Claude Code from the repo root, where `ai-cek` is a devDependency:
+
+```bash
+claude mcp add aicek -- npm run --silent aicek -- mcp            # the "aicek" script (the demo repo has one)
+claude mcp add aicek -- node node_modules/ai-cek/dist/cli.js mcp  # direct
+```
+
+Never `npx aicek`: an unrelated npm package has that name.
 
 ## Output style
 One style for everything a person reads: every command builds `Span[]` lines and paints them with the same theme (`ui/theme.ts`), glyph table (`ui/glyphs.ts`), sanitiser (`ui/sanitize.ts`) and mode selection. Severity colours: blocker red bold, high red, medium yellow, low blue, info dim; `file:line` underlined; labels, gutters and hashes dim.

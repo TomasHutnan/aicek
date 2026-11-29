@@ -50,6 +50,7 @@ Every branch passes its tests; aicek tells them apart.
 | `aicek perturb <base>..<head>` | Reproducibility demo: rerun verify on exact and harmless variants and compare the hashes |
 | `aicek reconfig` | Propose rules for `aicek.yml` by mining the repo or drafting from prose; every config change waits for a human |
 | `aicek config` | Print the resolved config |
+| `aicek mcp [--repo <dir>]` | MCP server over stdio: `verify`, `explain`, `config` as read-only tools for coding agents (same engine and report as `verify`) |
 | `aicek skills install \| list` | Install the agent skills (feedback loop, rules, CI) into a repo |
 
 Flags, exit codes and output: [knowledge-base/cli.md](knowledge-base/cli.md).
