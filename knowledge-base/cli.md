@@ -19,6 +19,8 @@ Every output is configurable in `aicek.yml` (`output:` and `ci:`, [config-format
 | `aicek patch [selection]` | No (the agents) | Agents fix findings, then `verify` reruns on the result |
 | `aicek reconfig` | Proposal step yes | `aicek reconfig [at <commit>] [--draft "<prose>"] [--draft-experiment <policy> "<next requirement>"] [--accept <id>... \| --accept-all]`: mines proposals into `.aicek/reconfig/` (`proposals.json`, `proposed-aicek.yml`, `rules/`); `--accept` writes chosen ones into `aicek.yml`; `--draft` uses the LLM, validated deterministically; `--draft-experiment` drafts a policy's `experiment` (requirement + `.req.ts` tests, checked by running them: fail on head, pass once the requirement is injected). `--dismiss <id>... --reason "<text>"` records proposals / near-misses (`near-miss:<hex>`) as dismissed in `aicek.yml` (`reconfig.dismissed`) so later runs stop showing them; `--show-dismissed` lists them with their reasons. Exit 1 on a rejected draft or unknown id, 2 on `--dismiss` without `--reason` or with the same id in `--accept` ([reconfig.md](reconfig.md#dismissing)) |
 
+| `aicek skills install [--dir <repo>] [--agents claude,codex,opencode] [--force]` / `aicek skills list` | Yes (file copy only) | Installs the agent skills ([below](#skills)) / lists them |
+
 ### `verify` flags
 - `--verify`: run twice in-process and compare report hashes; a mismatch is exit 2.
 - `--fail-on high`: overrides `gate.fail_on`.
@@ -92,6 +94,27 @@ A session for people, built on the same view model as the terminal output ([Term
 - **The agent may not edit the config or weaken tests.** The task lists the protected set (GATE-001's files plus the test globs); if the agent touches one, everything it changed is reverted and the fix is logged as rejected. GATE-001 and TST-001 would also block it on the rerun.
 - Agents: Claude Code headless (`claude -p <task> --permission-mode acceptEdits`), or `opencode run --model perun/gpt-oss-120b` on the PERUN API (key from the environment: `set -a; . ./.env; set +a` before a local run) (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
 - The same pattern as AlphaEvolve and GenProg: a non-deterministic generator, a deterministic evaluator.
+
+## `skills`
+Three skills teach a coding agent to drive aicek instead of `patch --agent`; `patch --agent` stays the built-in option.
+
+| Skill | Teaches |
+| :--- | :--- |
+| `aicek-feedback-loop` | Run `verify --plain`, read the output contract, fix the cause (delegate to the policy), rerun until PASS; what never to do (edit config, weaken tests, approve); report `notChecked` honestly |
+| `aicek-rules` | Write `aicek.yml` (policies, conventions, builtins), `reconfig` proposals, validate on a failing and a passing branch; every config change waits for a human (GATE-001) |
+| `aicek-ci` | The GitHub Actions layout (digest-pinned image, gate/comment jobs, `ci.*` from the base branch, SARIF, `aicek-approved` label), exit 2 troubleshooting |
+
+**Source of truth:** `.agents/skills/aicek-*/` in this repo (`SKILL.md` + `reference.md`). `npm run build` copies them to `aicek/dist/bundled-skills` (`aicek/scripts/bundle-skills.mjs`); the Dockerfile copies `.agents/skills` to `/opt/.agents/skills` so the same script works in the image. From a checkout without a build, the command reads `.agents/skills` directly.
+
+**`aicek skills install`:** copies each skill file to `<dir>/.agents/skills/<name>/` (`--dir` default: the current directory) and, per agent in `--agents` (default all), makes the relative symlink `<name> -> ../../.agents/skills/<name>`:
+- `claude`: `.claude/skills/<name>` (Claude Code reads project skills there).
+- `opencode`: `.opencode/skills/<name>` (the repo convention in AGENTS.md).
+- `codex`: no link; it reads `.agents/skills` directly, so the command prints a note.
+Not verified here: neither the Codex nor the OpenCode CLI is installed in the development environment, so their discovery paths come from their documentation as remembered, not from a run. Claude Code is the tested path.
+
+Existing identical files and links are left (`same`); a different file, a wrong symlink or a real directory where a link belongs is a `conflict`: **nothing is written** and the exit code is 1. `--force` overwrites different files and replaces wrong links, never a real directory. Output is one line per file or link (`wrote`, `replaced`, `linked`, `same`, `conflict`, `note`), sorted, then a summary line; same input gives the same output. Exit 0 installed or already in place, 1 refused, 2 bad argument (unknown agent, no such directory). `src/skills/` is imported only (lazily) by `cli.ts` (dependency-cruiser rule `skills-cli-only`), so it is never on the verify path.
+
+**Rot guard:** `aicek/test/skills/docs.test.ts` parses every `aicek ...` command and flag in the skills' markdown and checks it against `aicek <cmd> --help`.
 
 ## Workflow
 1. The developer runs `verify` and fixes the issues by hand, or runs `patch`.

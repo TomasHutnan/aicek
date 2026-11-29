@@ -19,6 +19,11 @@ RUN npm ci
 COPY aicek/tsconfig.json ./
 COPY aicek/src ./src
 COPY aicek/bin ./bin
+COPY aicek/scripts ./scripts
+# The skills' single source of truth is .agents/skills; the build bundles aicek-* into dist/bundled-skills
+# (scripts/bundle-skills.mjs reads ../.agents/skills, which is /opt/.agents/skills here). The runtime stage
+# copies dist, so `aicek skills install` works in the image.
+COPY .agents/skills /opt/.agents/skills
 RUN npm run build && npm prune --omit=dev
 
 FROM ${NODE_IMAGE} AS runtime
