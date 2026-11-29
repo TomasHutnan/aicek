@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="802" height="632" viewBox="0 0 802 632" role="img" aria-label="aicek verify main..patch-b">
-<rect width="802" height="632" rx="10" fill="#14161b"/><rect width="802" height="32" rx="10" fill="#22252d"/><rect y="20" width="802" height="12" fill="#22252d"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1030" height="632" viewBox="0 0 1030 632" role="img" aria-label="aicek verify main..patch-b">
+<rect width="1030" height="632" rx="10" fill="#14161b"/><rect width="1030" height="32" rx="10" fill="#22252d"/><rect y="20" width="1030" height="12" fill="#22252d"/>
 <circle cx="18" cy="16" r="6" fill="#ff5f56"/>
 <circle cx="38" cy="16" r="6" fill="#ffbd2e"/>
 <circle cx="58" cy="16" r="6" fill="#27c93f"/>
-<text x="401.0" y="21" text-anchor="middle" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#8b92a0">aicek verify main..patch-b</text>
+<text x="515.0" y="21" text-anchor="middle" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#8b92a0">aicek verify main..patch-b</text>
 <text x="22" y="58" font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" xml:space="preserve"><tspan fill="#7fd18b">$</tspan><tspan fill="#d6d9df"> npm run aicek -- verify main..patch-b</tspan></text>
 <rect x="22.0" y="71" width="50.6" height="20" fill="#f0616d"/>
 <text x="30.4" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#2b2f38" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FAIL</text>
@@ -11,7 +11,7 @@
 <text x="156.9" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#f0616d" textLength="101.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">(+36 from 0)</text>
 <text x="266.5" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">·</text>
 <text x="283.3" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#f0616d" font-weight="700" textLength="75.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2 blocker</text>
-<text x="384.5" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="396.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ba62d7e..07e6ddd · aicek.yml@599b · aicek 0.2.2</text>
+<text x="384.5" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="396.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">48b31df..bb879bf · aicek.yml@4a99 · aicek 0.2.3</text>
 <text x="22.0" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#f0616d" font-weight="700" textLength="101.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">× #1 BLOCKER</text>
 <text x="140.0" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CHG-002</text>
 <text x="207.5" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="92.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">canDispatch</text>
@@ -79,7 +79,7 @@
 <text x="190.6" y="546" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="168.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">= CRAP 3 × 2 (copies</text>
 <text x="367.6" y="546" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="92.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">canDispatch</text>
 <text x="460.4" y="546" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="236.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">) × 3 sites   src/batch.ts:4</text>
-<text x="22.0" y="586" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="488.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">report  .aicek/report.json · sha256 22f8… · decision 02c2…</text>
+<text x="22.0" y="586" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="986.3" lengthAdjust="spacingAndGlyphs" xml:space="preserve">report  .aicek/report.json · sha256 ef44… · decision 02c24209b56068654a60cb1d53c88465122c58a0648a5ebfeaa25ab0eef0e7f1</text>
 <text x="22.0" y="606" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">next</text>
 <text x="89.4" y="606" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="118.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">aicek patch -B</text>
 <text x="215.9" y="606" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="134.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">fix all blockers</text>
