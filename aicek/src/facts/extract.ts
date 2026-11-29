@@ -13,6 +13,7 @@ import { isFunctionNode } from "./ast.js";
 import { complexity } from "./complexity.js";
 import { conditionSite, normalizeCondition, otherSite } from "./conditions.js";
 import { compactText, sha256, structuralText } from "./text.js";
+import { reportDetail } from "../util/progress.js";
 
 export type SnapshotMeta = Facts["snapshot"];
 
@@ -634,7 +635,9 @@ export function extractFacts(dir: string, files: string[], snapshotMeta: Snapsho
     imports: [],
     tests: [],
   };
+  let fileNo = 0;
   for (const { rel, sf } of sources) {
+    reportDetail({ detail: rel, current: ++fileNo, total: sources.length });
     const idx = x.index(sf) ?? indexFile(sf, rel);
     facts.functions.push(...functionFacts(x, idx));
     const { conditions, calls } = conditionAndCallFacts(x, sf, idx);

@@ -1,167 +1,101 @@
 # Rule catalog
 
-Every check aicek can run, with its code, method and priority. How a check is switched on is in [config-format.md](config-format.md).
-**MVP** = build in the 24 h; **next** = if time allows; **later** = pitch only. ★ = especially relevant to AI-written code.
+Every check aicek runs, with method and limits. How a check is switched on: [config-format.md](config-format.md). Which tool does what, in one page: [tools.md](tools.md). Planned rules are in [one section at the end](#planned-not-implemented); everything above it is implemented.
 
 ## Rule interface
-A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`. Each finding carries
-`{rule, severity, file, line, symbol, message, evidence[], cost, fix, fingerprint}`.
-- **The line comes from an AST node.** An inline condition gets its own line. A missing call has no line of its own, so it is flagged at the handler start:
-  `FAIL api.ts:42 (apiDispatch) – handler does not use the shared canDispatch`.
-- **The fingerprint** hashes rule + symbol path + normalised code + an occurrence ordinal (the k-th identical match inside that symbol), never the line. It survives moves and reformatting, and two identical violations in one function stay distinct.
-- **Adapters wrap either our own checks or third-party tools.** The TypeScript interface is in [architecture.md](architecture.md#contracts).
-
-**Finding format** (what, where, why, cost, fix, versions):
-```
-#1 BLOCKER  CHG-002 canDispatch  src/api.ts:5 (apiDispatch)              fp 7c1e…
-   handler does not use the shared canDispatch
-   why:  inline `!o.ready || o.hold` ≡ ¬canDispatch (src/orders/policy.ts:3)
-   cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
-   fix:  if (!canDispatch(o)) return reject(o);
-```
-**The fix is generated, not configured** (CHG-002 and DUP-001, no LLM). For each inline copy the condition node is replaced by `canDispatch(<subject>)` (polarity "same") or `!canDispatch(<subject>)` ("negated"). The subject is the receiver the condition's field reads hang off, bound as in the probe (`o`, `order`, `job.order`). If the file doesn't import the policy, an import line is added after the last import (relative path, extension and quote style copied from the file's existing imports, `.js` by default). `fix` is the changed source line(s) as they read after the edit; `edits` holds the same change as positions for `patch` and SARIF `fixes`. **Limits:** no single subject (destructured parameter, several receivers), a policy with other than one parameter, or a name clash in the file give the message-only fix `call canDispatch(…) instead of repeating its condition` and no `edits`; so does a handler that doesn't call the policy at all and has no inline copy. The type of the subject is not checked against the policy's parameter. The owner's `hint` appears as a `note` evidence item.
+A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings` (TypeScript interface: [architecture.md](architecture.md#contracts)). Each finding carries `{rule, severity, file, line, symbol, message, evidence[], cost, fix, edits, fingerprint}`.
+- **The line comes from an AST node.** An inline condition gets its own line. A missing call has no line, so it is flagged at the handler start: `FAIL api.ts:42 (apiDispatch) – handler does not use the shared canDispatch`.
+- **The fingerprint** hashes rule + symbol path + normalised code + an occurrence ordinal (the k-th identical match inside that symbol), never the line. It survives moves and reformatting; two identical violations in one function stay distinct.
+- **The fix is generated, not configured** (CHG-002, DUP-001, DUP-002; no LLM). The condition node is replaced by `canDispatch(<subject>)` (same polarity) or `!canDispatch(<subject>)` (negated). The subject is the receiver the condition's field reads hang off (`o`, `order`, `job.order`). A missing import is added after the last import, in the file's own style. `fix` is the changed source line(s); `edits` holds the same change as positions for `patch` and SARIF `fixes`. **Limits:** no single subject (destructured parameter, several receivers), a policy with other than one parameter, or a name clash give the message-only fix `call canDispatch(…) instead of repeating its condition` and no `edits`. The owner's `hint` appears as a `note`.
 
 ## DUP: a second way to do what the project already does (the core risk)
-| ID | Rule | Check | Priority |
-| :--- | :--- | :--- | :--- |
-| DUP-001 ★ | A condition outside every `used_by` handler is equivalent to a named policy's body, **or to its negation** (a reject-form copy). Inside a handler the same match is evidence for CHG-002 | Normalise, then compare by truth table (below) | **MVP** |
-| DUP-002 ★ | **Drifted copy:** a condition that overlaps a named policy but is equivalent neither to its body nor to its negation, so it already disagrees. Blocker, with a counterexample and a runnable witness test | Truth-table counterexample over the policy's atoms, then a generated vitest file run in a throwaway copy (below) | **MVP** |
-| DUP-003 | Same business constant in several places (VAT `0.21` ×3) | Literal values + where they're used | later |
-| DUP-004 | New dependency duplicates an existing one (`axios` next to `fetch` wrapper) | Lockfile diff + owner's map of which library does which job | later |
-| DUP-005 ★ | Own copy of a shared concern (retry, `process.env`, logging) when a project helper exists | Usage counts ("94 % go through `config`") | later |
-| DUP-006 | Same `if status == …` chain in several places | Normalised branch structure | later |
-| DUP-007 | New function near-identical to an existing one | jscpd baseline + own AST hash | next |
+| ID | Detects | Method |
+| :--- | :--- | :--- |
+| DUP-001 | A condition outside every `used_by` handler equivalent to a policy's body **or its negation** (a reject-form copy). Inside a handler the same match is evidence for CHG-002 | Normalise, compare by truth table (below) |
+| DUP-002 | **Drifted copy**: overlaps a policy but is equivalent to neither the body nor its negation, so it already disagrees (the realistic AI failure: a copy that forgot `hold`). Blocker, with a counterexample and a run witness test | Truth-table counterexample, then a generated vitest file run in a throwaway copy |
 
-**DUP-002 drifted copy** (the realistic AI failure: a copy that forgot `hold`, `if (!o.ready) return reject(o)`). Per policy, a condition is a *candidate copy* when it is normalised, not inside the policy, in `source` (not `tests`/`exclude`), and
-- (a) it sits inside a `used_by` handler and shares at least one atom with the policy body (the inline decision CHG-002 would flag if it were exact), or
-- (b) it sits outside every handler, its atom set has Jaccard overlap >= 0.5 with the policy body's atoms, and it shares the policy's receiver type.
+### How DUP-001 normalises a condition
+Covers `if`, `return`, `filter`/`some`/`every` callbacks and ternaries.
+1. **Attribute paths become typed symbols:** `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
+   - **Receivers stay distinct:** the type name stands for the receiver only when the condition has a single receiver of that type; otherwise receivers are numbered by first occurrence (`a.ready && b.ready` → `Order#1.ready && Order#2.ready`). Aliases of one receiver count once. Locals without a named type become `$N`. Type names are qualified by declaring file, module-level names by their module.
+   - **Single-assignment `const` aliases** (`const r = o.ready`, `const { ready } = o`) are unfolded, but only when nothing the initializer reads may change in its scope (no write, no call that gets the object); otherwise the alias stays an opaque `$N` atom.
+   - **Optional chaining is kept:** `o?.ready` is a different atom from `o.ready`.
+2. **Atoms are canonicalised** so the truth table doesn't treat `x === "A"` and `x !== "A"` as unrelated: `a !== b` → `!(a === b)`, `a != null` → `!(a == null)`, `a >= b` → `!(a < b)`, `a > b` → `b < a`; literals go on the right of `===`.
+3. `&&` / `||` operands are sorted; negations pushed inward.
+4. **Equivalence** to the body or its negation is checked exactly by truth table over the union of atoms. **Cap: 12 atoms** (4,096 rows); above that, `notChecked`. No solver needed.
+5. **Unsupported:** a condition with an assignment, `++`/`--`, `delete`, `await` or `yield` anywhere in it is not normalised and goes to `notChecked`.
+6. **Re-tests of one decision are one site:** in an `if … else if …` chain or nested ternary, a later test equivalent to an earlier one or its negation counts once (reported at the first test, with a note). Separate `if` statements stay separate.
+7. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
 
-A candidate equivalent to the body or its negation is not DUP-002 (DUP-001 / CHG-002 own it). Otherwise:
-1. **Direction.** The copy is compared with the body ("same") or with its negation ("negated", a reject-form copy), whichever it agrees with on more feasible truth-table rows (a tie is "same").
-2. **Counterexample.** Rows are the truth table over the union of both atom sets; the first *feasible* row where copy and policy (in that direction) disagree is the counterexample. Order: fewest true atoms, then the sorted true-atom names compared lexicographically. A row is infeasible when no value of the declared types makes the atoms true and false as the row says (`x === "A"` and `x === "B"` both true, `p == null` true for a non-nullable `p`, `o.ready` and `o?.ready` differing). Atoms the model can't interpret (calls, other receivers, free variables) are unconstrained. No feasible disagreement: no finding. More than 12 atoms: `notChecked`.
-3. **Finding.** Severity `blocker` (config `severity: { DUP-002: … }`), at the copy's condition. Evidence: the counterexample as field values, both results (`src/api.ts:5 dispatches, canDispatch says no`), the policy body. Fingerprint = rule + enclosing function + normalised condition + ordinal, no line. The `fix` is the same generated replacement as DUP-001 (`!canDispatch(o)`).
-4. **Witness (runnable counterexample).** Each atom is mapped to a value by its declared type: a boolean path to `true`/`false`; `p == null` to `null` against a placeholder (string `"witness"`, number `1`, boolean `true`, object `{}`); `p === lit` to `lit` against another value of the same type (members of a literal union only); `p < lit` / `lit < p` to the midpoints and neighbours of the numeric literals; nested paths build nested objects. If any atom of the row isn't realisable (call, relation of two paths, other receiver, free variable, enum or unknown type), there is no witness: the finding keeps its counterexample and gets the note `witness not generated: <reason>`.
-5. **Confirmation.** The witness is a vitest file that imports the policy, defines `const copy = (o: Order): boolean => (<the copy's condition text, receiver renamed to the parameter>)` from the AST and asserts `expect(copy(input)).toBe(canDispatch(input))` (or `!canDispatch(input)`). During verify (not with `--no-tests`) it runs in a throwaway copy of the snapshot, like the probe. **It must fail by that assertion with the values the model predicted.** That is the confirmation; the evidence gains `confirmed by running .aicek/witness/<fp12>.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it` (a `note`, so the terminal view and report.md show it; the raw values are in the witness assertion message) and the file is written to `<output.dir>/witness/<fp12>.test.ts` (imports relative to that location). A witness that passes, fails for another reason (load error, ReferenceError) or times out is dropped and the reason goes to `notChecked`; the model was wrong, and saying so is the self-check's point. Same input, same bytes: the witness file and the report are deterministic.
-
-**DUP-002 hardening.** Feasibility rests on declared types: if a field read by the copy or the policy has a type the model can't enumerate (enum, mixed union, `any`) or the types are unknown, the disagreement is *not established*: no finding, and `notChecked` gets `DUP-002 <policy>: drift not established: <reason>`. A field and a path under it (`a`, `a.b`) constrain each other (`a == null` is impossible while `a.b` is read). Property names `__proto__`, `constructor` and `prototype` are never realised. The witness file asserts `typeof` boolean for both results before comparing, quotes every repo-derived string with `JSON.stringify` (comments have line terminators replaced) and refuses names that aren't identifiers. Witness files are named by the first 12 hex characters of the fingerprint, lengthened when two share a prefix. A drifted copy is an edit site for the score ([score.md](score.md)).
-
-**DUP-002 limits.** Atoms are the same independent variables as in DUP-001, so the counterexample only knows what the atoms say; calls count as pure and unconstrained (no witness). Conditions that read local aliases of values outside the condition (`const { ready } = o`) get no witness (the condition text would not run alone). The witness relies on the policy being exported by name and taking one parameter.
-
-**How DUP-001 normalises a condition** (`if`, `return`, `filter`/`some`/`every` callbacks, ternaries):
-1. Attribute paths become typed symbols: `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
-   - **Receivers stay distinct.** The type name stands for the receiver only when the condition has a single receiver of that type; otherwise receivers are numbered by first occurrence: `a.ready && b.ready` → `Order#1.ready && Order#2.ready`, never `Order.ready`. Aliases of one receiver count once (`const ord = job.order` and `job.order` are the same receiver). Locals without a named type become `$N`, numbered over the whole top-level function, so two declarations never share a name. Type names are qualified by their declaring file (`src/orders/types.ts#Order.ready`), and module-level and imported names by their module (`src/orders/policy.ts#canDispatch`, `src/defA.ts#default`). Messages print atoms without the qualifiers (`displayText`). A computed receiver (`next().ready`) is a new receiver at every occurrence, unless it comes from one `const` alias.
-   - **Single-assignment `const` aliases** (`const r = o.ready`, `const { ready } = o`) are unfolded first, but only when no binding the initializer reads (`this` included) may change in its scope: no write (`o = …`, `o.ready = …`, `o++`, `for (o of …)`) and, for objects, no call that gets it (`mutate(o)`, `o.reset()`, `this.reset()`). Otherwise the alias stays an opaque `$N` atom.
-   - **Optional chaining is kept:** `o?.ready` is the atom `Order?.ready`, a different atom from `Order.ready`.
-2. **Atoms are canonicalised** before anything else, or the truth table treats `x === "READY"` and `x !== "READY"` as unrelated variables:
-   `a !== b` → `!(a === b)`, `a != null` → `!(a == null)`, `a >= b` → `!(a < b)`, `a > b` → `b < a`; literals go on the right of `===`; a bare `o.ready` is the atom `Order.ready`.
-3. `&&` / `||` operands are sorted; negations are pushed inward (negation normal form).
-4. Equivalence to the policy body **or its negation** is checked exactly by truth table over the union of atoms. **Cap: 12 atoms** (4,096 rows); above that the condition goes to `notChecked`. Business conditions have few atoms, so no solver is needed; z3 only if arithmetic shows up.
-5. **Unsupported:** a condition with an assignment, `++`/`--`, `delete`, `await` or `yield` anywhere in it (the root included) is not normalised and goes to `notChecked`.
-6. **Re-tests of one decision are one site.** In an `if … else if …` chain or a nested ternary, a later test equivalent to an earlier test of the same chain or to its negation (`if (c) … else if (!c) …`) repeats the decision. DUP-001 and DUP-002 report the chain once, at the first test, with a note naming the re-test line; `cost.sites` counts the chain once. Separate `if` statements stay separate sites. `switch (true)` cases are not decision sites (not extracted). A `const allowed = c; if (allowed)` is unfolded by the alias rule.
-7. Equivalent conditions are grouped. Patch A has 1 site (inside `canDispatch`); Patch B has 3 (the policy plus the API and batch copies).
+### DUP-002 details
+A condition is a *candidate copy* of a policy when it is normalised, in `source`, not inside the policy, and either (a) sits in a `used_by` handler and shares at least one atom with the body, or (b) sits outside every handler, has Jaccard atom overlap >= 0.5 with the body and shares the policy's receiver type. One equivalent to the body or its negation is DUP-001 / CHG-002's, not DUP-002's. Otherwise:
+1. **Direction:** compare with the body ("same") or its negation ("negated"), whichever agrees on more feasible rows (tie: "same").
+2. **Counterexample:** the first *feasible* truth-table row where copy and policy disagree (fewest true atoms, then lexicographic). A row is infeasible when no value of the declared types makes it true (`x === "A"` and `x === "B"`, `p == null` for a non-nullable `p`). If a read field has a type the model can't enumerate (enum, mixed union, `any`) or is unknown, the disagreement is *not established*: no finding, a `notChecked` entry. More than 12 atoms: `notChecked`.
+3. **Finding:** blocker at the copy's condition; evidence = the counterexample as field values and both results. The copy is an edit site for the score.
+4. **Witness:** each atom is mapped to a value by its declared type (booleans, `== null` against a placeholder, literal-union members, numeric midpoints, nested paths as nested objects). If any atom is not realisable (call, relation of two paths, other receiver, free variable, local alias of an outside value), the finding keeps its counterexample plus the note `witness not generated: <reason>`.
+5. **Confirmation:** the witness is a vitest file that imports the policy, defines the copy from the AST text and asserts it equals `canDispatch(input)` (or its negation). During `verify` (not `--no-tests`) it runs in a throwaway copy and **must fail by that assertion with the predicted values**; the evidence then says `confirmed by running .aicek/witness/<fp12>.test.ts`. A witness that passes, fails for another reason or times out is dropped with a `notChecked` reason: the model was wrong, and saying so is the point. The witness file is deterministic and hardened (names quoted with `JSON.stringify`, no `__proto__`/`constructor`/`prototype`, name collisions refuse the witness).
 
 ## CHG: the cost of the next change (the owner's table)
-| ID | Rule | Check | Priority |
-| :--- | :--- | :--- | :--- |
-| CHG-001 | Edit sites per policy | Not a finding: the count is the `cost` of CHG-002 / DUP-001 findings and the last column of the owner's table | **MVP** |
-| CHG-002 ★ | A `used_by` handler doesn't delegate to its policy, **or calls it without using the verdict** (guard check, [limits](#chg-002-guard-check)). Flags the inline condition, the handler start, or the policy call / the work that runs too early | Call graph from the handler (≤ 3 hops), no inline decision, and the call's value must guard the work | **MVP** |
-| CHG-003 ★ | The experiment shows an entry point an edit at the policy doesn't reach, and no static finding explains it | [probe.md](probe.md) | **MVP** |
-| CHG-004 | A small feature touches more than N modules | Diff statistics | next |
-| CHG-005 | CRAP, complexity or nesting over the limit in a changed function | ts-morph facts + coverage | **MVP** (feeds the score) |
+| ID | Detects | Method |
+| :--- | :--- | :--- |
+| CHG-001 | Edit sites per policy. Not a finding: the count is the `cost` of findings and the table's last column | Site count |
+| CHG-002 | A `used_by` handler doesn't delegate to its policy, **or calls it without using the verdict** ([guard check](#chg-002-guard-check)) | Call graph from the handler (at most 3 hops), no inline decision, the call's value must guard the work |
+| CHG-003 | An entry point an edit at the policy doesn't reach, and no static finding explains it | [probe.md](probe.md) |
+| CHG-005 | CRAP over `metrics.crap.max` in a changed function (medium). Feeds the score | Complexity + coverage ([score.md](score.md)) |
 
-## ARC: architecture
-| ID | Rule | Check | Priority |
-| :--- | :--- | :--- | :--- |
-| ARC-001 | An import breaks the owner's layer map | dependency-cruiser (`uses:` convention) | **MVP** |
-| ARC-002 | New import cycle | dependency-cruiser | next |
-| ARC-003 | Business condition outside the domain layer | Pattern + layer map | later |
-| ARC-004 | DB access outside repositories | ast-grep pattern | later |
-| ARC-005 | Coupling or god-class growth (fan-in/fan-out, classes gaining many methods) | Import graph + facts | later |
-
-## CON: project conventions
-| ID | Rule | Check | Priority |
-| :--- | :--- | :--- | :--- |
-| PAT-* | Owner pattern rule ("no raw SQL outside `repo/`") | ast-grep (`uses:` convention) | **MVP** |
-| `conventions.<key>` | Owner's structural rule in the `where` / `must` / `except` vocabulary | Own vocabulary over facts | v2 |
-| CON-001 ★ | Implicit rule broken ("handlers with `@auth` call `checkPermissions`", 47/50) | Co-occurrence mining, see [reconfig.md](reconfig.md) | next |
-| CON-002 | Error convention broken (domain exceptions vs. returning `null`) | Mined usage | later |
-| CON-003 | Money is not `number` | Type facts + ast-grep | later |
-| CON-005 | Name breaks the project's naming pattern | Name statistics | later |
+## Conventions (third-party engines)
+`conventions.<key>` runs an owner's rule file; the key is the rule ID. `uses: dependency-cruiser` covers layer and cycle rules (the demo's `entry-points-not-to-infra` and aicek's own `verify-layers`), `uses: ast-grep` covers pattern rules (`no-console`, "no raw SQL outside `repo/`"). Findings carry the tool's position; the fingerprint never has a line.
 
 ## TST: tests
-| ID | Rule | Check | Priority |
-| :--- | :--- | :--- | :--- |
-| TST-001 ★ | Assertion removed or loosened; `skip` / `only` / `todo` added | AST diff of test files | **MVP** |
-| TST-002 | A changed line can change without any test failing | Stryker on changed lines | next |
-| TST-003 | New entry point without a test | Call graph + test map | later |
-| TST-004 | Code changed without a matching test change | Diff rule | later |
-| TST-006 | A test added or changed in the diff makes no assertion (default `medium`, `builtins.empty_tests`) | AST facts (`TestFact.asserts`) | **MVP** |
-| TST-005 | Changed lines that no test executes (diff coverage). Only when coverage was measured; one finding per function, default `low` (`builtins.diff_coverage`) | LCOV + diff hunks + function spans | **MVP** |
-| COV-001 | A scored function without coverage data (no LCOV, file not in it, or no instrumentable lines). Severity `info`, never fails; the function counts 0 % in CRAP ([score.md](score.md#resolved-in-the-implementation-aicek-src-score)) | lcov + facts | **MVP** |
+| ID | Detects | Method |
+| :--- | :--- | :--- |
+| TST-001 | Assertion removed or loosened (`toBe(false)` → `toBeDefined()`); `skip` / `only` / `todo` added | AST diff of test files, base vs head |
+| TST-006 | A test added or changed in the diff makes no assertion (default `medium`) | `TestFact.asserts` |
+| TST-005 | Changed lines no test executes (default `low`); needs measured coverage | LCOV + `git diff -U0` hunks + function spans |
+| COV-001 | A scored function without coverage data (`info`, never fails; counts 0 %) | LCOV + facts |
 
 ### TST-006 and TST-005 details
-**TST-006 (test without assertions).** A head test in a changed test file whose body makes no assertion. Following local helpers: calls to a function declared in the same file (declaration, or `const f = () => …` / `function` expression, by plain name) are searched too, up to 2 hops. An assertion is: `expect(…)` / `expect.soft` / `expect.poll` / `expect.assertions` / `expect.hasAssertions` / `expectTypeOf`, any `assert(…)` / `assert.*` / `assertXyz(…)` call, a `.should` property, a `.expect(…)` method call (supertest), or an AVA-style `t.<is|not|deepEqual|true|false|truthy|falsy|throws|throwsAsync|notThrows|notThrowsAsync|pass|fail|assert|snapshot|regex|like|…>(…)`. Snapshots (`toMatchSnapshot` …) are assertions through `expect(…)`.
-- "Added or changed": the test has no base counterpart (added), or its base counterpart asserted (`TestFact.asserts` was `true`) and the head does not. A test that was already empty at base is pre-existing (`only_new` drops it). A test whose directly written assertions dropped (base count > head count) is TST-001's finding, not repeated here.
-- Not reported: `.skip` / `.todo` tests (TST-001's business) and a test with no function body. `.each` tests are checked like others.
-- Message: `test "<describe > name>" makes no assertion`; line = the test call. Declared limit: a helper imported from another file, passed as a value or called dynamically is not followed, so a test that asserts only through one is reported (the severity is `medium` for that reason).
-- Diff mode only.
+**TST-006.** A head test in a changed test file whose body makes no assertion. Local helpers declared in the same file are followed up to 2 hops. An assertion is `expect(…)` (incl. `.soft`, `.poll`, `.assertions`, `.hasAssertions`), `expectTypeOf`, any `assert(…)` / `assert.*` / `assertXyz(…)`, a `.should` property, a `.expect(…)` method call (supertest) or an AVA-style `t.<assertion>(…)`; snapshots count through `expect`. "Added or changed": no base counterpart, or the base test asserted and the head doesn't. A test already empty at base is pre-existing; one whose directly written assertions merely dropped is TST-001's. `.skip` / `.todo` tests are TST-001's. **Limit:** a helper imported from another file or called dynamically isn't followed, so such a test is reported (hence `medium`). Diff mode only.
 
-**TST-005 (changed lines no test runs).** Only when coverage was measured (`metrics.coverage` set and no `--no-tests`) and in diff mode. For each changed file matching `source` (not `tests`, not deleted), the changed lines are the head-side lines of `git diff -U0` (added or modified, from the hunk headers, so no text search). A changed line counts when LCOV has a `DA` record for it (instrumented) with 0 hits; lines without a `DA` record are ignored (comments, types, braces).
-- Grouping: by the innermost function whose span contains the line (`FunctionFact`), top-level lines per file (`<module>`). One finding per group, line = the first uncovered line, message `N changed lines in <fn> never run by a test (lines 5–7)` (ranges merged, comma-separated), symbol = the function id.
-- A file with no LCOV record gets no TST-005 finding: COV-001 already says "file not in LCOV" for its functions.
-- Severity `builtins.diff_coverage` (default `low`; `false` switches it off). No fix.
+**TST-005.** Only with measured coverage, in diff mode, for changed files in `source`. Changed lines are the head-side lines of `git diff -U0` hunks; a line counts when LCOV has a `DA` record with 0 hits (lines without a record are ignored). One finding per innermost function (top-level lines: `<module>`), at the first uncovered line, message `N changed lines in <fn> never run by a test (lines 5–7)`. A file with no LCOV record gets only COV-001. No fix.
 
-## GATE: the gate's own integrity (requested by the owner)
-| ID | Rule | Check | Priority |
-| :--- | :--- | :--- | :--- |
-| GATE-001 | The PR changes the gate's config, rule files, requirement tests or protected paths. Blocks until approved, and shows what is checked before vs. after | Path diff against the derived protected set + config hash | **MVP** |
+## GATE: the gate's own integrity
+| ID | Detects | Method |
+| :--- | :--- | :--- |
+| GATE-001 | The PR changes the gate's config, rule files, requirement tests, goldens or protected paths. Blocks until approved and shows what is checked before vs. after | Path diff against the derived protected set + config hash ([config-format.md](config-format.md#builtins)) |
 
 **The gate polices its own fixer:** an agent in `patch` that edits `aicek.yml` or weakens a test is caught by GATE-001 or TST-001 on the rerun.
 
 ## CHG-002 guard check
-Reaching the policy is not enough: a "fake fix" calls it and then ignores the answer. At the **guard frame** (the handler, or the last helper on the delegation path) the call's value must decide something, and the subject's work must not run before or regardless of that decision. Prior art: `_guard_before` in the reference engine (the guard runs before the first real work).
+Reaching the policy is not enough: a "fake fix" calls it and ignores the answer. At the **guard frame** (the handler, or the last helper on the delegation path) the call's value must decide something, and the subject's work must not run before or regardless of that decision.
 
-| Case | Finding message (fingerprint part, no line) | Example |
+| Case | Message | Example |
 | :--- | :--- | :--- |
-| Result ignored | `handler calls canDispatch but ignores the result` (`helper f calls …` when the helper is the frame). `guard-ignored` | `canDispatch(o); return dispatch(o);` |
-| Work before the check | `dispatch(o) at src/x.ts:9 runs before the canDispatch check`. `guard-before:<call text>` | `const ok = canDispatch(o); dispatch(o); if (!ok) return reject(o);` |
-| Verdict can't change the outcome | `the canDispatch result can't change the outcome of `canDispatch(o) \|\| true``. `guard-independent:<condition text>` | `if (canDispatch(o) \|\| true) …`, `false && canDispatch(o)` |
-| Work in the test on the "no" path | `dispatch(o) at src/x.ts:9 runs when canDispatch says no`. `guard-onNo:<call text>` | `if (canDispatch(o) \|\| dispatch(o)) …`, `if (!canDispatch(o) && dispatch(o)) …` (`canDispatch(o) && dispatch(o)` is clean) |
-| Check controls nothing | `dispatch(o) at src/x.ts:9 runs whichever way the canDispatch check goes`. `guard-regardless:<call text>` | `if (canDispatch(o)) log("ok"); return dispatch(o);` |
+| Result ignored | `handler calls canDispatch but ignores the result` | `canDispatch(o); return dispatch(o);` |
+| Work before the check | `dispatch(o) at src/x.ts:9 runs before the canDispatch check` | `const ok = canDispatch(o); dispatch(o); if (!ok) return reject(o);` |
+| Verdict can't change the outcome | `the canDispatch result can't change the outcome of …` | `if (canDispatch(o) \|\| true) …` |
+| Work on the "no" path | `dispatch(o) at … runs when canDispatch says no` | `if (canDispatch(o) \|\| dispatch(o)) …` |
+| Check controls nothing | `dispatch(o) at … runs whichever way the canDispatch check goes` | `if (canDispatch(o)) log("ok"); return dispatch(o);` |
 
-**What counts as deciding.** The call (through `!`, parentheses, `await`, `as`) is the test of an `if` or ternary, the left operand of `&&` / `||`, or returned; or it is stored in a single `const` and that name is used in one of those ways (its first deciding use is the guard).
-**Dependence.** The whole enclosing condition (if/ternary test, returned or stored expression, through `!`, `&&`, `||`, `??`, comma) is read as a boolean tree: the verdict is one atom, literals are constants, any other operand an independent atom. The verdict must matter: some assignment of the other atoms where flipping only the verdict flips the result (more than 12 atoms, or non-monotone: notChecked). `void canDispatch(o)` and a comma left operand are "ignored". `x ?? canDispatch(o)` is notChecked. Related atoms (`o.ready` vs the policy body) are treated as independent.
-**Ordering.** The *subject* is the policy call's single argument (a plain reference such as `o`, `job.order`). A call that receives the subject (as an argument or as the receiver) other than the policy is checked: it must not sit on the straight-line path before the guard statement (a call inside an earlier `if` branch, loop, `&&` right side or callback is not on it), and it must not follow the guard when both outcomes of the guard fall through (neither branch ends in `return` / `throw`). Calls inside the guard's own branches are fine, so `if (!canDispatch(o)) return reject(o);` is clean.
-**Where.** The finding is attributed to the handler (`symbol`), at the policy call in the frame (`file`/`line` from the AST). A helper frame adds the `delegates: handler → helper → policy` path as evidence; both the `location` evidence of the offending call and of the policy call are listed.
-
-**Not analysed, never passed, never guessed** (one `notChecked` entry per site, `CHG-002 canDispatch: guard in <fn> not analysed (<reason>)`): the guard sits inside an `if` branch, loop, `try`, `switch` or nested block; the policy is called in a callback or at module level; the result is passed on (`log(String(canDispatch(o)))`), stored in `let` or destructured, aliased twice or used in a callback; the policy call has not exactly one argument or a non-plain subject; a `return` / `throw` hidden in a `try` / `switch` / loop after the guard decides reachability. Several policy calls in one frame: one valid guard clears the frame; otherwise any unanalysable call gives `notChecked`, else the first problem is the finding.
-**Limits (accepted).** Only the frame that calls the policy is checked: a handler that ignores the return value of a *helper* that wraps the verdict is not flagged. The branch direction is not checked (`if (canDispatch(o)) return reject(o);` passes: reject-after and dispatch-after look the same without knowing which call is the "real work"). Any call that receives the subject before the guard counts as work (`log(o)`, `validate(o)`), so such calls give a finding; move them after the check. The fix is message-only.
+- **What counts as deciding:** the call (through `!`, parentheses, `await`, `as`) is the test of an `if` or ternary, the left operand of `&&` / `||`, or returned; or it is stored in a single `const` that is used that way.
+- **Dependence:** the whole enclosing condition is read as a boolean tree with the verdict as one atom; some assignment of the other atoms must exist where flipping only the verdict flips the result (more than 12 atoms or non-monotone: `notChecked`).
+- **Ordering:** any other call that receives the subject must not sit on the straight-line path before the guard, and must not follow it when both outcomes fall through. Calls inside the guard's own branches are fine, so `if (!canDispatch(o)) return reject(o);` is clean.
+- **Not analysed, never passed, never guessed** (`notChecked`: `guard in <fn> not analysed (<reason>)`): the guard inside a branch, loop, `try`, `switch` or nested block; the policy called in a callback or at module level; the result passed on, stored in `let`, destructured or aliased twice; not exactly one plain argument.
+- **Accepted limits:** only the frame that calls the policy is checked (ignoring a *helper's* wrapped verdict isn't flagged); the branch direction isn't checked (`if (canDispatch(o)) return reject(o);` passes); any call receiving the subject before the guard counts as work (`log(o)`), so move such calls after the check. Fix is message-only.
 
 ## What these methods can and can't see
 | Method | Detects | Limit |
 | :--- | :--- | :--- |
-| AST facts | Rule clones, complexity, test tampering | Syntax only, no meaning |
+| AST facts | Rule clones, complexity, test tampering | Syntax only |
 | Graphs (import, call) | Layer violations, cycles, rule sites per entry point | Dynamic dispatch, reflection, DI: we under-approximate and say so |
-| Mined conventions | "This project does X like this"; a deviation is a second way | Needs consensus in the repo; the owner accepts each rule |
-| Owner declarations | Where rules live, entry points, invariants | Only as good as what's written down; the report lists what isn't covered |
-| Execution | Change propagation (the table), mutation on changed lines | Needs tests per entry point; slower; diff only |
-| History (git) | Hotspots, co-change coupling, drift trend | Trends, not a gate |
+| Owner declarations | Where rules live, entry points, invariants | Only as good as what's written; the report lists what isn't covered |
+| Execution | Change propagation (the table) | Needs tests per entry point; slower |
 
-**DUP-001 normalisation limits.**
+**DUP-001 can miss an equivalence** (safe: the copy goes unreported): atoms are independent truth-table variables, so exclusive atoms (`status === "A"`, `status === "B"`) can hide a real equivalence; arithmetic isn't normalised (`a + 1 < b` vs `a < b - 1`); with several receivers of one type, numbering follows source order; alias unfolding is conservative; same-shaped types in different files never match.
 
-*Can miss an equivalence* (safe: the copy goes unreported, never wrongly reported):
-- Atoms are independent truth-table variables, so exclusive atoms (`status === "A"`, `status === "B"`) can hide a real equivalence.
-- Arithmetic is not normalised: `a + 1 < b` and `a < b - 1` are different atoms.
-- With several receivers of one type, numbering follows source order, so a reordered copy (`!b.hold && a.ready`) may not match.
-- Alias unfolding is conservative: any call that gets the object, or any write through it, keeps the alias opaque.
-- Same-shaped types declared in different files never match.
-
-*Can falsely match* (known, accepted, listed so a reviewer can judge a finding):
-- **Erasure is by design:** one receiver of a type is just `Order`, and locals without a named type are `$N` by position. So conditions over *different* objects or locals in different functions compare equal when they have the same shape. That is the point of DUP-001 (the same rule on another subject), but `$N` can also line up two unrelated locals. Within one function, `a.ready && !b.hold` and `b.ready && !a.hold` both become `Order#1.ready && !Order#2.hold`.
-- **NaN:** `a >= b` → `!(a < b)` and `a <= b` → `!(b < a)` are wrong when an operand is NaN.
-- **Calls are taken as pure:** `isOpen()` at two sites, or twice in one condition, is the same atom.
-- **Mutation through another reference is not seen:** after `const r = o.ready; const p = o; p.ready = false`, `r` still unfolds to `Order.ready`. So does a mutation of shared state by a call that doesn't get `o`.
+**DUP-001 can falsely match** (known, accepted): erasure is by design (one receiver of a type is just `Order`, locals without a type are `$N` by position), so unrelated locals can line up, and `a.ready && !b.hold` equals `b.ready && !a.hold` within one function; `>=` → `!(<)` is wrong for NaN; calls are taken as pure; mutation through another reference isn't seen.
 
 **Out of scope, stated in the report:** whether a requirement was understood, whether a name is meaningful, whether an abstraction is "right".
 
-**Witness limits (DUP-002):** no witness, and a notChecked entry instead, when a container field's nested values are all absent (the input would omit the container), or when the policy, receiver type or parameter name collides with a name the witness file uses (`policy`, `copy`, `input`, `actual`, `describe`, `expect`, `it`). Both fail the witness self-check, so they can't produce a false confirmation.
+## Planned, not implemented
+One line each; none is needed for the demo. DUP-003 repeated business constants; DUP-004 duplicate-purpose dependencies; DUP-005 own copy of a shared concern (retry, `process.env`); DUP-006 repeated status-chain branches; DUP-007 near-identical new function (jscpd); CHG-004 small feature touching many modules; ARC-002 new import cycle (dependency-cruiser can already do it as a convention); ARC-003..005 business logic outside the domain layer, DB access outside repositories, coupling growth; CON-001..005 mined co-occurrence, error, money-type and naming conventions ([reconfig.md](reconfig.md)); TST-002 mutation testing on changed lines (Stryker); TST-003/004 untested entry points, code without test changes.

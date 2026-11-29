@@ -1,5 +1,5 @@
 /**
- * Drafting from prose (reconfig.md#3): the only LLM use in reconfig. The model proposes; everything it says is
+ * Drafting from prose (reconfig.md#drafting-from-prose-optional-llm): the only LLM use in reconfig. The model proposes; everything it says is
  * then checked deterministically against the facts and the real tools. Invalid drafts are returned as
  * rejections and never written.
  */

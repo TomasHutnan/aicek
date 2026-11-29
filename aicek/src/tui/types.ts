@@ -3,13 +3,20 @@
  * module and passes them in, so src/tui/ imports neither (dependency-cruiser: tui-no-llm-modules).
  */
 import type { Report } from "../types.js";
+import type { RulesDeps } from "../ui/rules-model.js";
+
+export type { RuleItem, RulesDeps, RulesModel, RulesProgress, RulesResult } from "../ui/rules-model.js";
 
 /** Stage names as the engine reports them (engine.ts STAGES). */
 export type StageName = "snapshot" | "coverage" | "facts" | "rules" | "probe" | "witness" | "score" | "write";
 export interface Progress {
   stage: StageName;
-  status: "start" | "done";
+  /** start / done change the stage; update reports a loop point inside the running stage. */
+  status: "start" | "update" | "done";
+  /** Repo-derived text (file paths, rule ids, commands): the UI sanitises it. On `done`, the stage's count ("412 files"). */
   detail?: string;
+  current?: number;
+  total?: number;
 }
 
 export interface Outcome {
@@ -40,6 +47,8 @@ export interface UiDeps {
   apply(n: number): Promise<{ ok: boolean; message: string; outcome?: Outcome }>;
   /** Opens file:line in $VISUAL/$EDITOR (blocking) and returns a status message; without an editor it just names the path. */
   openEditor(file: string, line: number): { message: string; spawned: boolean };
+  /** The Rules panel. Absent: the panel says reconfig is not available. */
+  rules?: RulesDeps;
 }
 
 export interface UiOptions {
