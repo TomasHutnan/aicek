@@ -5,7 +5,8 @@
  * - policies: groups of >= 2 equivalent (or negated-equivalent) conditions in different functions; one of them
  *   must be the sole return of a small exported function, which becomes the policy.
  * - layers: directory A never imports directory B (0 imports over >= LAYER_MIN_FILES files) while B imports A.
- * - naming: >= NAMING_MIN_SUPPORT exported functions of a directory share a last name token (>= 90 %).
+ * - naming: >= NAMING_MIN_SUPPORT exported functions of a directory share a last name token (>= 90 %); classes of a
+ *   directory (>= NAMING_CLASS_MIN_SUPPORT) all share one (100 %). Classes are read from the source files, not from facts.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,6 +27,13 @@ export const LAYER_MIN_REVERSE_FILES = 2;
 export const LAYER_MAX = 10;
 export const NAMING_MIN_SUPPORT = 5;
 export const NAMING_MIN_CONFIDENCE = 0.9;
+/**
+ * Class layers (services, repositories, controllers) are small, so 5 members would hide most of them; 3 is the least
+ * for a pattern. With so few members one exception already means there is no convention, hence 100 % (no 90 % slack:
+ * 2 of 3 is a coin flip, and 9 of 10 only starts at 10 members).
+ */
+export const NAMING_CLASS_MIN_SUPPORT = 3;
+export const NAMING_CLASS_MIN_CONFIDENCE = 1;
 
 export interface MineInput {
   facts: Facts;
@@ -79,7 +87,8 @@ export function mine(input: MineInput): MineResult {
   const out: MineResult = { proposals: [], notProposed: [] };
   minePolicies(facts, config, inSource, taken, out);
   mineLayers(input, inSource, taken, out);
-  mineNaming(facts, inSource, taken, out);
+  mineNaming(input, inSource, taken, out);
+  mineClassNaming(input, inSource, taken, out);
   out.proposals.sort(proposalOrder);
   shortenNearMissIds(out.notProposed);
   out.notProposed.sort((a, b) => byteCompare(a.site, b.site) || byteCompare(a.reason, b.reason));
@@ -339,7 +348,8 @@ export function lastToken(name: string): string | null {
   return m && m[1]!.length >= 3 ? m[1]! : null;
 }
 
-function mineNaming(facts: Facts, inSource: (f: string) => boolean, taken: Set<string>, out: MineResult): void {
+function mineNaming(input: MineInput, inSource: (f: string) => boolean, taken: Set<string>, out: MineResult): void {
+  const { facts } = input;
   const byDir = new Map<string, FunctionFact[]>();
   for (const f of facts.functions) {
     if (!inSource(f.file) || !f.exported || f.name === "default" || symbolOf(f).includes(".")) continue;
@@ -359,6 +369,7 @@ function mineNaming(facts: Facts, inSource: (f: string) => boolean, taken: Set<s
     const [token, support] = best;
     const confidence = ratio(support, fns.length);
     if (support < NAMING_MIN_SUPPORT || confidence < NAMING_MIN_CONFIDENCE) continue;
+    if (ruleCovers(input, d, token, "function_declaration")) continue;
     const name = unique(`naming-${slug(d)}-${token.toLowerCase()}`, taken);
     const rulePath = `rules/${name}.yml`;
     const content = [
@@ -397,6 +408,102 @@ function mineNaming(facts: Facts, inSource: (f: string) => boolean, taken: Set<s
       confidence,
       evidence: capEvidence([...exceptions, ...ev.filter((e) => !e.note!.startsWith("exception"))].slice(0, EVIDENCE_CAP)),
       summary: `${support} of ${fns.length} exported functions in ${d}/ are named *${token}`,
+      entry,
+      yaml: stringify({ [name]: entry }),
+      ruleFiles: [{ path: rulePath, content }],
+    });
+  }
+}
+
+/** An ast-grep convention of the config already checks this naming: its rule file names the directory, the token and the node kind. */
+function ruleCovers(input: MineInput, dir: string, token: string, kind: string): boolean {
+  for (const c of Object.values(input.config.conventions)) {
+    if (c.uses !== "ast-grep") continue;
+    try {
+      const text = readFileSync(join(input.dir, c.rule), "utf8");
+      if (text.includes(`${dir}/`) && text.includes(`${token}$`) && text.includes(kind)) return true;
+    } catch {
+      // unreadable rule file: it covers nothing
+    }
+  }
+  return false;
+}
+
+interface ClassName {
+  name: string;
+  file: string;
+  line: number;
+}
+
+/** Top-level class declarations (plain, exported, default, abstract) of a file, with the line of the name from the AST. */
+function classesOf(dir: string, file: string): ClassName[] {
+  try {
+    const sf = ts.createSourceFile(file, readFileSync(join(dir, file), "utf8"), ts.ScriptTarget.Latest, true);
+    const found: ClassName[] = [];
+    for (const st of sf.statements) {
+      if (ts.isClassDeclaration(st) && st.name) found.push({ name: st.name.text, file, line: sf.getLineAndCharacterOfPosition(st.name.getStart(sf)).line + 1 });
+    }
+    return found;
+  } catch {
+    return [];
+  }
+}
+
+function mineClassNaming(input: MineInput, inSource: (f: string) => boolean, taken: Set<string>, out: MineResult): void {
+  const byDir = new Map<string, ClassName[]>();
+  for (const f of input.facts.files) {
+    if (!inSource(f)) continue;
+    const d = f.split("/").slice(0, -1).join("/");
+    if (d === "") continue;
+    const cls = classesOf(input.dir, f);
+    if (cls.length > 0) (byDir.get(d) ?? byDir.set(d, []).get(d)!).push(...cls);
+  }
+  for (const d of [...byDir.keys()].sort(byteCompare)) {
+    const classes = byDir.get(d)!;
+    if (classes.length < NAMING_CLASS_MIN_SUPPORT) continue;
+    const counts = new Map<string, number>();
+    for (const c of classes) {
+      const t = lastToken(c.name);
+      if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+    const best = [...counts.entries()].sort((a, b) => b[1] - a[1] || byteCompare(a[0], b[0]))[0];
+    if (!best) continue;
+    const [token, support] = best;
+    const confidence = ratio(support, classes.length);
+    if (support < NAMING_CLASS_MIN_SUPPORT || confidence < NAMING_CLASS_MIN_CONFIDENCE) continue;
+    if (ruleCovers(input, d, token, "class_declaration")) continue;
+    const name = unique(`naming-${slug(d)}-${token.toLowerCase()}`, taken);
+    const rulePath = `rules/${name}.yml`;
+    const content = [
+      `# Proposed by aicek reconfig: classes in ${d}/ end in ${token} (${support}/${classes.length}).`,
+      `id: ${name}`,
+      "language: typescript",
+      "severity: error",
+      `message: ${JSON.stringify(`Classes in ${d}/ must be named *${token}`)}`,
+      "rule:",
+      "  kind: type_identifier",
+      "  inside:",
+      "    any:",
+      "      - kind: class_declaration",
+      "      - kind: abstract_class_declaration",
+      "    field: name",
+      "  not:",
+      `    regex: ${JSON.stringify(`${token}$`)}`,
+      "files:",
+      `  - ${JSON.stringify(`${d}/*.ts`)}`,
+      "",
+    ].join("\n");
+    const entry = { uses: "ast-grep", rule: rulePath, severity: "medium" };
+    out.proposals.push({
+      id: `convention:${name}`,
+      kind: "convention",
+      source: "mined",
+      name,
+      support,
+      opportunities: classes.length,
+      confidence,
+      evidence: capEvidence(classes.map((c) => ({ loc: `${c.file}:${c.line}`, note: `class ${c.name} ends in ${token}` }))),
+      summary: `all ${classes.length} classes in ${d}/ are named *${token}`,
       entry,
       yaml: stringify({ [name]: entry }),
       ruleFiles: [{ path: rulePath, content }],

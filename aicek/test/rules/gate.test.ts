@@ -70,7 +70,7 @@ describe("GATE-001 config diff", () => {
     ]);
     expect(f!.line).toBe(15); // the added severity key, the first change at head
     const prot = f!.evidence.find((e) => e.message.startsWith("removed builtins.protected"));
-    expect(prot?.loc).toEqual({ file: "aicek.yml", line: 43, column: 3 });
+    expect(prot?.loc).toEqual({ file: "aicek.yml", line: 47, column: 3 });
     expect(prot?.snippet).toBe('".github/workflows/**"');
   });
 
@@ -93,12 +93,13 @@ describe("GATE-001 config diff", () => {
 describe("GATE-001 protected set", () => {
   it("derives the golden protected set", () => {
     const pats = protectedPatterns(parseSide(BASE).raw);
-    expect(pats.map((p) => p.pattern)).toEqual(["aicek.yml", "tests/requirements/label.req.ts", ".dependency-cruiser.cjs", "rules/no-console.yml", ".github/workflows/**"]);
+    expect(pats.map((p) => p.pattern)).toEqual(["aicek.yml", "tests/requirements/label.req.ts", ".dependency-cruiser.cjs", "rules/no-console.yml", "rules/service-naming.yml", ".github/workflows/**"]);
     expect(protectedFiles(pats, ["src/api.ts", ".github/workflows/ci.yml", "tests/portal.spec.ts"])).toEqual([
       ".dependency-cruiser.cjs",
       ".github/workflows/ci.yml",
       "aicek.yml",
       "rules/no-console.yml",
+      "rules/service-naming.yml",
       "tests/requirements/label.req.ts",
     ]);
   });

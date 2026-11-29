@@ -25,6 +25,10 @@ conventions:
     uses: dependency-cruiser
     rule: .dependency-cruiser.cjs
     severity: blocker
+  service-naming:
+    uses: ast-grep
+    rule: rules/service-naming.yml
+    severity: blocker
 
 metrics:
   coverage:

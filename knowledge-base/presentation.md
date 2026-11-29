@@ -4,7 +4,6 @@ Draft notes for the submission. One home for the talk: slides, demo script, comp
 
 **Format:** a very short talk (3-4 minutes, 6 slides), then the live demo (5-7 minutes). The judges only watch ([challenge.md](challenge.md#clarified-by-organizers)), so every judged point has to be visible on screen ([roadmap.md](roadmap.md#how-we-score-points)).
 
-**Note on `architecture-drift`:** the numbers below (score 84, `service-naming` blocker) are those of branch `feat/naming`, which was not merged when this was written. Until it merges, `main` still has 110 / `no-console`. Re-check against `aicek/test/golden/architecture-drift.report.json` before the talk.
 
 ## 1. The talk in 3-4 minutes
 
