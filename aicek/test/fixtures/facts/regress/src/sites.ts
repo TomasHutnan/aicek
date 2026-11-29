@@ -79,6 +79,27 @@ export function passedToCall(o: Order): boolean {
   mutate(o);
   return r;
 }
+// A call that passes the binding only after the alias is used can't change what the alias reads.
+export function passedAfterUse(o: Order): string {
+  const blocked = !o.ready || o.hold;
+  if (blocked) return fail(o);
+  return "ok";
+}
+export function destructuredPassedAfterUse(o: Order): string {
+  const { ready, hold } = o;
+  if (hold || !ready) return fail(o);
+  return "ok";
+}
+// ... but a loop around the use brings the call back before the next use of an alias declared outside it.
+export function passedInLoop(o: Order, n: number): string {
+  const blocked = !o.ready || o.hold;
+  for (let i = 0; i < n; i++) {
+    if (blocked) return "no";
+    mutate(o);
+  }
+  return "ok";
+}
+declare function fail(o: Order): string;
 export class Holder {
   constructor(public order: Order) {}
   reset(): void {

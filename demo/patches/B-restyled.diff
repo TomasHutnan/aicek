@@ -1,0 +1,206 @@
+diff --git a/src/api.ts b/src/api.ts
+new file mode 100644
+index 0000000..d848037
+--- /dev/null
++++ b/src/api.ts
+@@ -0,0 +1,32 @@
++import { dispatch, reject } from "./orders/dispatch.js";
++import type { Order, Result } from "./orders/types.js";
++import { CHANNEL_LABELS } from "./shared/channels.js";
++import type { Channel } from "./shared/channels.js";
++
++/** The channel this handler serves. */
++const CHANNEL: Channel = "api";
++
++/** Short description of the channel, handy when a request is traced. */
++export const API_DESCRIPTION = CHANNEL_LABELS[CHANNEL];
++
++/**
++ * Entry point for orders that arrive through the REST API.
++ *
++ * An order is released only when it is ready and not on hold. Anything else is
++ * turned away, and the caller gets a rejected result carrying the order id.
++ *
++ * @param order the order sent by the API client
++ * @returns the dispatch outcome for that order
++ */
++export function apiDispatch(order: Order): Result {
++  // Pull the two flags out once so the rest reads like a sentence.
++  const { ready, hold } = order;
++
++  // Held or not ready: stop here.
++  if (hold || !ready) {
++    return reject(order);
++  } else {
++    // Ready and free to go.
++    return dispatch(order);
++  }
++}
+diff --git a/src/batch.ts b/src/batch.ts
+new file mode 100644
+index 0000000..56fa767
+--- /dev/null
++++ b/src/batch.ts
+@@ -0,0 +1,36 @@
++import { dispatch, reject } from "./orders/dispatch.js";
++import type { Order, Result } from "./orders/types.js";
++import { CHANNEL_LABELS } from "./shared/channels.js";
++import type { Channel } from "./shared/channels.js";
++
++/**
++ * Which channel this job belongs to.
++ * Typed against the shared union so a typo cannot compile.
++ */
++const SOURCE: Channel = "batch";
++
++/** Name shown in the job log header. */
++export const BATCH_DESCRIPTION: string = CHANNEL_LABELS[SOURCE];
++
++/**
++ * Entry point used by the nightly batch job to process one queued order.
++ *
++ * The job treats an order as blocked unless it is ready and not on hold.
++ * Blocked orders are rejected so the next run can pick them up again;
++ * everything else is dispatched straight away.
++ *
++ * @param item one order taken from the queue
++ * @returns the outcome that the job writes back to the queue
++ */
++export function batchDispatch(item: Order): Result {
++  // Computed up front so the decision has a name.
++  const blocked = !(item.ready && !item.hold);
++
++  if (blocked) {
++    // Leave it for the next run.
++    return reject(item);
++  }
++
++  // Safe to process.
++  return dispatch(item);
++}
+diff --git a/src/shared/channels.ts b/src/shared/channels.ts
+new file mode 100644
+index 0000000..b3e4b31
+--- /dev/null
++++ b/src/shared/channels.ts
+@@ -0,0 +1,27 @@
++/**
++ * Channel metadata shared by the entry points that were added next to the portal.
++ *
++ * Nothing in here decides anything: it only names the channels and the outcome labels,
++ * so that reports and audit lines spell them the same way everywhere.
++ */
++
++/** The non-portal channels an order can arrive through. */
++export type Channel = "api" | "batch";
++
++/** Human-readable label for each channel, used in audit output. */
++export const CHANNEL_LABELS: Readonly<Record<Channel, string>> = {
++  api: "REST API",
++  batch: "nightly batch job",
++};
++
++/** Outcome labels, kept in one place so wording does not drift between channels. */
++export const OUTCOME_LABELS = {
++  dispatched: "order released to the warehouse",
++  rejected: "order held back",
++} as const;
++
++/** Alias used by channel handlers that want to say what they return, not how it is built. */
++export type ChannelOutcome = keyof typeof OUTCOME_LABELS;
++
++/** Version of the channel contract; bump when the labels above change meaning. */
++export const CHANNEL_CONTRACT_VERSION = 1;
+diff --git a/tests/api.spec.ts b/tests/api.spec.ts
+new file mode 100644
+index 0000000..55da70d
+--- /dev/null
++++ b/tests/api.spec.ts
+@@ -0,0 +1,35 @@
++import { describe, expect, it } from "vitest";
++import { API_DESCRIPTION, apiDispatch } from "../src/api.js";
++import { makeOrder } from "./fixtures.js";
++
++describe("apiDispatch", () => {
++  describe("orders that may leave the warehouse", () => {
++    it("dispatches a ready order", () => {
++      const outcome = apiDispatch(makeOrder());
++      expect(outcome.status).toBe("dispatched");
++    });
++    it("keeps the order id in the result", () => {
++      const outcome = apiDispatch(makeOrder({ id: "o-42" }));
++      expect(outcome.orderId).toBe("o-42");
++    });
++  });
++
++  describe("orders that must be turned away", () => {
++    it("rejects an order that is not ready", () => {
++      const outcome = apiDispatch(makeOrder({ ready: false }));
++      expect(outcome.status).toBe("rejected");
++    });
++    it("rejects an order on hold", () => {
++      const outcome = apiDispatch(makeOrder({ hold: true }));
++      expect(outcome.status).toBe("rejected");
++    });
++    it("rejects an order that is on hold and not ready", () => {
++      const outcome = apiDispatch(makeOrder({ ready: false, hold: true }));
++      expect(outcome.status).toBe("rejected");
++    });
++  });
++
++  it("describes its channel", () => {
++    expect(API_DESCRIPTION).toBe("REST API");
++  });
++});
+diff --git a/tests/batch.spec.ts b/tests/batch.spec.ts
+new file mode 100644
+index 0000000..56de488
+--- /dev/null
++++ b/tests/batch.spec.ts
+@@ -0,0 +1,26 @@
++import { describe, expect, it } from "vitest";
++import { BATCH_DESCRIPTION, batchDispatch } from "../src/batch.js";
++import { makeOrder } from "./fixtures.js";
++
++describe("batchDispatch", () => {
++  const cases = [
++    { name: "a ready order", overrides: {}, expected: "dispatched" },
++    { name: "an order that is not ready", overrides: { ready: false }, expected: "rejected" },
++    { name: "an order on hold", overrides: { hold: true }, expected: "rejected" },
++    { name: "an order on hold that is not ready", overrides: { ready: false, hold: true }, expected: "rejected" },
++  ] as const;
++
++  for (const { name, overrides, expected } of cases) {
++    it(`handles ${name}`, () => {
++      expect(batchDispatch(makeOrder(overrides)).status).toBe(expected);
++    });
++  }
++
++  it("keeps the order id in the result", () => {
++    expect(batchDispatch(makeOrder({ id: "q-7" })).orderId).toBe("q-7");
++  });
++
++  it("describes its channel", () => {
++    expect(BATCH_DESCRIPTION).toBe("nightly batch job");
++  });
++});
+diff --git a/tests/channels.spec.ts b/tests/channels.spec.ts
+new file mode 100644
+index 0000000..245dc78
+--- /dev/null
++++ b/tests/channels.spec.ts
+@@ -0,0 +1,14 @@
++import { describe, expect, it } from "vitest";
++import { CHANNEL_CONTRACT_VERSION, CHANNEL_LABELS, OUTCOME_LABELS } from "../src/shared/channels.js";
++
++describe("channel metadata", () => {
++  it("labels every channel", () => {
++    expect(Object.keys(CHANNEL_LABELS).sort()).toEqual(["api", "batch"]);
++  });
++  it("labels both outcomes", () => {
++    expect(Object.keys(OUTCOME_LABELS).sort()).toEqual(["dispatched", "rejected"]);
++  });
++  it("starts at contract version 1", () => {
++    expect(CHANNEL_CONTRACT_VERSION).toBe(1);
++  });
++});

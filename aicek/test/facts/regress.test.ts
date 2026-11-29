@@ -63,6 +63,16 @@ describe("false-equivalence regressions", () => {
     expect(c("passedToCall").atoms[0]).toMatch(/^\$\d+$/);
   });
 
+  it("r2.1b unfolds an alias when the binding is passed to a call only after the alias is used", () => {
+    expect(c("passedAfterUse").atoms).toEqual(["src/types.ts#Order.hold", "src/types.ts#Order.ready"]);
+    expect(equivalent(n("passedAfterUse"), n("destructuredPassedAfterUse"))).toBe(true);
+    expect(c("destructuredPassedAfterUse").atoms).toEqual(["src/types.ts#Order.hold", "src/types.ts#Order.ready"]);
+  });
+
+  it("r2.1c still refuses the alias when a loop runs the call before a later use", () => {
+    expect(c("passedInLoop", 1).atoms[0]).toMatch(/^\$\d+$/);
+  });
+
   it("r2.2 treats `this` as a binding root", () => {
     expect(c("Holder.viaThis").atoms[0]).toMatch(/^\$\d+$/);
     expect(c("Holder.viaThisCall").atoms[0]).toMatch(/^\$\d+$/);
