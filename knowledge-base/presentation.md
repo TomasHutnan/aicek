@@ -69,7 +69,7 @@ Draft notes for the submission. One home for the talk: slides, demo script, comp
 | 11 | guard-bypass | Open the PR, 30 s | Handlers do call `canDispatch`. Three CHG-002 blockers: result ignored (`src/api.ts:6`), `canDispatch(o) \|\| true` (`src/batch.ts:6`), `dispatch(o)` before the check (`src/portal.ts:6`). A "does it call the policy" check would pass these | If time |
 | 12 | architecture-drift | Open the PR, 30 s | One shortcut, several rules: `layers` blocker (`src/portal.ts:3`, `entry-points-not-to-infra`), `service-naming` blocker (`src/services/OrderReports.ts:3`, "Classes in src/services/ must be named *Service"), CHG-005 CRAP 72 > 30 with TST-005 for the untested lines. Score 0 to 84. These are the owner's rules in ast-grep and dependency-cruiser. See the note at the top | If time |
 | 13 | `aicek ui` | `npm run aicek -- ui main..patch-b` | Live progress per stage, findings list, Probe tab (the owner's table), Score tab, `p` previews the fix as a diff, `y` applies. TTY only | If time |
-| 14 | `aicek reconfig` | `npm run aicek -- reconfig` in a repo with something to mine; then the Rules tab in `ui` | Mining is deterministic: proposals with `file:line` evidence, marked `# PROPOSED by aicek reconfig`; the owner accepts, GATE-001 holds the change | If time. **TODO:** on the demo repo `reconfig` prints `no proposals` (checked on `patch-b`), so pick a repo or fixture where it proposes a rule before showing this |
+| 14 | `aicek reconfig` | Delete the `service-naming` convention from `aicek.yml` (don't commit), run `npm run aicek -- reconfig`, then `git checkout aicek.yml`. Or open the Rules tab in `npm run aicek -- ui` | Mining is deterministic: it proposes `naming-services-service`, 3/3 classes (100 %), with `file:line` evidence, as an ast-grep rule ready to accept; a human accepts it, and GATE-001 then holds the config change |
 | 15 | Limits | Say it, no clicks | See [section 7](#7-limits-we-state-openly). Show one `notChecked` entry from the report | Must (20 s) |
 
 **Total:** must-show steps 1-8 and 15 are about 6 minutes; steps 9-14 are optional.
@@ -177,7 +177,7 @@ Every value is from the repo. Demo branch results are pinned by goldens and chec
 
 ### Speed on a real repo
 - **Hono 4.13.23** (278 TS files, `--no-tests`): cold 37-41 s down to 20-23 s, warm rerun 17 s down to 1.0 s, identical output ([roadmap.md](roadmap.md#status)).
-- **Tests:** TODO test count. The suite has 58 test files (`find aicek/test -name '*.test.ts'`); a pass count was not sourced when this was written (see report note).
+- **Tests:** 790 tests in 58 files, all passing (full suite on the `feat/naming` branch, 2026-11-29). Since PR #17 they run in CI on every PR.
 
 ## 6. Likely judge questions
 
