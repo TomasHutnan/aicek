@@ -28,6 +28,7 @@ import { ConfigError, ToolError } from "../errors.js";
 import { defaultCacheRoot } from "../source/snapshot.js";
 import type { Snapshot } from "../types.js";
 import { isForbiddenCommand, run, splitCommand } from "../util/exec.js";
+import { coverageCacheEntry, readCoverageEntry, writeCoverageEntry } from "./coverage-cache.js";
 import { lcovHash, parseLcov, type LcovData } from "./lcov.js";
 
 export type CoverageSide = "base" | "head";
@@ -35,6 +36,8 @@ export type CoverageSide = "base" | "head";
 export interface CoverageOptions {
   side?: CoverageSide;          // default "head"; names the copy directory
   cacheRoot?: string;           // default `$TMPDIR/aicek`
+  /** Reuse and store the result of a successful run (coverage-cache.ts). Default false; the engine enables it for the base side only. */
+  cache?: boolean;
   timeoutMs?: number;           // default 10 minutes
 }
 
@@ -75,7 +78,21 @@ export async function runCoverage(
   if (!/^[0-9a-f]{40,64}$/.test(snapshot.treeHash)) throw new ToolError(`unexpected tree hash: ${snapshot.treeHash}`);
 
   const side = opts.side ?? "head";
-  const parent = join(opts.cacheRoot ?? defaultCacheRoot(), snapshot.treeHash);
+  const cacheRoot = opts.cacheRoot ?? defaultCacheRoot();
+  const entry = opts.cache ? await coverageCacheEntry(cacheRoot, snapshot.treeHash, snapshot.dir, cov) : null;
+  if (entry) {
+    const hit = await readCoverageEntry(entry);
+    if (hit) return hit;
+  }
+  const result = await runUncached(snapshot, cmd, args, lcovRel, side, cacheRoot, opts.timeoutMs);
+  if (entry) await writeCoverageEntry(entry, result);
+  return result;
+}
+
+async function runUncached(
+  snapshot: Snapshot, cmd: string, args: string[], lcovRel: string, side: CoverageSide, cacheRoot: string, timeoutMs: number | undefined,
+): Promise<CoverageResult> {
+  const parent = join(cacheRoot, snapshot.treeHash);
   await mkdir(parent, { recursive: true });
   const dir = join(parent, `coverage-${side}-${process.pid}-${randomBytes(6).toString("hex")}`);
   try {
@@ -85,7 +102,7 @@ export async function runCoverage(
 
     let exitCode: number;
     try {
-      exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS })).exitCode;
+      exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: timeoutMs ?? DEFAULT_TIMEOUT_MS })).exitCode;
     } catch (e) {
       if (e instanceof ToolError) return missing([`coverage command did not run to completion (failed to start or timed out): ${cmd}`]);
       throw e;

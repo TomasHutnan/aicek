@@ -111,3 +111,29 @@ describe("verify with the facts cache", () => {
     for (const [f, m] of before) expect(statSync(f).mtimeMs).toBe(m);
   }, 120_000);
 });
+
+describe("base coverage cache", () => {
+  let demo: DemoRepo;
+  let cacheRoot: string;
+  const run = async (factsCache = true): Promise<string> =>
+    reportText((await buildReport({ repoRoot: demo.repo, target: { mode: "diff", base: "main", head: "patch-a" }, probe: false, cacheRoot, factsCache })).report);
+  const covFiles = (): string[] => readdirSync(cacheRoot, { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => readdirSync(join(cacheRoot, d.name)).filter((f) => f.startsWith("coverage-") && f.endsWith(".json")).map((f) => join(cacheRoot, d.name, f)));
+  beforeAll(() => {
+    demo = makeDemo();
+    cacheRoot = join(demo.tmp, "aicek");
+  }, 120_000);
+  afterAll(() => demo?.cleanup());
+
+  it("stores the base side only; warm, corrupted and cache-off runs give the same report", async () => {
+    const cold = await run();
+    const files = covFiles();
+    expect(files).toHaveLength(1);
+    const m = statSync(files[0]!).mtimeMs;
+    expect(await run()).toBe(cold);
+    expect(statSync(files[0]!).mtimeMs).toBe(m);
+    expect(await run(false)).toBe(cold);
+    writeFileSync(files[0]!, "junk");
+    expect(await run()).toBe(cold);
+    expect(readFileSync(files[0]!, "utf8")).toMatch(/^[0-9a-f]{64}\n/);
+  }, 240_000);
+});

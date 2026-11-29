@@ -255,7 +255,7 @@ export interface VerifyOptions {
   tests?: boolean;
   /** Snapshot cache; default `$TMPDIR/aicek`. */
   cacheRoot?: string;
-  /** false: facts are extracted fresh, the cache is neither read nor written (the `--verify` second run). Default true. */
+  /** false: facts and base coverage are computed fresh, the caches are neither read nor written (the `--verify` second run). Default true. */
   factsCache?: boolean;
   /** Override registry and stages (tests). Missing keys fall back to DEFAULT_STAGES. */
   stages?: Partial<Stages>;
@@ -517,7 +517,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
   mark("coverage", "start");
   const noCoverage: CoverageResult = { lcovPath: null, lcovHash: null, lcov: null, notes: [] };
   const covHead = measured ? await runCoverage(input.head, config, { side: "head", ...cacheOpt }) : noCoverage;
-  const covBase: CoverageResult | null = input.base ? (measured ? await runCoverage(input.base, config, { side: "base", ...cacheOpt }) : noCoverage) : null;
+  const covBase: CoverageResult | null = input.base ? (measured ? await runCoverage(input.base, config, { side: "base", cache: opts.factsCache !== false, ...cacheOpt }) : noCoverage) : null;
 
   mark("coverage", "done");
 
