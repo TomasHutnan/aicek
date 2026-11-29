@@ -194,3 +194,12 @@ describe("config schema: reconfig.dismissed", () => {
     expect(() => load("reconfig:\n  dismissed:\n    - { id: nocolon, reason: x }\n")).toThrow(ConfigError);
   });
 });
+
+describe("terminal safety", () => {
+  it("control characters in a dismissal reason or id are escaped", () => {
+    const out = renderProposals([], [], ".aicek", { dismissed: [{ id: "near-miss:\u001b[31mx", reason: "ok\u001b]8;;evil\u0007\nfake line", present: false }], show: true });
+    expect(out).not.toMatch(/\u001b|\u0007/);
+    expect(out).toContain("\\x1b");
+    expect(out.split("\n").filter((l) => l.startsWith("fake line"))).toHaveLength(0);
+  });
+});

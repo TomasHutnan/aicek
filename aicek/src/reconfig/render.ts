@@ -1,6 +1,7 @@
 /** Writing proposals into a config document (proposed-aicek.yml and --accept) and the terminal view. */
 import { isMap, isSeq, parseDocument, Scalar, YAMLMap, YAMLSeq, type Document } from "yaml";
 import { byteCompare } from "../util/sort.js";
+import { sanitize } from "../ui/sanitize.js";
 import type { Proposal } from "./types.js";
 
 function section(doc: Document, key: "policies" | "conventions"): YAMLMap {
@@ -89,5 +90,6 @@ export function renderProposals(
   for (const d of dismissed.filter((x) => !x.present)) lines.push(`stale dismissal: ${d.id} (no longer found; remove it from aicek.yml)`);
   if (view?.show) for (const d of dismissed) lines.push(`dismissed ${d.id}${d.present ? "" : " (stale)"}: ${d.reason}`);
   lines.push(`written: ${outDirRel}/reconfig/proposals.json, proposed-aicek.yml, rules/`);
-  return `${lines.join("\n")}\n`;
+  // Every line carries repo text (names, summaries, reasons from aicek.yml): no control characters reach the terminal.
+  return `${lines.map(sanitize).join("\n")}\n`;
 }
