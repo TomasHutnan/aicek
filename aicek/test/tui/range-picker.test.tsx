@@ -284,7 +284,7 @@ describe("range picker", () => {
     await tick(150);
     expect(r.frame()).toContain("Esc / q / Ctrl-C cancels");
     await r.type("r");
-    await until(() => r.frame().includes("b base"));
+    await until(() => r.frame().includes("mode  [range"));   // the hints show while git is still being read; the mode line only once the picker is live
     await r.type("h");
     await until(() => r.frame().includes("filter"));
     await r.type("patch-a");
@@ -313,7 +313,7 @@ describe("sanitising", () => {
     const r = rig({ start, repoRoot: c2 });
     await until(() => r.frame().includes("Esc / q / Ctrl-C cancels") || r.frame().includes("[Findings"));
     await r.type("r");
-    await until(() => r.frame().includes("b base"));
+    await until(() => r.frame().includes("mode  [range"));   // the hints show while git is still being read; the mode line only once the picker is live
     await r.type("h");
     await until(() => r.frame().includes("filter"));
     await r.type("EVIL");

@@ -253,7 +253,7 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, p
   const brand = !list && version !== undefined ? brandBlock({ columns, rows: rows + 1 }, version, !color) : null;
   const header: Line[] = brand ? [...brand, [{ text: "choose what to check", bold: true }], []] : [[{ text: "aicek", bold: true }, muted("  choose what to check")], []];
   let body: Line[];
-  if (!listing) body = [[muted("reading git…")], ...(error ? [[{ text: error, tone: "danger" as const }] as Line] : [])];
+  if (!listing) body = [[muted("reading git…")], ...(error ? [[{ text: sanitize(error), tone: "danger" as const }] as Line] : [])];
   else if (list) {
     const title = list.field === "base" ? "Base (the diff starts at its merge base with head)" : list.field === "head" ? "Head (the commits to check)" : "Commit";
     const { lines, focus } = choiceLines(choices, Math.min(list.sel, Math.max(0, total - 1)), list.filter, width);
