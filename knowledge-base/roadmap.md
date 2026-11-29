@@ -43,7 +43,7 @@ Everything below is merged to `main` and covered by tests.
 | Output | Terminal (pretty and plain), SARIF, Markdown PR comment, annotations, `output.*` / `ci.*` config, per-function score breakdown |
 | Interactive | `aicek ui`: live progress with per-file detail, findings, probe, fix preview, apply, and a Rules tab (mine, accept, dismiss, draft) |
 | Agents | Skills `aicek-feedback-loop`, `aicek-rules`, `aicek-ci`; `aicek skills install` |
-| Delivery | Docker image on GHCR (digest-pinned in `demo/workflow.yml`, v0.2.1); `ai-cek-<version>.tgz` attached to the GitHub Release of every `v*` tag by `release.yml`; demo repo with PRs for each branch; sticky PR comment by the ai-cek GitHub App |
+| Delivery | Docker image on GHCR (digest-pinned in `demo/workflow.yml`, v0.2.2); `ai-cek-<version>.tgz` attached to the GitHub Release of every `v*` tag by `release.yml`; demo repo with PRs for each branch; sticky PR comment by the ai-cek GitHub App |
 
 **Not built:** HTML report (`html` is accepted in `--format` and skipped with a warning), jscpd/Stryker rules, mined co-occurrence rules, reference-package rules ([rules.md](rules.md#planned-not-implemented)).
 
