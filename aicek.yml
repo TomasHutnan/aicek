@@ -1,0 +1,44 @@
+# aicek.yml for aicek itself: the gate checks its own development. Format: knowledge-base/config-format.md.
+version: 1
+requires: aicek 0.2.1
+language: typescript
+source:  ["aicek/src/**/*.ts"]
+tests:   ["aicek/test/**/*.test.ts"]
+
+builtins:
+  test_tampering: blocker
+  gate_integrity: blocker
+  protected: [".github/workflows/**", "aicek/test/golden/**"]
+
+gate:
+  fail_on: blocker
+  only_new: true
+
+conventions:
+  verify-layers:
+    uses: dependency-cruiser
+    rule: rules/verify-layers.cjs
+    severity: blocker
+  no-clock:
+    uses: ast-grep
+    rule: rules/no-clock.yml
+    severity: blocker
+  no-npx:
+    uses: ast-grep
+    rule: rules/no-npx.yml
+    severity: high
+  no-console:
+    uses: ast-grep
+    rule: rules/no-console.yml
+    severity: low
+
+metrics:
+  crap:
+    max: 30
+  score:
+    formula: crap_dup_sites
+    max_increase: null
+
+output:
+  formats: [text, json, sarif, md]
+  dir: .aicek/
