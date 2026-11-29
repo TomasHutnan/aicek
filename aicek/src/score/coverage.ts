@@ -22,7 +22,7 @@
  */
 import { randomBytes } from "node:crypto";
 import { cp, lstat, readFile, realpath, rm } from "node:fs/promises";
-import { join, posix } from "node:path";
+import { join, posix, sep } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
 import { ConfigError, ToolError } from "../errors.js";
 import { defaultCacheRoot } from "../source/snapshot.js";
@@ -99,7 +99,12 @@ async function runUncached(
   try {
     // verbatimSymlinks: copy link targets as written (node_modules stays a link to the repo install).
     await cp(snapshot.dir, dir, { recursive: true, verbatimSymlinks: true, dereference: false, errorOnExist: true });
-    await rm(join(dir, lcovRel), { force: true });
+    // Remove a committed LCOV from the copy, but never through a symlinked directory that leads outside it.
+    const realCopy = await realpath(dir).catch(() => null);
+    const realParent = await realpath(join(dir, posix.dirname(lcovRel))).catch(() => null);
+    if (realCopy !== null && realParent !== null && (realParent === realCopy || realParent.startsWith(realCopy + sep))) {
+      await rm(join(dir, lcovRel), { force: true });
+    }
 
     let exitCode: number;
     try {
@@ -112,7 +117,10 @@ async function runUncached(
 
     const lcovAbs = join(dir, lcovRel);
     const st = await lstat(lcovAbs).catch(() => null);
-    if (!st || !st.isFile()) return missing([`coverage command wrote no LCOV at ${lcovRel}: coverage counts as 0 %`]);
+    // A symlinked directory (or file) along the LCOV path must not lead outside the copy.
+    const [realLcov, realDir] = await Promise.all([realpath(lcovAbs).catch(() => null), realpath(dir).catch(() => null)]);
+    const inside = realLcov !== null && realDir !== null && (realLcov === realDir || realLcov.startsWith(realDir + sep));
+    if (!st || !st.isFile() || !inside) return missing([`coverage command wrote no LCOV at ${lcovRel}: coverage counts as 0 %`]);
     const text = await readFile(lcovAbs, "utf8");
     const roots = [dir];
     const real = await realpath(dir).catch(() => dir);

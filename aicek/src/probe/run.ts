@@ -36,7 +36,7 @@ export class Workspace {
     const parent = trustedCacheDir(cacheRoot, snapshot.treeHash);
     if (parent === null) throw new ToolError(`cache directory under ${cacheRoot} is not safe to use (not a private directory owned by this user)`);
     const root = join(parent, `probe-${process.pid}-${randomBytes(6).toString("hex")}`);
-    await mkdir(root, { recursive: true });
+    await mkdir(root, { mode: 0o700 });
     return new Workspace(snapshot, root);
   }
 
@@ -50,8 +50,7 @@ export class Workspace {
 
   async close(): Promise<void> {
     await rm(this.root, { recursive: true, force: true });
-    // Remove the per-tree parent too when nothing else uses it.
-    await rm(dirname(this.root), { recursive: false }).catch(() => undefined);
+    // Only this workspace's own probe-* directory: <treeHash> is shared with the facts and coverage caches.
   }
 }
 

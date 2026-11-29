@@ -11,7 +11,8 @@ import { join } from "node:path";
 
 export const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 
-function trustedDir(path: string): boolean {
+/** True for a real directory (not a symlink) owned by this user with no group/other write. */
+export function trustedDir(path: string): boolean {
   try {
     const st = lstatSync(path);
     if (!st.isDirectory()) return false;                       // lstat: a symlink is not a directory here
@@ -19,6 +20,16 @@ function trustedDir(path: string): boolean {
     return (st.mode & 0o022) === 0;
   } catch {
     return false;
+  }
+}
+
+/** The cache root itself, created 0700 and verified, or null when it can't be trusted. */
+export function trustedCacheRoot(cacheRoot: string): string | null {
+  try {
+    mkdirSync(cacheRoot, { recursive: true, mode: 0o700 });
+    return trustedDir(cacheRoot) ? cacheRoot : null;
+  } catch {
+    return null;
   }
 }
 
