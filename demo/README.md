@@ -49,18 +49,19 @@ or clock). Running it twice gives byte-identical `.aicek/report.json`.
 
 ## Try it yourself
 
-Let aicek write the two kinds of change on a scratch branch (this is the only command that uses an LLM, and needs
-`LLM_API_KEY`; see `npx aicek patch --help`):
+Fix the bad change with aicek itself. For these findings the fix is a set of deterministic edits (no LLM, no key
+needed): it swaps the inlined condition for `canDispatch`, commits, and verifies again.
 
 ```bash
-git switch -c scratch main
-npx aicek patch -B                 # a change that inlines the rule, like patch-b
-npx aicek verify main..HEAD        # blocked, with evidence
+git switch -c scratch patch-b
+npx aicek verify main..HEAD        # blocked: 2 findings
+npx aicek patch -B --dry-run       # shows the edits, changes nothing
+npx aicek patch -B                 # applies and commits them, then reruns verify: PASS
 git switch main && git branch -D scratch   # reset
 ```
 
-`-A` asks for the version that delegates to `canDispatch`. Or edit a handler by hand and run
-`npx aicek verify` (it checks your working tree against `main` by default).
+For findings without a generated fix, `patch` hands the task to a coding agent (`--agent claude|opencode`).
+You can also edit a handler by hand and run `npx aicek verify main..HEAD` again.
 
 ## Where to go next
 

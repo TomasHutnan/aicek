@@ -1,0 +1,72 @@
+# Builds the npm tarball on a version tag and attaches it to a GitHub Release (not published to npm).
+#   git tag v0.2.1 && git push origin v0.2.1  ->  release v0.2.1 with ai-cek-0.2.1.tgz
+# Runs next to image.yml (same tag trigger, separate workflow, so the image job is unchanged).
+# The demo repo installs aicek from https://github.com/<owner>/<repo>/releases/download/v<version>/ai-cek-<version>.tgz
+# The tag must match aicek/package.json "version". Rerunning is safe: an existing release gets the file re-uploaded.
+# Actions are pinned by commit SHA.
+name: release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write          # only this job may create a release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - id: meta
+        name: Check the tag against the package version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p 'require("./aicek/package.json").version')"
+          name="$(node -p 'require("./aicek/package.json").name')"
+          if [ "$version" != "$pkg" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match aicek/package.json version $pkg"; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tarball=$name-$version.tgz" >> "$GITHUB_OUTPUT"
+
+      - name: Build and pack
+        working-directory: aicek
+        run: |
+          npm ci
+          npm run build
+          npm pack --pack-destination "$RUNNER_TEMP"
+
+      - name: Check the tarball
+        env:
+          TARBALL: ${{ runner.temp }}/${{ steps.meta.outputs.tarball }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          test -f "$TARBALL" || { echo "::error::npm pack did not produce $TARBALL"; exit 1; }
+          packed="$(tar -xzOf "$TARBALL" package/package.json | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8")).version')"
+          if [ "$packed" != "$VERSION" ]; then
+            echo "::error::tarball version $packed does not match the tag ($VERSION)"; exit 1
+          fi
+          tar -tzf "$TARBALL" | grep -qx 'package/dist/cli.js'
+          tar -tzf "$TARBALL" | grep -qx 'package/bin/aicek'
+          if tar -tzf "$TARBALL" | grep -qE '^package/(src|test)/'; then
+            echo "::error::tarball contains src/ or test/"; exit 1
+          fi
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARBALL: ${{ runner.temp }}/${{ steps.meta.outputs.tarball }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$TARBALL" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$TARBALL" --verify-tag --title "$GITHUB_REF_NAME" \
+              --notes "aicek $GITHUB_REF_NAME. Install: \`npm install --save-dev $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$(basename "$TARBALL")\`. Docker image: \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/aicek:${GITHUB_REF_NAME#v}\`."
+          fi
