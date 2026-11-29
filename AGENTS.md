@@ -61,6 +61,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | [tools.md](knowledge-base/tools.md) | One-page overview: what aicek detects, which tool does each check and why, where LLMs are used |
 | [presentation.md](knowledge-base/presentation.md) | The talk: slides and speaker notes, live demo script, how we differ, options rejected, evidence, judge Q&A, stated limits |
 | [research.md](knowledge-base/research.md) | Prior art (tools, papers, SonarQube) and sources |
+| [sources/](knowledge-base/sources/) | Raw external material, unedited |
 
 If you learn new facts (answers from mentors, new data), add them to `challenge.md` and update its *Open questions*.
 
