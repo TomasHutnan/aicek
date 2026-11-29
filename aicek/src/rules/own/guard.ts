@@ -289,6 +289,15 @@ function topStatement(g: Node, body: Node): Node | undefined {
   }
 }
 
+const isLoop = (n: Node): boolean =>
+  Node.isForStatement(n) || Node.isForInStatement(n) || Node.isForOfStatement(n) || Node.isWhileStatement(n) || Node.isDoStatement(n);
+
+/** Is the identifier bound by a declaration inside `scope` (a loop variable or a local of the loop body)? */
+function declaredWithin(id: Node, scope: Node): boolean {
+  const decls = id.getSymbol()?.getDeclarations() ?? [];
+  return decls.length > 0 && decls.every((d) => within(d, scope));
+}
+
 function kindWord(n: Node): string {
   if (Node.isIfStatement(n)) return "an if branch";
   if (Node.isTryStatement(n) || Node.isCatchClause(n)) return "a try block";
@@ -463,14 +472,25 @@ function evalCall(
   const fn = c.getFirstAncestor((a) => isFunctionNode(a));
   if (!fn) return unknown("policy called at module level");
   if (!isNamedFunction(fn)) return unknown("policy called inside a callback");
-  const body = (fn as Node & { getBody(): Node | undefined }).getBody();
-  if (!body) return unknown("function without a body");
+  const fnBody = (fn as Node & { getBody(): Node | undefined }).getBody();
+  if (!fnBody) return unknown("function without a body");
   const args = c.getArguments();
   const a0 = args[0];
   if (args.length !== 1 || !a0) return unknown("policy call without exactly one argument");
   let root: Node = a0;
   while (Node.isPropertyAccessExpression(root) || Node.isNonNullExpression(root)) root = root.getExpression();
   if (!Node.isIdentifier(root) && root.getKind() !== SyntaxKind.ThisKeyword) return unknown("subject is not a plain reference");
+  // A guard in a loop body (`if (!canDispatch(o)) continue;`) is a guard of the loop iteration: the body block is the frame
+  // and `continue` leaves it like `return`, but only when the subject lives in the iteration (else work after the loop is unseen).
+  let body: Node = fnBody;
+  const loop = c.getFirstAncestor((a) => isFunctionNode(a) || isLoop(a));
+  if (loop && isLoop(loop)) {
+    const st = (loop as Node & { getStatement(): Node }).getStatement();
+    if (Node.isBlock(st) && within(c, st)) {
+      if (root.getKind() === SyntaxKind.ThisKeyword || !declaredWithin(root, loop)) return unknown("guard in a loop whose subject is declared outside it");
+      body = st;
+    }
+  }
   const subject = a0.getText();
   const callLoc = locOf(c, file);
 
