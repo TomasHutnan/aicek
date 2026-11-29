@@ -20,7 +20,8 @@ const target = { mode: "diff", base: "main", head: "patch-b" } as const;
 const opts = () => ({ repoRoot: demo.repo, target, cacheRoot: join(demo.tmp, "aicek") });
 const reportBytes = (): string => readFileSync(join(demo.repo, ".aicek", "report.json"), "utf8");
 
-/** Copies of snapshots a run leaves behind: coverage-* and probe workspaces (anything but snap-* and markers). */
+/** Copies of snapshots a run leaves behind: coverage-* and probe workspaces (anything but snap-*, markers and the
+ *  facts / base-coverage cache entries, which are meant to stay). */
 function leftovers(): string[] {
   const root = join(demo.tmp, "aicek");
   if (!existsSync(root)) return [];
@@ -29,7 +30,7 @@ function leftovers(): string[] {
     if (n.startsWith("snap-")) continue;
     const sub = join(root, n);
     try {
-      for (const m of readdirSync(sub)) out.push(`${n}/${m}`);
+      for (const m of readdirSync(sub)) if (!/^(facts|coverage)-[0-9a-f]{32}\.json$/.test(m)) out.push(`${n}/${m}`);
     } catch {
       out.push(n);
     }
