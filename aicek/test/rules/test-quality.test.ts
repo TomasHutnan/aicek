@@ -121,7 +121,7 @@ it("assertions", () => { expect.assertions(1); });`);
 });
 
 function configRaw(): Record<string, unknown> {
-  return { version: 1, requires: "aicek 0.2.1", language: "typescript", source: ["src/**/*.ts"], tests: ["tests/**/*.ts"] };
+  return { version: 1, requires: "aicek 0.2.2", language: "typescript", source: ["src/**/*.ts"], tests: ["tests/**/*.ts"] };
 }
 
 describe("TST-005 diff coverage", () => {

@@ -1,6 +1,6 @@
 {
   "name": "ai-cek",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Deterministic quality gate for AI-written code",
   "type": "module",
   "private": true,

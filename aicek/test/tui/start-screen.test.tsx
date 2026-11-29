@@ -9,7 +9,7 @@ const deps: UiDeps = { verify: never, preview: () => ({ method: "none", files: [
 const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 async function frame(size: { columns: number; rows: number }): Promise<string> {
-  const opts: UiOptions = { deps, color: false, target: "main..patch-b", size, version: "0.2.1" };
+  const opts: UiOptions = { deps, color: false, target: "main..patch-b", size, version: "0.2.2" };
   const t = render(<App opts={opts} onDone={() => {}} />);
   await tick();
   const f = t.lastFrame()!;
@@ -21,7 +21,7 @@ describe("start screen", () => {
   it("shows the logo and the version on a roomy terminal", async () => {
     const f = await frame({ columns: 100, rows: 30 });
     for (const l of LOGO_LINES) expect(f).toContain(l.trimEnd());
-    expect(f).toContain("aicek 0.2.1 · deterministic quality gate");
+    expect(f).toContain("aicek 0.2.2 · deterministic quality gate");
     expect(f).toContain("snapshot");
   });
 

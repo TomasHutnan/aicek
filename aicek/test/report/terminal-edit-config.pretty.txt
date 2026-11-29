@@ -1,4 +1,4 @@
-[1m[30m[41m FAIL [49m[39m[22m [1mscore 0[22m [2m(0 from 0)[22m[2m · [22m[1m[31m1 blocker[39m[22m   [2m4a64d12..2ebb8eb · aicek.yml@0bb4 · aicek 0.2.1[22m
+[1m[30m[41m FAIL [49m[39m[22m [1mscore 0[22m [2m(0 from 0)[22m[2m · [22m[1m[31m1 blocker[39m[22m   [2m4a64d12..2ebb8eb · aicek.yml@0bb4 · aicek 0.2.2[22m
 
 [1m[31m× #1 BLOCKER[39m[22m  [1mGATE-001[22m  [4maicek.yml:11[24m[2m · fp a024[22m
 [2m│[22m PR changes the gate's config; held until approved

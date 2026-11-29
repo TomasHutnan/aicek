@@ -8,7 +8,7 @@ const DEMO = readFileSync(new URL("./fixtures/demo-aicek.yml", import.meta.url),
 const load = (content: string) => loadConfig("aicek.yml", { content });
 
 const MIN = `version: 1
-requires: aicek 0.2.1
+requires: aicek 0.2.2
 language: typescript
 source: ["src/**/*.ts"]
 tests: ["tests/**/*.spec.ts"]
@@ -92,7 +92,7 @@ describe("config schema", () => {
   });
 
   it("enforces the exact tool version in requires", () => {
-    expect(() => loadConfig("aicek.yml", { content: MIN, toolVersion: "0.1.0" })).toThrow(/requires aicek 0.2.1, but this is aicek 0.1.0/);
+    expect(() => loadConfig("aicek.yml", { content: MIN, toolVersion: "0.1.0" })).toThrow(/requires aicek 0.2.2, but this is aicek 0.1.0/);
   });
 
   it("rejects YAML aliases as ConfigError with the alias line", () => {
@@ -118,7 +118,7 @@ describe("config schema", () => {
 
   it("hashes the document as written: formatting-insensitive, value-sensitive", () => {
     const a = load(MIN).hash;
-    const reformatted = load("# comment\nlanguage: typescript\nversion: 1\nrequires:   aicek 0.2.1\nsource:\n  - src/**/*.ts\ntests: [tests/**/*.spec.ts]\n").hash;
+    const reformatted = load("# comment\nlanguage: typescript\nversion: 1\nrequires:   aicek 0.2.2\nsource:\n  - src/**/*.ts\ntests: [tests/**/*.spec.ts]\n").hash;
     expect(reformatted).toBe(a);
     expect(load(MIN.replace("src/**/*.ts", "lib/**/*.ts")).hash).not.toBe(a);
     expect(a).toMatch(/^[0-9a-f]{64}$/);

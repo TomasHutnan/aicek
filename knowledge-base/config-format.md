@@ -5,7 +5,7 @@ The repo's quality rules, one file at the repo root. It states **what must hold*
 ## Example (the demo repo)
 ```yaml
 version: 1
-requires: aicek 0.2.1                 # exact; another running version exits 2
+requires: aicek 0.2.2                 # exact; another running version exits 2
 language: typescript                  # only typescript
 source:  ["src/**/*.ts"]
 tests:   ["src/**/*.spec.ts", "tests/**/*.spec.ts"]

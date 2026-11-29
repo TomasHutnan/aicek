@@ -21,7 +21,7 @@ description: Use when asked to add, change, review or debug rules in aicek.yml (
 ## Schema (full reference: [reference.md](reference.md))
 ```yaml
 version: 1
-requires: aicek 0.2.1           # exact installed version, another version exits 2
+requires: aicek 0.2.2           # exact installed version, another version exits 2
 language: typescript
 source: ["src/**/*.ts"]
 tests:  ["src/**/*.spec.ts", "tests/**/*.spec.ts"]

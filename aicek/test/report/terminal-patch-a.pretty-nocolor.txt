@@ -1,4 +1,4 @@
- PASS  score 4 (+4 from 0) · no findings   b07a7c5..c0c0b2e · aicek.yml@063f · aicek 0.2.1
+ PASS  score 4 (+4 from 0) · no findings   b07a7c5..c0c0b2e · aicek.yml@063f · aicek 0.2.2
 
 Probe canDispatch one edit at src/orders/policy.ts:3 · 1 site needed
 └ ✓ portal   ✓ api   ✓ batch
