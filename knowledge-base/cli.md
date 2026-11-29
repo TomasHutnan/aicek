@@ -115,7 +115,7 @@ Probe canDispatch one edit at src/orders/policy.ts:3 · 1 site needed
   tests/requirements/label.req.ts
 
 Score 10 (+10 from 0)  Σ CRAP × (1 + copy) × sites
-│ apiDispatch    8 = CRAP 2 × 2 copies canDispatch × 2 sites   src/api.ts:4
+│ apiDispatch    8 = CRAP 2 × 2 (copies canDispatch) × 2 sites   src/api.ts:4
 └ batchDispatch  2 = CRAP 2   src/batch.ts:5
 
 report  .aicek/report.json · sha256 0180… · decision 148c…

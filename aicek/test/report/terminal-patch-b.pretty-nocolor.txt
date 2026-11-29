@@ -20,8 +20,8 @@ Probe canDispatch one edit at src/orders/policy.ts:3 · 3 sites needed
   tests/requirements/label.req.ts
 
 Score 36 (+36 from 0)  Σ CRAP × (1 + copy) × sites
-│ apiDispatch    18 = CRAP 3 × 2 copies canDispatch × 3 sites   src/api.ts:4
-└ batchDispatch  18 = CRAP 3 × 2 copies canDispatch × 3 sites   src/batch.ts:4
+│ apiDispatch    18 = CRAP 3 × 2 (copies canDispatch) × 3 sites   src/api.ts:4
+└ batchDispatch  18 = CRAP 3 × 2 (copies canDispatch) × 3 sites   src/batch.ts:4
 
 report  .aicek/report.json · sha256 0180… · decision 9f71…
 next    aicek patch -B fix all blockers   aicek patch -n1 fix #1

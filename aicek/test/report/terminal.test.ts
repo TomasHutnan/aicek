@@ -246,8 +246,8 @@ describe("score breakdown block", () => {
   it("patch B: one row per handler with the factors and the location", () => {
     const out = strip(renderTerminal(reportB(), { ...PRETTY, color: false }));
     expect(out).toContain("Score 36 (+36 from 0)  Σ CRAP × (1 + copy) × sites");
-    expect(out).toMatch(/│ apiDispatch {4}18 = CRAP 3 × 2 copies canDispatch × 3 sites {3}src\/api\.ts:4\n/);
-    expect(out).toMatch(/└ batchDispatch {2}18 = CRAP 3 × 2 copies canDispatch × 3 sites {3}src\/batch\.ts:4\n/);
+    expect(out).toMatch(/│ apiDispatch {4}18 = CRAP 3 × 2 \(copies canDispatch\) × 3 sites {3}src\/api\.ts:4\n/);
+    expect(out).toMatch(/└ batchDispatch {2}18 = CRAP 3 × 2 \(copies canDispatch\) × 3 sites {3}src\/batch\.ts:4\n/);
     expect(renderTerminal(reportB(), PLAIN)).toContain("  term: apiDispatch src/api.ts:4 crap=3 dup=1 copies=canDispatch sites=3 risk=18\n");
   });
   it("more than 5 copy-free functions are summed in one line; at most 10 rows, then +N more", () => {

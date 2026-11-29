@@ -132,8 +132,9 @@ const pad = (n: number): Span => ({ text: " ".repeat(Math.max(0, n)) });
 function termRow(t: TermVM, nameW: number, riskW: number): Span[] {
   const spans: Span[] = [{ text: t.name, tone: "code", repo: true }, pad(nameW - displayWidth(t.name) + 2), pad(riskW - t.risk.length), { text: t.risk, bold: true }, muted(" = "), { text: `CRAP ${t.crap}` }];
   if (t.dup === 1) {
-    spans.push(muted(" × "), { text: "2 copies" });
-    if (t.copies) spans.push({ text: " " }, { text: t.copies, tone: "code", repo: true });
+    spans.push(muted(" × "), { text: "2" });
+    if (t.copies) spans.push(muted(" (copies "), { text: t.copies, tone: "code", repo: true }, muted(")"));
+    else spans.push(muted(" (copy)"));
   }
   if (t.dup === 1 || t.sites !== "1") spans.push(muted(" × "), { text: `${t.sites} site${t.sites === "1" ? "" : "s"}` });
   spans.push({ text: "   " }, { text: t.loc, tone: "path", repo: true });

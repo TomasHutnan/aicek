@@ -27,7 +27,7 @@
 [2m [22m [2mtests/requirements/label.req.ts[22m
 
 [1mScore[22m [1m10[22m [2m(+10 from 0)[22m  [2mΣ CRAP × (1 + copy) × sites[22m
-[2m│[22m [36mapiDispatch[39m    [1m8[22m [2m=[22m CRAP 2 [2m×[22m 2 copies [36mcanDispatch[39m [2m×[22m 2 sites   [4msrc/api.ts:4[24m
+[2m│[22m [36mapiDispatch[39m    [1m8[22m [2m=[22m CRAP 2 [2m×[22m 2 [2m(copies[22m [36mcanDispatch[39m[2m)[22m [2m×[22m 2 sites   [4msrc/api.ts:4[24m
 [2m└[22m [36mbatchDispatch[39m  [1m2[22m [2m=[22m CRAP 2   [4msrc/batch.ts:5[24m
 
 [2mreport  .aicek/report.json · sha256 0180… · decision fbfa…[22m
