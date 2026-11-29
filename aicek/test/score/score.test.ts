@@ -95,7 +95,7 @@ describe("the demo numbers (score.md)", () => {
   });
 
   it("no CHG-005 and no COV-001 on either patch", () => {
-    const opts = scoreFindingOptions(configSchema.parse({ version: 1, requires: "aicek 0.2.0", language: "typescript", source: ["src/**"], tests: ["tests/**"] }));
+    const opts = scoreFindingOptions(configSchema.parse({ version: 1, requires: "aicek 0.2.1", language: "typescript", source: ["src/**"], tests: ["tests/**"] }));
     expect(opts).toMatchObject({ max: 30, severity: "medium" });
     expect(scoreFindings(scoreDetail(input({})).head, opts)).toEqual([]);
     expect(scoreFindings(scoreDetail(input({ headFns: headB, coverageHead: lcovB })).head, opts)).toEqual([]);

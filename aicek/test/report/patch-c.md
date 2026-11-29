@@ -60,4 +60,4 @@ api: rejects a ready order without a label → expected rejected, got dispatched
 **Coverage** measured
 
 ---
-<sub>aicek 0.2.0 · config `aicek.yml@a3f9` · rerun: `aicek verify 1b2c3d1b2c3d..9e8d7c9e8d7c`</sub>
+<sub>aicek 0.2.1 · config `aicek.yml@a3f9` · rerun: `aicek verify 1b2c3d1b2c3d..9e8d7c9e8d7c`</sub>

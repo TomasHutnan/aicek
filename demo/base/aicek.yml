@@ -1,6 +1,6 @@
 # aicek.yml: the quality rules of this repo. Format: knowledge-base/config-format.md (aicek repo).
 version: 1
-requires: aicek 0.2.0
+requires: aicek 0.2.1
 language: typescript
 source:  ["src/**/*.ts"]
 tests:   ["src/**/*.spec.ts", "tests/**/*.spec.ts"]

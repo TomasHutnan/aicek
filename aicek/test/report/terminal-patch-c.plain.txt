@@ -1,4 +1,4 @@
-FAIL score=10 base=0 delta=+10 blocker=2 high=0 medium=0 low=0 info=0 range=b5b2e0b..5550d3a config=aicek.yml@cd15 version=0.2.0
+FAIL score=10 base=0 delta=+10 blocker=2 high=0 medium=0 low=0 info=0 range=b5b2e0b..5550d3a config=aicek.yml@cd15 version=0.2.1
 
 #1 BLOCKER CHG-002 canDispatch src/api.ts:4 (apiDispatch) fp=da2b
   msg: handler does not use the shared canDispatch
