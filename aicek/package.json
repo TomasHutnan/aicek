@@ -22,9 +22,11 @@
     "commander": "15.1.0",
     "dependency-cruiser": "18.9.0",
     "execa": "10.2.1",
+    "ink": "8.0.0",
     "openai": "7.65.0",
     "picocolors": "1.1.1",
     "picomatch": "4.0.7",
+    "react": "19.3.1",
     "ts-morph": "28.0.0",
     "yaml": "2.9.1",
     "zod": "4.6.7"
@@ -32,8 +34,10 @@
   "devDependencies": {
     "@types/node": "24.19.4",
     "@types/picomatch": "4.0.3",
+    "@types/react": "19.3.3",
     "@types/sarif": "2.1.7",
     "@vitest/coverage-v8": "5.1.2",
+    "ink-testing-library": "4.0.0",
     "tsx": "4.23.15",
     "typescript": "6.0.2",
     "vitest": "5.1.2"

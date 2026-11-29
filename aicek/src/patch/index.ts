@@ -16,6 +16,7 @@ import { materialize, type InputSpec } from "../source/index.js";
 import { EXIT, SEVERITY_ORDER, type ExitCode, type Finding, type FixEdit, type Report, type Severity } from "../types.js";
 import { defaultRunner } from "./agents.js";
 import { applyEdits } from "./edits.js";
+import { lineDiff, type DiffLine } from "./diff.js";
 import { buildTask } from "./task.js";
 import type { AgentName, AgentRunner, PatchLog, PatchLogFinding, PatchLogIteration, PatchMethod } from "./types.js";
 
@@ -47,6 +48,54 @@ export interface PatchResult {
 interface Selected {
   number: number;
   finding: Finding;
+}
+
+export interface FixPreview {
+  /** edits: a deterministic fix exists; none: only an agent could fix it (or the owner must decide). */
+  method: "edits" | "none";
+  files: { file: string; diff: DiffLine[] }[];
+  /** Why there is no preview (stale positions, protected file, needs an agent …). */
+  reason?: string;
+}
+
+/**
+ * The diff `aicek patch -n<n>` would commit for finding n of `report`, computed without touching anything
+ * (the interactive `p` key). Mirrors runPatch's refusals: owner rules, protected files, stale positions.
+ */
+export function previewFix(repoRoot: string, configPath: string, report: Report, n: number): FixPreview {
+  const finding = report.findings[n - 1];
+  if (!finding) return { method: "none", files: [], reason: `no finding #${n}` };
+  if (OWNER_RULES.has(finding.rule)) return { method: "none", files: [], reason: "needs an owner decision (config and tests are protected)" };
+  if (!finding.edits || finding.edits.length === 0) {
+    return { method: "none", files: [], reason: `no deterministic fix; an agent can try: aicek patch -n${n} --agent claude` };
+  }
+  const loaded = loadConfig(join(repoRoot, configPath));
+  const isProtected = protectionMatcher([
+    ...protectedPatterns(loaded.raw, configPath),
+    ...loaded.config.tests.map((t) => ({ pattern: canonicalRepoPath(t, "tests", configPath), source: "tests" })),
+  ]);
+  const byFile = new Map<string, FixEdit[]>();
+  for (const e of finding.edits) {
+    let key: string;
+    try {
+      key = canonicalRepoPath(e.file, "edit path");
+    } catch {
+      return { method: "none", files: [], reason: `edit outside the repo: ${e.file}` };
+    }
+    byFile.set(key, [...(byFile.get(key) ?? []), e]);
+  }
+  const files: FixPreview["files"] = [];
+  for (const [file, edits] of [...byFile].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (!safeRel(file)) return { method: "none", files: [], reason: `edit outside the repo: ${file}` };
+    if (isProtected(file).length > 0) return { method: "none", files: [], reason: `edit touches protected file ${file}` };
+    const abs = join(repoRoot, file);
+    if (!existsSync(abs)) return { method: "none", files: [], reason: `file not found: ${file}` };
+    const before = readFileSync(abs, "utf8");
+    const res = applyEdits(before, edits);
+    if (!res.ok) return { method: "none", files: [], reason: res.reason };
+    files.push({ file, diff: lineDiff(before, res.text) });
+  }
+  return { method: "edits", files };
 }
 
 export function selectFindings(report: Report, threshold: Severity | null, numbers: readonly number[]): Selected[] {

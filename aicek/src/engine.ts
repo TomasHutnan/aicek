@@ -25,7 +25,7 @@ import { ts } from "ts-morph";
 import { loadConfig, type LoadedConfig } from "./config/load.js";
 import { canonicalRepoPath, CONFIG_PATH } from "./config/protected.js";
 import { policySeverity, type AicekConfig, type ConventionConfig } from "./config/schema.js";
-import { ConfigError, NotCheckedError, ToolError } from "./errors.js";
+import { CancelledError, ConfigError, NotCheckedError, ToolError } from "./errors.js";
 import { extractFacts } from "./facts/index.js";
 import { finalizeReport, fingerprint, gateFromConfig, type PartialReport } from "./report/assemble.js";
 import { canonicalJson, sha256Hex } from "./report/canonical.js";
@@ -49,7 +49,7 @@ import {
   emptyFacts, type CoverageLines, type Facts, type Finding, type NotChecked, type ProbeResult, type Report, type RuleContext, type RuleInstance,
   type RuleKind, type Severity, type Snapshot,
 } from "./types.js";
-import { splitCommand } from "./util/exec.js";
+import { cancelScope, splitCommand } from "./util/exec.js";
 import { byteCompare, sortBytes } from "./util/sort.js";
 import { TOOL_VERSION } from "./version.js";
 
@@ -220,7 +220,27 @@ export const DEFAULT_STAGES: Stages = { registry: DEFAULT_REGISTRY, policy: POLI
 // Options and results
 // ---------------------------------------------------------------------------
 
+/** Stages in pipeline order, as reported to `VerifyOptions.onProgress` (cli.md#ui). */
+export const STAGES = ["snapshot", "coverage", "facts", "rules", "probe", "witness", "score", "write"] as const;
+export type Stage = (typeof STAGES)[number];
+export interface ProgressEvent {
+  stage: Stage;
+  status: "start" | "done";
+  /** The rule or policy being run, for the `rules` and `probe` stages. */
+  detail?: string;
+}
+
 export interface VerifyOptions {
+  /**
+   * Progress for the interactive UI. Observation only: no stage reads anything back from it, so the report is
+   * byte-identical with and without it. Never called with timings or the clock.
+   */
+  onProgress?: (e: ProgressEvent) => void;
+  /**
+   * Cancels the run: child processes are killed (util/exec cancelScope), snapshot/coverage/probe temp dirs are
+   * removed by their own `finally` blocks, and the call rejects with CancelledError. Checked at every stage boundary.
+   */
+  signal?: AbortSignal;
   repoRoot: string;
   target: InputSpec;
   /** Repo-relative config path (`--config`); default aicek.yml. */
@@ -444,12 +464,26 @@ async function worktreeExcludes(repoRoot: string, cfgPath: string): Promise<stri
 }
 
 /** Steps 1–9: everything except writing the outputs. Deterministic for the same input. */
-export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
+export function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
+  return cancelScope(opts.signal, () => buildReportScoped(opts));
+}
+
+/** Progress and cancellation hooks: observe and stop, never alter. */
+function tracker(opts: VerifyOptions): (stage: Stage, status: ProgressEvent["status"], detail?: string) => void {
+  return (stage, status, detail) => {
+    if (opts.signal?.aborted) throw new CancelledError();
+    opts.onProgress?.({ stage, status, ...(detail !== undefined ? { detail } : {}) });
+  };
+}
+
+async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
+  const mark = tracker(opts);
   const stages: Stages = { ...DEFAULT_STAGES, ...opts.stages };
   const cfgPath = canonicalRepoPath(opts.configPath ?? CONFIG_PATH, "--config");
   const cacheOpt = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
 
   // 2. Snapshots first: the config is read from the head snapshot, never the working tree.
+  mark("snapshot", "start");
   const input = await resolveInput(opts.repoRoot, opts.target, { ...cacheOpt, excludeDirs: await worktreeExcludes(opts.repoRoot, cfgPath) });
   const notChecked: NotChecked[] = [...input.skipped];
 
@@ -471,20 +505,27 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     }
   }
   const approve = opts.approveHead ? loaded.hash : opts.approve;
+  mark("snapshot", "done");
 
   // 3. Coverage per snapshot (sequential: both copies share the repo's node_modules).
   // Not measured (no metrics.coverage, or --no-tests): the command never runs and cov counts as 100 %.
   // A configured command that fails is different: it stays 0 % + COV-001 (score.md).
   const measured = opts.tests !== false && config.metrics.coverage !== undefined;
+  mark("coverage", "start");
   const noCoverage: CoverageResult = { lcovPath: null, lcovHash: null, lcov: null, notes: [] };
   const covHead = measured ? await runCoverage(input.head, config, { side: "head", ...cacheOpt }) : noCoverage;
   const covBase: CoverageResult | null = input.base ? (measured ? await runCoverage(input.base, config, { side: "base", ...cacheOpt }) : noCoverage) : null;
 
+  mark("coverage", "done");
+
   // 4. Facts.
+  mark("facts", "start");
   const headFacts = extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash });
   const baseFacts = input.base
     ? extractFacts(input.base.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base.ref, treeHash: input.base.treeHash })
     : emptyFacts();
+
+  mark("facts", "done");
 
   // 5. Checked sets. Base's is used only when state rules run on base for only_new.
   const head: Side = {
@@ -511,7 +552,9 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   const deps: Record<string, string> = {};
   const findings: Finding[] = [];
   const baseFindings: Finding[] = [];
+  mark("rules", "start");
   for (const planned of planRules(config, { mode: input.mode, gateSev, gate: gateCfg })) {
+    mark("rules", "start", planned.instance.id);
     const entry = stages.registry.get(planned.kind);
     if (!entry) {
       notChecked.push({ site: planned.source, reason: `${planned.instance.id} (${planned.kind}) ${PENDING_REASON}` });
@@ -549,6 +592,8 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     notChecked.push({ site: "policies", reason: `policy sites for the score (dup, sites) ${PENDING_REASON}` });
   }
 
+  mark("rules", "done");
+
   // 7. Probe (CHG-003), after the static rules so it can tell which FAILs they explain.
   let probes: ProbeResult[] = [];
   let staticFindings = findings;
@@ -561,6 +606,7 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     } else if (!stages.probe) {
       for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: `CHG-003 ${PENDING_REASON}` });
     } else {
+      mark("probe", "start");
       const out = await stages.probe({
         config,
         head: headFacts,
@@ -573,12 +619,14 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
       staticFindings = [...attachProbeEvidence(findings, probes), ...out.findings];
       notChecked.push(...out.notChecked);
       Object.assign(deps, out.deps);
+      mark("probe", "done");
     }
   }
 
   // 7b. DUP-002 witnesses: run the generated counterexample tests (skipped with --no-tests).
   let witnesses: WitnessFile[] = [];
   if (stages.witness) {
+    mark("witness", "start");
     const w = await stages.witness({
       config,
       head: headFacts,
@@ -595,9 +643,11 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
       const pv = await packageVersion(input.head.dir, "vitest");
       if (pv) deps["vitest"] = pv;
     }
+    mark("witness", "done");
   }
 
   // 8. Score.
+  mark("score", "start");
   const detail = scoreDetail({
     baseFns: baseFacts.functions,
     headFns: headFacts.functions,
@@ -622,6 +672,8 @@ export async function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
     const v = await packageVersion(input.head.dir, covTool);
     if (v) deps[covTool] = v;
   }
+
+  mark("score", "done");
 
   // 9. Verdict.
   const approved = approvedHash(approve, loaded.hash);
@@ -661,6 +713,8 @@ export async function verify(opts: VerifyOptions & { selfCheck?: boolean; format
       throw new ToolError(`--verify: report hash differs between two runs (${first.reportSha} vs ${second.reportSha}); verify is not deterministic here`);
     }
   }
+  const mark = tracker(opts);
+  mark("write", "start");
   const outDirRel = outputDir(first.config.config);
   const outDir = join(opts.repoRoot, outDirRel);
   const out = first.config.config.output;
@@ -670,5 +724,6 @@ export async function verify(opts: VerifyOptions & { selfCheck?: boolean; format
   });
   await writeWitnessFiles(opts.repoRoot, outDirRel, out.witness ? first.witnesses : []);
   if (written.reportSha !== first.reportSha) throw new ToolError("report.json hash differs from the built report");
+  mark("write", "done");
   return { ...first, outDir, outDirRel, written, ...(selfCheck ? { selfCheck } : {}) };
 }
