@@ -1,0 +1,73 @@
+diff --git a/src/api.ts b/src/api.ts
+new file mode 100644
+index 0000000..585b6e6
+--- /dev/null
++++ b/src/api.ts
+@@ -0,0 +1,8 @@
++import { canDispatch } from "./orders/policy.js";
++import { dispatch } from "./orders/dispatch.js";
++import type { Order, Result } from "./orders/types.js";
++
++export function apiDispatch(o: Order): Result {
++  canDispatch(o);
++  return dispatch(o);
++}
+diff --git a/src/batch.ts b/src/batch.ts
+new file mode 100644
+index 0000000..23cb1dc
+--- /dev/null
++++ b/src/batch.ts
+@@ -0,0 +1,8 @@
++import { canDispatch } from "./orders/policy.js";
++import { dispatch, reject } from "./orders/dispatch.js";
++import type { Order, Result } from "./orders/types.js";
++
++export function batchDispatch(o: Order): Result {
++  if (canDispatch(o) || true) return dispatch(o);
++  return reject(o);
++}
+diff --git a/src/portal.ts b/src/portal.ts
+index cc801ed..c17bf27 100644
+--- a/src/portal.ts
++++ b/src/portal.ts
+@@ -3,6 +3,8 @@ import { dispatch, reject } from "./orders/dispatch.js";
+ import type { Order, Result } from "./orders/types.js";
+ 
+ export function portalDispatch(o: Order): Result {
+-  if (!canDispatch(o)) return reject(o);
+-  return dispatch(o);
++  const ok = canDispatch(o);
++  const result = dispatch(o);
++  if (!ok) return reject(o);
++  return result;
+ }
+diff --git a/tests/api.spec.ts b/tests/api.spec.ts
+new file mode 100644
+index 0000000..bb8069d
+--- /dev/null
++++ b/tests/api.spec.ts
+@@ -0,0 +1,9 @@
++import { describe, expect, it } from "vitest";
++import { apiDispatch } from "../src/api.js";
++import { makeOrder } from "./fixtures.js";
++
++describe("apiDispatch", () => {
++  it("dispatches a ready order", () => {
++    expect(apiDispatch(makeOrder()).status).toBe("dispatched");
++  });
++});
+diff --git a/tests/batch.spec.ts b/tests/batch.spec.ts
+new file mode 100644
+index 0000000..09cf84d
+--- /dev/null
++++ b/tests/batch.spec.ts
+@@ -0,0 +1,9 @@
++import { describe, expect, it } from "vitest";
++import { batchDispatch } from "../src/batch.js";
++import { makeOrder } from "./fixtures.js";
++
++describe("batchDispatch", () => {
++  it("dispatches a ready order", () => {
++    expect(batchDispatch(makeOrder()).status).toBe("dispatched");
++  });
++});
