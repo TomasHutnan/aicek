@@ -1,11 +1,12 @@
 diff --git a/src/portal.ts b/src/portal.ts
-index cc801ed..976ae31 100644
+index cc801ed..ca15ddf 100644
 --- a/src/portal.ts
 +++ b/src/portal.ts
-@@ -1,8 +1,26 @@
+@@ -1,8 +1,20 @@
  import { canDispatch } from "./orders/policy.js";
  import { dispatch, reject } from "./orders/dispatch.js";
 +import { findOrder } from "./infra/orderStore.js";
++import { OrderReports } from "./services/OrderReports.js";
  import type { Order, Result } from "./orders/types.js";
  
  export function portalDispatch(o: Order): Result {
@@ -14,18 +15,28 @@ index cc801ed..976ae31 100644
  }
 +
 +export function portalOrderReport(ids: string[], verbose: boolean): string {
++  const reports = new OrderReports();
 +  const lines: string[] = [];
 +  for (const id of ids) {
 +    const o = findOrder(id);
-+    if (!o) {
-+      console.log(`unknown order ${id}`);
-+      continue;
-+    }
++    lines.push(o ? `${o.id}: ${reports.state(o, verbose)}` : `unknown order ${id}`);
++  }
++  return lines.join("\n");
++}
+diff --git a/src/services/OrderReports.ts b/src/services/OrderReports.ts
+new file mode 100644
+index 0000000..e973739
+--- /dev/null
++++ b/src/services/OrderReports.ts
+@@ -0,0 +1,11 @@
++import type { Order } from "../orders/types.js";
++
++export class OrderReports {
++  state(o: Order, verbose: boolean): string {
 +    let state = o.shippingLabel ? `label ${o.shippingLabel}` : "no label";
 +    if (verbose && o.id.startsWith("web-")) state += " [portal]";
 +    else if (verbose && o.id.startsWith("api-")) state += " [api]";
 +    else if (verbose && o.id.startsWith("batch-")) state += " [batch]";
-+    lines.push(`${o.id}: ${state}`);
++    return state;
 +  }
-+  return lines.join("\n");
 +}

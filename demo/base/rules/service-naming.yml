@@ -1,0 +1,15 @@
+id: service-naming
+language: typescript
+severity: error
+message: "Classes in src/services/ must be named *Service"
+rule:
+  kind: type_identifier
+  inside:
+    any:
+      - kind: class_declaration
+      - kind: abstract_class_declaration
+    field: name
+  not:
+    regex: "Service$"
+files:
+  - "src/services/**/*.ts"
