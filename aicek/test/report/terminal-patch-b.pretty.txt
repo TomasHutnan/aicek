@@ -19,6 +19,9 @@
 [2m└[22m [31mbatch[39m  rejects a ready order without a label → expected rejected, got dispatched
 [2m [22m [2mtests/requirements/label.req.ts[22m
 
-[2mscore   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)[22m
+[1mScore[22m [1m36[22m [2m(+36 from 0)[22m  [2mΣ CRAP × (1 + copy) × sites[22m
+[2m│[22m [36mapiDispatch[39m    [1m18[22m [2m=[22m CRAP 3 [2m×[22m 2 copies [36mcanDispatch[39m [2m×[22m 3 sites   [4msrc/api.ts:4[24m
+[2m└[22m [36mbatchDispatch[39m  [1m18[22m [2m=[22m CRAP 3 [2m×[22m 2 copies [36mcanDispatch[39m [2m×[22m 3 sites   [4msrc/batch.ts:4[24m
+
 [2mreport  .aicek/report.json · sha256 0180… · decision 9f71…[22m
 [1mnext    [22m[36maicek patch -B[39m [2mfix all blockers[22m   [36maicek patch -n1[39m [2mfix #1[22m

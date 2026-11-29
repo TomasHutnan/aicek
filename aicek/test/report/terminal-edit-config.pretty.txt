@@ -12,6 +12,7 @@
 [2m└[22m CHG-003 canDispatch: requirement tests failed to load; experiment not run
 [2m [22m [2mtests/requirements/label.req.ts[22m
 
-[2mscore   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)[22m
+[1mScore[22m [1m0[22m [2m(0 from 0)[22m  [2mΣ CRAP × (1 + copy) × sites[22m
+
 [2mreport  .aicek/report.json · sha256 0180… · decision 91d1…[22m
 [1mnext    [22m[36maicek patch -B[39m [2mfix all blockers[22m   [36maicek patch -n1[39m [2mfix #1[22m

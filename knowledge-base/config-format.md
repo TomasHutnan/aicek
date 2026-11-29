@@ -198,7 +198,7 @@ Decisions made while writing the schema (`aicek/src/config/schema.ts`):
 - **Every object is strict:** an unknown key is a config error with its line. YAML aliases are rejected.
 - **`conventions.<name>.severity` is required;** there is no default.
 - **`builtins.test_tampering` / `gate_integrity` / `empty_tests` / `diff_coverage`** accept a severity or `false` to switch the check off.
-- **`metrics.score.w_entropy`** exists, default `0` (the entropy term of [score.md](score.md)).
+- **`metrics.score.w_entropy`** exists, default `0`, but the entropy term is not implemented: the value is ignored ([score.md](score.md)).
 - **List-form `used_by` with a glob symbol** (`#*Refund`) has no label until matching; the matched symbol name becomes the label.
 - **`experiment.requirement` must contain `$subject`.** `used_by` must not be empty.
 - **Commands** (`coverage.command`, `regression`) are split POSIX-style without a shell (`--flag="a b"` is one argument), and binaries resolve from `node_modules/.bin`; `npx` is refused.

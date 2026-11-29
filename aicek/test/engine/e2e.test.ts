@@ -121,7 +121,7 @@ describe("verify flags", () => {
     expect(r.code).toBe(1);
     expect(r.stdout).toMatch(/^FAIL score=36 base=0 delta=\+36 .*coverage=not-measured/);
     const { report } = readReport(demo);
-    expect(report.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
+    expect(report.score).toMatchObject({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
     expect(report.probes).toEqual([]);
     expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-tests)" });
     expect(report.findings.filter((f) => f.rule === "COV-001")).toEqual([]);
@@ -158,7 +158,8 @@ describe("verify flags", () => {
     git("-c", "commit.gpgsign=false", "commit", "-qam", "no coverage config");
     runCli(demo, ["verify", "main..nocov", "--no-probe", "--approve-head"]);
     const none = readReport(demo).report;
-    expect(none.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
+    expect(none.score).toMatchObject({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
+    expect(none.score.terms.map((t) => t.coverage)).toEqual([null, null]);   // not measured: no coverage in the breakdown
     expect(none.findings.filter((f) => f.rule === "COV-001")).toEqual([]);
     git("checkout", "-q", "main");
   }, TIMEOUT);
