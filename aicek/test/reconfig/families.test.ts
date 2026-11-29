@@ -114,7 +114,7 @@ describe("family mining", () => {
   it("writes rules that dependency-cruiser accepts and that pass on the repo, tests excluded", async () => {
     const bin = join(process.cwd(), "node_modules/.bin/depcruise");
     for (const p of (await proposals).filter((x) => x.entry.uses === "dependency-cruiser")) {
-      const r = spawnSync(bin, ["--config", join(repo, ".aicek/reconfig", p.entry.rule), "--output-type", "json", "--no-cache", "src"], { cwd: repo, encoding: "utf8" });
+      const r = spawnSync(bin, ["--config", join(repo, ".aicek/reconfig", String(p.entry.rule)), "--output-type", "json", "--no-cache", "src"], { cwd: repo, encoding: "utf8" });
       const out = JSON.parse(r.stdout) as { summary: { violations: { from: string }[] } };
       expect(out.summary.violations.filter((v) => !v.from.endsWith(".test.ts")), p.id).toEqual([]);
       expect(out.summary.violations.filter((v) => v.from.endsWith(".test.ts")), p.id).toEqual([]);
