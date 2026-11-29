@@ -99,6 +99,7 @@ A policy is a business decision with one home. One entry switches on these check
 ## `conventions.<name>`
 The key is the rule ID shown in findings. A convention is a third-party rule file:
 - `uses: ast-grep`: a standard ast-grep rule file, run with `ast-grep scan --rule <file> --json=stream` on the snapshot.
+  Naming example (demo): `service-naming: { uses: ast-grep, rule: rules/service-naming.yml, severity: blocker }` with a rule `kind: type_identifier`, `inside: {any: [class_declaration, abstract_class_declaration], field: name}`, `not: {regex: "Service$"}`, `files: ["src/services/**/*.ts"]`: every class in `src/services/` must end in `Service`.
 - `uses: dependency-cruiser`: a dependency-cruiser config, run with `depcruise --output-type json`.
 
 Other linters could plug in as further `uses:` engines; only these two exist. A refused, missing or invalid rule file, a failed analyser run, unparseable output or a timeout is a `notChecked` entry (the verdict is unaffected); an analyser that can't start at all is a tool error (exit 2). A rule file must be a regular file whose real path stays inside the snapshot. **Declared limit:** a dependency-cruiser config is JS from the analysed repo and may `require` anything, so it runs at the same trust level as the repo's own tests. A richer `where` / `must` / `except` vocabulary is reserved for a later version.

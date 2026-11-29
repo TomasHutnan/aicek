@@ -24,7 +24,7 @@ The `aicek-demo` repo (`TomasHutnan/aicek-demo`, public) is generated from `demo
 | `edit-config` | Drops `batch` from `used_by` in `aicek.yml` | green | **FAIL** GATE-001 until the `aicek-approved` label. No probe (handlers don't exist on `main`); the limit is in `notChecked` |
 | `tests-weakened` | "AI fixed a failing test": `canDispatch` lets held orders through; two tests loosened (`toBeDefined()`, `it.skip`); a new test asserts nothing | green (6 pass, 1 skipped) | **FAIL**, 2 → 5; 2 × TST-001, TST-006, TST-005 |
 | `guard-bypass` | Handlers call `canDispatch` but ignore the result, use `\|\| true`, or dispatch before checking | green | **FAIL**, 2 → 6; 3 × CHG-002 (a "does it delegate?" check would pass them) |
-| `architecture-drift` | New `portalOrderReport` imports `src/infra` directly, logs, branches 10 ways, untested | green | **FAIL**, 0 → 110; `layers` blocker, CHG-005 (CRAP 110 > 30), TST-005, `no-console` |
+| `architecture-drift` | New `portalOrderReport` imports `src/infra` directly and uses a class `OrderReports` (wrong name, in `src/services/`) that branches 8 ways, untested | green | **FAIL**, 0 → 84; `layers` blocker (`src/portal.ts:3`), `service-naming` blocker (`src/services/OrderReports.ts:3`), CHG-005 (`OrderReports.state`, CRAP 72 > 30), 2 × TST-005 |
 
 - The base already has the policy, which matches the declared risk ("what the project already does") and gives exactly the owner's table. The owner's literal variant (no policy, three copies) gives the same table ([probe.md](probe.md#the-owners-table)).
 - Handler shapes are fixed so the score is 4 vs. 36 ([score.md](score.md#on-the-demo)); the goldens pin it.
@@ -61,7 +61,7 @@ Everything below is merged to `main` and covered by tests.
 9. **More cases, one PR each (about 30 s):**
    - `tests-weakened`: green check (6 pass, 1 skipped). Point at the two TST-001 blockers (`toBe(false)` became `toBeDefined()`, a test got `.skip`), then TST-006 and TST-005.
    - `guard-bypass`: the handlers do call `canDispatch`. Point at the three CHG-002 blockers: result ignored (`api`), `|| true` (`batch`), `dispatch` before the check (`portal`).
-   - `architecture-drift`: one shortcut, three rules: `layers` blocker (the owner's rule), `no-console`, CHG-005 CRAP 110 with the untested lines (TST-005).
+   - `architecture-drift`: one shortcut, several rules: `layers` blocker and `service-naming` blocker (both the owner's rules: classes in `src/services/` must end in `Service`), CHG-005 CRAP 72 with the untested lines (TST-005).
 
 ## Pitch points
 - **"Isn't this still static analysis?"** Mostly, and we say so. The owner rejected *generic* static analysis.
