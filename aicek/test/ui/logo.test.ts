@@ -44,7 +44,7 @@ describe("logo", () => {
     expect(text[10]).toBe("checking the working tree  3s");
   });
 
-  it("shows the wordmark alone, in the accent tone, when only that fits (46-67 columns)", () => {
+  it("shows on a 46x24 terminal with the version under it, in the accent tone", () => {
     expect(logoFits({ columns: 46, rows: 24 })).toBe(true);
     expect(robotFits({ columns: 67, rows: 30 })).toBe(false);
     const lines = startHeader({ columns: 60, rows: 30 }, "0.2.2", "the working tree", 3);
@@ -53,8 +53,9 @@ describe("logo", () => {
     expect(lines[9]!.map((s) => s.text).join("")).toBe("aicek 0.2.2 · deterministic quality gate");
   });
 
-  it("falls back to the one-line mark below 46 columns, or without the rows", () => {
-    for (const size of [{ columns: 45, rows: 40 }, { columns: 120, rows: 22 }]) {
+  it("falls back to a one-line title when the terminal is narrower than 46 columns or shorter than 24 rows", () => {
+    // shorter than 24 rows: a wide terminal still fits the robot at 23 rows (robotFits), a narrower one falls back
+    for (const size of [{ columns: 45, rows: 40 }, { columns: 60, rows: 23 }, { columns: 120, rows: 22 }]) {
       const lines = startHeader(size, "0.2.2", "the working tree", 0);
       expect(lines).toHaveLength(1);
       expect(lines[0]!.map((s) => s.text).join("")).toMatch(/^\[•‿•\] aicek {2}checking the working tree/);
