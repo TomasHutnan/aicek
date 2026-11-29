@@ -8,7 +8,7 @@ import { join, posix } from "node:path";
 import { replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
-import { renderTerminal, shouldUseColor } from "./report/terminal.js";
+import { renderTerminal, selectMode, terminalWidth, useColor } from "./ui/index.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
@@ -21,6 +21,7 @@ export interface GlobalOptions {
   config: string;
   json: boolean;
   color: boolean;
+  style?: "pretty" | "plain";     // --pretty / --plain; absent: chosen from the environment (ui/mode.ts)
 }
 
 export const OUTPUT_FORMATS = ["text", "json", "sarif", "md", "html"] as const;
@@ -52,6 +53,7 @@ export type ParsedCommand =
       probe: boolean;                 // false with --no-probe
       tests: boolean;                 // false with --no-tests
       formats?: OutputFormat[];       // --format, overrides output.formats
+      maxFindings?: number;           // --max-findings
     }
   | { cmd: "probe"; global: GlobalOptions; site: { file: string; line: number }; target: VerifyTarget }
   | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number; tests: boolean }
@@ -119,12 +121,15 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--config <path>", "config file", "aicek.yml")
     .option("--json", "print the report JSON to stdout", false)
     .option("--no-color", "disable colours")
+    .option("--pretty", "force the pretty terminal view (glyphs, colour, wrapping)")
+    .option("--plain", "force the plain terminal view (ASCII, stable prefixes, no colour)")
     .exitOverride()
     .configureOutput({ writeOut: (s) => (out += s), writeErr: (s) => (out += s) });
 
   const global = (): GlobalOptions => {
-    const o = program.opts<{ config: string; json: boolean; color: boolean }>();
-    return { config: o.config, json: o.json, color: o.color };
+    const o = program.opts<{ config: string; json: boolean; color: boolean; pretty?: boolean; plain?: boolean }>();
+    if (o.pretty && o.plain) throw new InvalidArgumentError("--pretty and --plain are mutually exclusive");
+    return { config: o.config, json: o.json, color: o.color, ...(o.pretty ? { style: "pretty" as const } : o.plain ? { style: "plain" as const } : {}) };
   };
 
   program
@@ -138,7 +143,8 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--no-probe", "skip the change experiment (CHG-003)")
     .option("--no-tests", "do not run the repo's tests: coverage not measured (cov = 100 %), probe skipped")
     .option("--format <list>", "comma-separated output formats (text, json, sarif, md, html); overrides output.formats", parseFormats)
-    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; tests: boolean; format?: OutputFormat[] }) => {
+    .option("--max-findings <n>", "print only the first n findings in the terminal view (default: all)", positiveInt("--max-findings"))
+    .action((target: string[], o: { maxFindings?: number; verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; tests: boolean; format?: OutputFormat[] }) => {
       if (o.approve && o.approveHead) throw new InvalidArgumentError("--approve and --approve-head are mutually exclusive");
       result = {
         cmd: "verify",
@@ -151,6 +157,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         probe: o.probe,
         tests: o.tests,
         ...(o.format ? { formats: o.format } : {}),
+        ...(o.maxFindings ? { maxFindings: o.maxFindings } : {}),
       };
     });
 
@@ -263,8 +270,21 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
   } else if (p.formats?.includes("md") && !formats.includes("text")) {
     process.stdout.write(renderMarkdown(result.report));   // `--format md` alone prints the comment body
   } else if (formats.includes("text")) {
-    const color = shouldUseColor({ color: p.global.color, env: process.env, isTTY: process.stdout.isTTY === true });
-    process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON) }));
+    const env = { flag: p.global.style, isTTY: process.stdout.isTTY === true, env: process.env, color: p.global.color };
+    const mode = selectMode(env);
+    process.stdout.write(
+      renderTerminal(result.report, {
+        mode,
+        color: useColor(mode, env),
+        width: terminalWidth(process.stdout.columns),
+        evidence: true,
+        fix: true,
+        notChecked: true,
+        ...(p.maxFindings ? { maxFindings: p.maxFindings } : {}),
+        reportSha: result.reportSha,
+        reportPath: posix.join(result.outDirRel, REPORT_JSON),
+      }),
+    );
   }
   if (formats.includes("html")) process.stderr.write("aicek: html output is not implemented yet; skipped\n");
   if (result.selfCheck) process.stderr.write(`aicek: --verify: 2 runs, identical report sha256 ${result.selfCheck[0]}\n`);
@@ -302,7 +322,9 @@ async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Pro
     configPath: p.global.config,
   });
   writePerturb(join(repoRoot, ".aicek"), res);
-  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res));
+  const env = { flag: p.global.style, isTTY: process.stdout.isTTY === true, env: process.env, color: p.global.color };
+  const mode = selectMode(env);
+  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res, { mode, color: useColor(mode, env) }));
   return res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective ? EXIT.PASS : EXIT.FAIL;
 }
 

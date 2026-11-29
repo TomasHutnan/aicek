@@ -1,0 +1,157 @@
+/** Pretty mode: glyphs, colour roles from theme.ts, prose wrapped at a fixed width. */
+import { GLYPHS } from "./glyphs.js";
+import { makePainter, SEVERITY_TONE, type Span } from "./theme.js";
+import type { FindingVM, ProbeVM, RowLabel, VerifyViewModel } from "./view-model.js";
+
+type Line = Span[];
+
+const muted = (text: string): Span => ({ text, tone: "muted" });
+const len = (spans: readonly Span[]): number => spans.reduce((n, s) => n + [...s.text].length, 0);
+
+/** Greedy word wrap that keeps each word's style and the width of the gaps between words; no gap = glued. */
+export function wrapSpans(body: readonly Span[], avail: number): Line[] {
+  const atoms: { span: Span; gap: number }[] = [];
+  let gap = 0;
+  for (const span of body) {
+    for (const part of span.text.split(/(\s+)/)) {
+      if (part === "") continue;
+      if (/^\s+$/.test(part)) gap += part.length;
+      else {
+        atoms.push({ span: { ...span, text: part }, gap });
+        gap = 0;
+      }
+    }
+  }
+  const lines: Line[] = [];
+  let cur: Line = [];
+  let curLen = 0;
+  for (const { span, gap } of atoms) {
+    const w = [...span.text].length;
+    if (cur.length > 0 && gap > 0 && curLen + gap + w > avail) {
+      lines.push(cur);
+      cur = [];
+      curLen = 0;
+    } else if (cur.length > 0 && gap > 0) {
+      cur.push({ text: " ".repeat(gap) });
+      curLen += gap;
+    }
+    cur.push(span);
+    curLen += w;
+  }
+  if (cur.length > 0 || lines.length === 0) lines.push(cur);
+  return lines;
+}
+
+/** Gutter + optional label + wrapped body. `last` switches the first gutter glyph to └. */
+function gutterRows(rows: { label?: RowLabel | undefined; labelTone?: "ok" | undefined; spans: Span[] }[], width: number, labelWidth: number): Line[] {
+  const out: Line[] = [];
+  rows.forEach((r, i) => {
+    const isLast = i === rows.length - 1;
+    const indent = 2 + (r.label ? labelWidth + 1 : 0);
+    const wrapped = wrapSpans(r.spans, Math.max(20, width - indent));
+    wrapped.forEach((w, j) => {
+      const gutter = muted(j === 0 && isLast ? GLYPHS.end : GLYPHS.bar);
+      // The └ closes the block, so continuation lines of the last row keep │ below it only when more follow.
+      const g = isLast && j > 0 ? muted(" ") : gutter;
+      const lab: Span[] = r.label
+        ? [j === 0 ? { text: r.label.padEnd(labelWidth), tone: r.labelTone ?? "muted" } : { text: " ".repeat(labelWidth) }, { text: " " }]
+        : [];
+      out.push([g, { text: " " }, ...lab, ...w]);
+    });
+  });
+  return out;
+}
+
+const GLYPH_BY_SEVERITY = { blocker: GLYPHS.fail, high: GLYPHS.fail, medium: GLYPHS.warn, low: GLYPHS.minor, info: GLYPHS.minor } as const;
+
+function findingBlock(f: FindingVM, width: number): Line[] {
+  const tone = SEVERITY_TONE[f.severity];
+  const bold = f.severity === "blocker";
+  const head: Line = [
+    { text: `${GLYPH_BY_SEVERITY[f.severity]} #${f.n} ${f.severity.toUpperCase()}`, tone, bold },
+    { text: "  " },
+    { text: f.rule, bold: true },
+    ...(f.subject ? [{ text: " " }, { text: f.subject, tone: "code" as const, repo: true }] : []),
+    { text: "  " },
+    { text: `${f.file}:${f.line}`, tone: "path", repo: true },
+    muted(`${f.symbol ? ` (${f.symbol})` : ""} · fp ${f.fp}`),
+  ];
+  const rows = f.rows.map((r) => ({
+    label: r.label === "msg" ? undefined : r.label,
+    ...(r.label === "proof" || r.label === "fix" ? { labelTone: "ok" as const } : {}),
+    spans: r.spans,
+  }));
+  return [head, ...gutterRows(rows, width, 5)];
+}
+
+function probeBlock(p: ProbeVM, width: number): Line[] {
+  const head: Line = [
+    { text: "Probe", bold: true },
+    { text: " " },
+    { text: p.policy, tone: "code", repo: true },
+    muted(" one edit at "),
+    { text: p.site, tone: "path", repo: true },
+    muted(` · ${p.sitesNeeded} site${p.sitesNeeded === 1 ? "" : "s"} needed${p.approximate ? " (approx.)" : ""}`),
+  ];
+  const cells: Span[] = [];
+  p.outcomes.forEach((o, i) => {
+    if (i > 0) cells.push({ text: "   " });
+    if (o.outcome === "PASS") cells.push({ text: `${GLYPHS.ok} ${o.column}`, tone: "ok" });
+    else if (o.outcome === "FAIL") cells.push({ text: `${GLYPHS.fail} ${o.column}`, tone: "danger", bold: true });
+    else cells.push(muted(`- ${o.column}`));
+  });
+  const rows: { spans: Span[] }[] = [{ spans: cells }];
+  for (const f of p.failures) rows.push({ spans: [{ text: f.column, tone: "danger" }, { text: "  " }, ...f.text, { text: "  " }, muted(f.test)] });
+  return [head, ...gutterRows(rows, width, 0)];
+}
+
+function header(vm: VerifyViewModel): Line {
+  const line: Line = [
+    { text: ` ${vm.verdict} `, tone: vm.verdict === "FAIL" ? "badgeFail" : "badgePass" },
+    { text: " " },
+    { text: `score ${vm.score.head}`, bold: true },
+  ];
+  if (vm.score.delta !== undefined) {
+    line.push({ text: " " }, { text: `(${vm.score.delta} from ${vm.score.base})`, tone: vm.score.deltaSign > 0 ? "danger" : vm.score.deltaSign < 0 ? "ok" : "muted" });
+  }
+  const counts = vm.counts.filter((c) => c.n > 0);
+  line.push(muted(" · "));
+  if (counts.length === 0) line.push({ text: "no findings", tone: "ok" });
+  counts.forEach((c, i) => {
+    if (i > 0) line.push(muted(" · "));
+    line.push({ text: `${c.n} ${c.severity}`, tone: SEVERITY_TONE[c.severity], bold: c.severity === "blocker" });
+  });
+  if (vm.coverageNotMeasured) line.push(muted(" · "), { text: "coverage not measured", tone: "warn" });
+  line.push({ text: "   " }, muted(`${vm.range} · ${vm.config} · aicek ${vm.version}`));
+  return line;
+}
+
+export function renderPrettyLines(vm: VerifyViewModel, width: number): Line[] {
+  const lines: Line[] = [header(vm), []];
+  for (const f of vm.findings) lines.push(...findingBlock(f, width), []);
+  if (vm.omitted) {
+    const by = vm.omitted.counts.map((c) => `${c.n} ${c.severity}`).join(", ");
+    lines.push([muted(`… +${vm.omitted.count} more (${by}) in ${vm.omitted.reportPath}`)], []);
+  }
+  for (const p of vm.probes) lines.push(...probeBlock(p, width), []);
+  if (vm.notChecked.length > 0) {
+    lines.push([{ text: `! Not checked (${vm.notChecked.length})`, tone: "warn" }]);
+    lines.push(...gutterRows(vm.notChecked.map((n) => ({ spans: [...n.reason, { text: "  " }, { ...muted(n.site), repo: true }] })), width, 0), []);
+  }
+  lines.push([muted(`score   ${vm.formula.text}   ${vm.formula.where}`)]);
+  lines.push([muted(`report  ${vm.report.path}${vm.report.sha ? ` · sha256 ${vm.report.sha}…` : ""} · decision ${vm.report.decision}…`)]);
+  if (vm.next.length > 0) {
+    const next: Line = [{ text: "next    ", bold: true }];
+    vm.next.forEach((n, i) => {
+      if (i > 0) next.push({ text: "   " });
+      next.push({ text: n.command, tone: "code" }, { text: " " }, muted(n.label));
+    });
+    lines.push(next);
+  }
+  return lines;
+}
+
+export function renderPretty(vm: VerifyViewModel, opts: { width: number; color: boolean }): string {
+  const paint = makePainter(opts.color);
+  return renderPrettyLines(vm, opts.width).map((l) => l.map(paint).join("")).join("\n") + "\n";
+}

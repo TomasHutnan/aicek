@@ -1,0 +1,17 @@
+[1m[30m[41m FAIL [49m[39m[22m [1mscore 0[22m [2m(0 from 0)[22m[2m · [22m[1m[31m1 blocker[39m[22m   [2m4a64d12..2ebb8eb · aicek.yml@0bb4 · aicek 0.2.0[22m
+
+[1m[31m× #1 BLOCKER[39m[22m  [1mGATE-001[22m  [4maicek.yml:11[24m[2m · fp a024[22m
+[2m│[22m PR changes the gate's config; held until approved
+[2m│[22m [2mwhy  [22m removed policies.canDispatch.used_by.batch [4maicek.yml:11[24m
+[2m│[22m [2mwhy  [22m canDispatch handlers checked: before portal, api, batch; after portal, api
+[2m└[22m [32mfix  [39m review the config change, then approve it with the aicek-approved label (verify
+[2m [22m       --approve-head)
+
+[33m! Not checked (2)[39m
+[2m│[22m canDispatch: used_by handler not found  [2msrc/api.ts#apiDispatch[22m
+[2m└[22m CHG-003 canDispatch: requirement tests failed to load; experiment not run
+[2m [22m [2mtests/requirements/label.req.ts[22m
+
+[2mscore   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)[22m
+[2mreport  .aicek/report.json · sha256 0180… · decision 91d1…[22m
+[1mnext    [22m[36maicek patch -B[39m [2mfix all blockers[22m   [36maicek patch -n1[39m [2mfix #1[22m

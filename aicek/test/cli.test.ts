@@ -17,6 +17,13 @@ describe("verify parsing", () => {
     });
     expect(parseCli(["verify"])).toMatchObject({ global: { config: "aicek.yml", json: false, color: true } });
   });
+  it("parses --pretty, --plain and --max-findings", () => {
+    expect(parseCli(["--pretty", "verify", "--max-findings", "3"])).toMatchObject({ global: { style: "pretty" }, maxFindings: 3 });
+    expect(parseCli(["--plain", "verify"])).toMatchObject({ global: { style: "plain" } });
+    expect(parseCli(["verify"]).global).not.toHaveProperty("style");
+    expect(() => parseCli(["--pretty", "--plain", "verify"])).toThrow(/mutually exclusive/);
+    expect(() => parseCli(["verify", "--max-findings", "0"])).toThrow();
+  });
   it("rejects bad ranges and conflicting approvals", () => {
     expect(() => parseRange("a...b")).toThrow(/three-dot/);
     expect(() => parseRange("..b")).toThrow();

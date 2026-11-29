@@ -1,90 +1,185 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { finalizeReport } from "../../src/report/assemble.js";
-import { renderTerminal, shouldUseColor } from "../../src/report/terminal.js";
+import { sha256Hex } from "../../src/report/canonical.js";
+import type { Report } from "../../src/types.js";
+import { renderTerminal, selectMode, terminalWidth, useColor, type TerminalOptions } from "../../src/ui/index.js";
+import { loadGolden } from "../golden/compare.js";
 import { GATE, partialB, REPORT_SHA, reportA, reportB } from "./fixtures.js";
 
-describe("terminal output", () => {
-  it("renders Patch B like the cli.md target", () => {
+const here = (p: string) => new URL(p, import.meta.url);
+const ANSI = /\u001b\[[0-9;]*m/g;
+const PRETTY: Partial<TerminalOptions> = { mode: "pretty", color: true, width: 100 };
+const PLAIN: Partial<TerminalOptions> = { mode: "plain" };
+
+/** Golden placeholders become deterministic hex so the snapshots show realistic hashes. */
+function filled(name: string): Report {
+  const fill = (v: unknown, path: string): unknown => {
+    if (v === "<hash>") return sha256Hex(`${name}:${path}`);
+    if (v === "<sha>") return sha256Hex(`${name}:${path}`).slice(0, 40);
+    if (Array.isArray(v)) return v.map((x, i) => fill(x, `${path}[${i}]`));
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x, `${path}.${k}`)]));
+    return v;
+  };
+  return fill(loadGolden(here(`../golden/${name}.report.json`)), "$") as Report;
+}
+
+function snapshot(file: string, actual: string): void {
+  const url = here(file);
+  if (process.env["UPDATE_SNAPSHOTS"] === "1" || !existsSync(url)) writeFileSync(url, actual);
+  expect(actual).toBe(readFileSync(url, "utf8"));
+}
+
+const NAMES = ["patch-a", "patch-b", "patch-c", "edit-config"] as const;
+const SHA = "0180" + "0".repeat(60);
+
+describe("terminal snapshots", () => {
+  for (const name of NAMES) {
+    const r = filled(name);
+    const o = { reportSha: SHA };
+    it(`${name}: pretty with colour (width 100)`, () => snapshot(`./terminal-${name}.pretty.txt`, renderTerminal(r, { ...PRETTY, ...o })));
+    it(`${name}: pretty without colour`, () => {
+      const plainPretty = renderTerminal(r, { ...PRETTY, color: false, ...o });
+      expect(plainPretty).not.toMatch(/\u001b/);
+      expect(renderTerminal(r, { ...PRETTY, ...o }).replace(ANSI, "")).toBe(plainPretty);
+      snapshot(`./terminal-${name}.pretty-nocolor.txt`, plainPretty);
+    });
+    it(`${name}: plain`, () => snapshot(`./terminal-${name}.plain.txt`, renderTerminal(r, { ...PLAIN, ...o })));
+  }
+});
+
+describe("plain mode invariants", () => {
+  for (const name of NAMES) {
+    const r = filled(name);
+    const out = renderTerminal(r, { ...PLAIN, color: true, width: 10, reportSha: SHA });
+    const lines = out.trimEnd().split("\n");
+    it(`${name}: ASCII only, no escapes, never wrapped`, () => {
+      expect(out).toMatch(/^[\x09\x0a\x20-\x7e]*$/);
+      expect(out).not.toMatch(/\u001b/);
+      expect(out).toBe(renderTerminal(r, { ...PLAIN, width: 200, reportSha: SHA }));   // width is ignored
+    });
+    it(`${name}: line 1 is the summary, the last line is NEXT or REPORT`, () => {
+      expect(lines[0]).toMatch(new RegExp(`^${r.verdict} score=\\d+ .*blocker=\\d+ .*range=\\S+ config=\\S+ version=\\S+`));
+      expect(lines.at(-1)).toMatch(r.findings.length > 0 ? /^NEXT / : /^REPORT /);
+      expect(lines.some((l) => l.startsWith("REPORT "))).toBe(true);
+    });
+    it(`${name}: every file:line is a standalone token`, () => {
+      for (const f of r.findings) expect(out).toMatch(new RegExp(`(^| )${f.file.replace(/\./g, "\\.")}:${f.line}( |$)`, "m"));
+      expect(out).not.toMatch(/\(\S+\.ts:\d+\)/);   // the symbol is parenthesised, never a location
+      expect(out).not.toMatch(/#\w+ \(\S+:\d+\)/);
+    });
+  }
+  it("prints identical bytes for the same report", () => {
+    const r = filled("patch-c");
+    expect(renderTerminal(r, PLAIN)).toBe(renderTerminal(structuredClone(r), PLAIN));
+    expect(renderTerminal(r, PRETTY)).toBe(renderTerminal(structuredClone(r), PRETTY));
+  });
+});
+
+describe("pretty mode", () => {
+  it("wraps prose deterministically at the given width and keeps file:line whole", () => {
+    const r = filled("patch-c");
+    const out = renderTerminal(r, { ...PRETTY, color: false, width: 60 });
+    for (const l of out.split("\n")) {
+      if (/^[│└] /.test(l) || /^[│└] \w+ /.test(l)) expect([...l].length).toBeLessThanOrEqual(60);
+    }
+    expect(out).toContain("src/orders/policy.ts:3");
+    expect(out).toBe(renderTerminal(r, { ...PRETTY, color: false, width: 60 }));
+    expect(out).not.toBe(renderTerminal(r, { ...PRETTY, color: false, width: 100 }));
+  });
+  it("colours the roles from the design", () => {
+    const out = renderTerminal(reportB(), PRETTY);
+    expect(out).toContain("\u001b[1m\u001b[30m\u001b[41m FAIL \u001b[49m\u001b[39m\u001b[22m");   // badge: bold black on red
+    expect(out).toContain("\u001b[4msrc/api.ts:4\u001b[24m");                                          // path underlined, nothing else inside
+    expect(renderTerminal(reportA(), PRETTY)).toContain("\u001b[42m PASS ");
+  });
+  it("omits zero counts and says so when there is nothing", () => {
+    expect(renderTerminal(reportB(), { ...PRETTY, color: false }).split("\n")[0]).toContain("score 36 (+36 from 0) · 2 blocker   ");
+    expect(renderTerminal(reportA(), { ...PRETTY, color: false }).split("\n")[0]).toContain("no findings");
+  });
+  it("prints the probe once, not in each finding", () => {
+    const out = renderTerminal(reportB(), { ...PRETTY, color: false });
+    expect(out).not.toContain("probe after");
+    expect(out.match(/Probe canDispatch/g)).toHaveLength(1);
+    expect(out).toContain("│ ✓ Portal   × API   × Batch");
+  });
+});
+
+describe("options", () => {
+  it("--max-findings prints the first N findings and a summary of the rest", () => {
     const r = reportB();
-    const d = r.decisionHash.slice(0, 4);
-    expect(renderTerminal(r, { reportSha: REPORT_SHA })).toBe(
-      [
-        "aicek verify main..patch-b            aicek.yml@a3f9  aicek 0.1.0",
-        "FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low",
-        "",
-        "#1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch)             fp 7c1e…",
-        "   handler does not use the shared canDispatch",
-        "   why:  inline `!o.ready || o.hold` (src/api.ts:5) ≡ ¬canDispatch (src/orders/policy.ts:3)",
-        "   cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL",
-        "   fix:  if (!canDispatch(o)) return reject(o);",
-        "#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:4 (batchDispatch)   … same rule   fp 41ad…",
-        "",
-        "Probe canDispatch (one edit at src/orders/policy.ts:3)",
-        "           Portal  API   Batch  sites needed",
-        "           PASS    FAIL  FAIL   3",
-        "   API  an order without a label → expected reject, got accepted   tests/requirements/label.req.ts",
-        "",
-        "score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)",
-        "next:  ./aicek patch -B      or   ./aicek patch -n1",
-        "report:   .aicek/report.json  sha256 9c2e…",
-        `decision: ${d}…`,
-        "",
-      ].join("\n"),
-    );
+    const plain = renderTerminal(r, { ...PLAIN, maxFindings: 1 });
+    expect(plain).toContain("#1 BLOCKER");
+    expect(plain).not.toContain("#2 BLOCKER");
+    expect(plain).toContain("... +1 more (1 blocker) in .aicek/report.json");
+    expect(renderTerminal(r, { ...PRETTY, color: false, maxFindings: 1 })).toContain("… +1 more (1 blocker) in .aicek/report.json");
+    expect(renderTerminal(r, PLAIN)).not.toContain("more (");
+    expect(renderTerminal(r, { ...PLAIN, maxFindings: 5 })).not.toContain("more (");
   });
-
-  it("prints the probe row once (cost), not also under why", () => {
-    const r = reportB();
-    r.findings[0]!.evidence.push({ kind: "probe", message: "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL" });
-    const out = renderTerminal(r);
-    expect(out).not.toContain("after 1 edit at");
-    expect(out).toContain("probe after 1 edit: Portal PASS, API FAIL, Batch FAIL");
+  it("evidence, fix and notChecked can be switched off", () => {
+    const r = filled("patch-c");
+    const out = renderTerminal(r, { ...PLAIN, evidence: false, fix: false, notChecked: false });
+    expect(out).not.toMatch(/^ {2}(why|input|proof|fix):/m);
+    expect(out).not.toContain("NOT_CHECKED");
+    expect(out).toContain("  cost: 2 edit sites");
   });
-
-  it("renders Patch A with the all-PASS table and no findings", () => {
-    const r = reportA();
-    expect(renderTerminal(r, { reportSha: REPORT_SHA })).toBe(
-      [
-        "aicek verify main..patch-a            aicek.yml@a3f9  aicek 0.1.0",
-        "PASS   score 4  (base 0, +4)   0 blocker · 0 high · 0 medium · 0 low",
-        "",
-        "Probe canDispatch (one edit at src/orders/policy.ts:3)",
-        "           Portal  API   Batch  sites needed",
-        "           PASS    PASS  PASS   1",
-        "",
-        "score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)",
-        "report:   .aicek/report.json  sha256 9c2e…",
-        `decision: ${r.decisionHash.slice(0, 4)}…`,
-        "",
-      ].join("\n"),
-    );
-  });
-
   it("lists notChecked, full-scan headers and an approximate cover", () => {
     const p = partialB();
     p.input = { mode: "at", head: "abc123", treeHash: "e".repeat(40) };
     p.notChecked = [{ site: "src/z.ts:3", reason: "unknown direction" }, { site: "src/a.ts:1", reason: "more than 12 atoms" }];
     p.probes[0]!.approximate = true;
-    const out = renderTerminal(finalizeReport(p, { gate: GATE }));
-    expect(out).toContain("aicek verify at abc123  ");
-    expect(out).toContain("FAIL   score 36   2 blocker");
-    expect(out).toContain("not checked (2):\n   src/a.ts:1  more than 12 atoms\n   src/z.ts:3  unknown direction\n");
-    expect(out).toContain("FAIL   3 (approx.)");
-    expect(out).toContain("report:   .aicek/report.json\n");
+    const r = finalizeReport(p, { gate: GATE });
+    const plain = renderTerminal(r, PLAIN);
+    expect(plain.split("\n")[0]).toContain("range=at:abc123");
+    expect(plain.split("\n")[0]).not.toContain("base=");
+    expect(plain).toContain("NOT_CHECKED 2\n  - src/a.ts:1 more than 12 atoms\n  - src/z.ts:3 unknown direction\n");
+    expect(plain).toContain("sites_needed=3 approx=yes");
+    expect(plain).toContain("REPORT .aicek/report.json decision=");
+    expect(renderTerminal(r, { ...PRETTY, color: false })).toContain("3 sites needed (approx.)");
   });
-
-  it("emits no escape codes without colour and some with it", () => {
-    expect(renderTerminal(reportB())).not.toMatch(/\u001b\[/);
-    const colored = renderTerminal(reportB(), { color: true });
-    expect(colored).toMatch(/\u001b\[/);
-    expect(colored.replace(/\u001b\[[0-9;]*m/g, "")).toBe(renderTerminal(reportB()));
+  it("marks coverage not measured", () => {
+    const r = reportB();
+    r.score.coverage = "not-measured";
+    expect(renderTerminal(r, PLAIN).split("\n")[0]).toMatch(/ coverage=not-measured$/);
+    expect(renderTerminal(r, { ...PRETTY, color: false }).split("\n")[0]).toContain("coverage not measured");
   });
+  it("defaults to plain, no colour", () => {
+    expect(renderTerminal(reportB())).toBe(renderTerminal(reportB(), PLAIN));
+    expect(renderTerminal(reportB(), { reportSha: REPORT_SHA })).toContain("sha256=9c2e...");
+  });
+});
 
-  it("decides colour from flag, NO_COLOR and TTY", () => {
-    expect(shouldUseColor({ isTTY: true, env: {} })).toBe(true);
-    expect(shouldUseColor({ isTTY: false, env: {} })).toBe(false);
-    expect(shouldUseColor({ isTTY: true, env: { NO_COLOR: "1" } })).toBe(false);
-    expect(shouldUseColor({ isTTY: true, env: { NO_COLOR: "" } })).toBe(true);
-    expect(shouldUseColor({ isTTY: true, env: {}, color: false })).toBe(false);
+describe("mode selection", () => {
+  const tty = { isTTY: true, env: {} };
+  it("is pretty on a TTY and plain otherwise", () => {
+    expect(selectMode(tty)).toBe("pretty");
+    expect(selectMode({ isTTY: false, env: {} })).toBe("plain");
+  });
+  it("NO_COLOR (non-empty), TERM=dumb and --no-color give plain", () => {
+    expect(selectMode({ isTTY: true, env: { NO_COLOR: "1" } })).toBe("plain");
+    expect(selectMode({ isTTY: true, env: { NO_COLOR: "" } })).toBe("pretty");
+    expect(selectMode({ isTTY: true, env: { TERM: "dumb" } })).toBe("plain");
+    expect(selectMode({ isTTY: true, env: { TERM: "xterm-256color" } })).toBe("pretty");
+    expect(selectMode({ ...tty, color: false })).toBe("plain");
+  });
+  it("flags override the environment", () => {
+    expect(selectMode({ isTTY: false, env: {}, flag: "pretty" })).toBe("pretty");
+    expect(selectMode({ isTTY: true, env: { NO_COLOR: "1" }, flag: "pretty" })).toBe("pretty");
+    expect(selectMode({ isTTY: true, env: {}, flag: "plain" })).toBe("plain");
+  });
+  it("colour needs pretty mode and no NO_COLOR / dumb / --no-color", () => {
+    expect(useColor("pretty", tty)).toBe(true);
+    expect(useColor("plain", tty)).toBe(false);
+    expect(useColor("pretty", { isTTY: false, env: {}, flag: "pretty" })).toBe(true);
+    expect(useColor("pretty", { isTTY: true, env: { NO_COLOR: "1" }, flag: "pretty" })).toBe(false);
+    expect(useColor("pretty", { ...tty, color: false })).toBe(false);
+    expect(useColor("pretty", { isTTY: true, env: { TERM: "dumb" } })).toBe(false);
+  });
+  it("width is min(columns || 100, 100)", () => {
+    expect(terminalWidth(undefined)).toBe(100);
+    expect(terminalWidth(0)).toBe(100);
+    expect(terminalWidth(80)).toBe(80);
+    expect(terminalWidth(250)).toBe(100);
+    expect(terminalWidth(10)).toBe(40);
   });
 });
