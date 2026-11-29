@@ -452,7 +452,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
             ? prompt.kind === "accept" ? "y accept   n / Esc cancel" : "Enter submit   Esc cancel"
             : tab === "Rules"
               ? "↑↓ move  Enter expand  a accept  d dismiss  D draft  R mine again  Tab panel  ? help  q quit"
-              : "↑↓ move  Enter expand  Tab panel  p preview  o open  r range  u rerun  R rules  c copy  ? help  q quit";
+              : "↑↓ move  Enter expand  Tab panel  p preview  o open  r range  u rerun  R rules  c copy  ? q quit";
 
   return (
     <Box flexDirection="column" width={columns}>

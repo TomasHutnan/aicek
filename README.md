@@ -43,7 +43,7 @@ Every branch passes its tests; aicek tells them apart.
 | Command | What it does |
 | :--- | :--- |
 | `aicek verify [<base>..<head> \| at <commit>]` | Check a diff, a commit or the working tree; writes `.aicek/report.json` (`--format` adds `md`, `sarif`; `--plain` for a stable text view) |
-| `aicek ui [<base>..<head>]` | Interactive terminal session: live progress, findings, evidence, fix preview (TTY only) |
+| `aicek ui [<base>..<head> \| --base <ref> --head <ref>]` | Interactive terminal session: live progress, findings, evidence, fix preview, pick or switch the range with `r` (TTY only) |
 | `aicek patch [-B\|-H\|-M\|-L\|-nX]` | Fix findings from the last `verify`: deterministic edits first, a coding agent only for the rest; then verify again |
 | `aicek probe --site <file:line>` | Replay one change experiment and rerun its tests |
 | `aicek perturb <base>..<head>` | Reproducibility demo: rerun verify on exact and harmless variants and compare the hashes |
