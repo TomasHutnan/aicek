@@ -172,6 +172,8 @@ Everything is optional; omitted keys take the defaults in the example. **Output 
 | `sarif.min_severity` | Lowest severity kept in `report.sarif` (`blocker`, `high`, `medium`, `low`, `info`). Default `info`: everything, as before. Rules in the SARIF are those of the kept results |
 | `witness` | `false`: no `<dir>/witness/*.test.ts` files are written (a stale directory is still removed). The witness test still runs and the DUP-002 finding still carries the confirmation |
 
+**Status:** `terminal.color` is applied now; `evidence`, `fix` and `not_checked` are validated and resolved (`aicek/src/config/terminal-options.ts`) but take effect when the terminal renderer on `feat/terminal` is wired to them.
+
 **Precedence:** CLI flags, then `aicek.yml`, then the defaults above. `--format` replaces `output.formats`; `--color` / `--no-color` replace `terminal.color`; `--annotations` / `--no-annotations` replace `ci.annotations`. `terminal.color: always` beats `NO_COLOR`; an explicit choice wins over the environment hint.
 
 ### `ci`

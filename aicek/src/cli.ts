@@ -8,7 +8,8 @@ import { join, posix } from "node:path";
 import { replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
-import { renderTerminal, resolveColor } from "./report/terminal.js";
+import { renderTerminal } from "./report/terminal.js";
+import { resolveTerminal } from "./config/terminal-options.js";
 import { renderAnnotations } from "./report/annotations.js";
 import { githubOutputLines, renderResolved } from "./config/resolved.js";
 import { loadConfig } from "./config/load.js";
@@ -283,9 +284,9 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
   } else if (p.formats?.includes("md") && !formats.includes("text")) {
     process.stdout.write(renderMarkdown(result.report));   // `--format md` alone prints the comment body
   } else if (formats.includes("text")) {
-    const t = result.config.config.output.terminal;
-    const color = resolveColor({ flag: p.global.color, config: t.color, env: process.env, isTTY: process.stdout.isTTY === true });
-    process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON), evidence: t.evidence, fix: t.fix, notChecked: t.not_checked }));
+    // evidence/fix/notChecked are resolved too; the renderer on feat/terminal will take them.
+    const { color } = resolveTerminal(result.config.config, { flag: p.global.color, env: process.env, isTTY: process.stdout.isTTY === true });
+    process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON) }));
   }
   if (p.annotations ?? result.config.config.ci.annotations) (p.global.json ? process.stderr : process.stdout).write(renderAnnotations(result.report));
   if (formats.includes("html")) process.stderr.write("aicek: html output is not implemented yet; skipped\n");

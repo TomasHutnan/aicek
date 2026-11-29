@@ -8,7 +8,7 @@ import { ConfigError } from "../src/errors.js";
 import { escapeData, escapeProperty, renderAnnotations } from "../src/report/annotations.js";
 import { renderMarkdown } from "../src/report/markdown.js";
 import { toSarif } from "../src/report/sarif.js";
-import { renderTerminal, resolveColor } from "../src/report/terminal.js";
+import { resolveColor, resolveTerminal } from "../src/config/terminal-options.js";
 import { parseCli } from "../src/cli.js";
 
 const colorOf = (argv: string[]) => (parseCli(argv) as { global: { color?: boolean } }).global.color;
@@ -112,22 +112,13 @@ describe("renderers: defaults unchanged, each option changes only its output", (
   it("defaults equal no options", () => {
     const r = reportB();
     expect(renderMarkdown(r, { maxFindings: 50, maxEvidenceBlocks: 10, ownerTable: true, notChecked: true })).toBe(renderMarkdown(r));
-    expect(renderTerminal(r, { evidence: true, fix: true, notChecked: true })).toBe(renderTerminal(r));
     expect(toSarif(r, { minSeverity: "info" })).toEqual(toSarif(r));
   });
-  it("terminal switches", () => {
-    const r = reportB();
-    const full = renderTerminal(r);
-    expect(full).toContain("why:");
-    expect(full).toContain("fix:");
-    expect(full).toContain("next:");
-    expect(renderTerminal(r, { evidence: false })).not.toContain("why:");
-    const nf = renderTerminal(r, { fix: false });
-    expect(nf).not.toContain("fix:");
-    expect(nf).not.toContain("next:");
-    expect(nf).toContain("why:");
-    expect(renderTerminal(r, { color: true })).toMatch(/\u001b\[/);
-    expect(renderTerminal(r, { color: false })).not.toMatch(/\u001b\[/);
+  it("resolveTerminal passes the config values through", () => {
+    const c = load("output:\n  terminal: { color: always, evidence: false, fix: false, not_checked: false }\n").config;
+    expect(resolveTerminal(c, { isTTY: false })).toEqual({ color: true, evidence: false, fix: false, notChecked: false });
+    expect(resolveTerminal(c, { flag: false }).color).toBe(false);
+    expect(resolveTerminal(load("").config, { isTTY: true, env: {} })).toEqual({ color: true, evidence: true, fix: true, notChecked: true });
   });
   it("markdown caps and sections", () => {
     const r = reportB();
