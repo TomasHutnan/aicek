@@ -130,3 +130,38 @@ describe("errors on stderr", () => {
     expect(resolveTerm({ stream: { isTTY: false }, env: {} }).mode).toBe("plain");
   });
 });
+
+describe("control characters from repo text never reach the output", () => {
+  const E = "\u001b[31m";
+  const B = "\u0007";
+  const bad = (s: string): string => `${s}${E}x${B}`;
+  const clean = (out: string): void => {
+    expect(out.replace(ANSI, "")).not.toMatch(/[\u001b\u0007]/);
+    expect(out).toContain("\\x1b");
+  };
+
+  it("probe --site, both modes", () => {
+    const r = { policy: bad("p"), row: { site: bad("a.ts:1"), direction: bad("d"), injected: bad("i"), results: { [bad("col")]: "FAIL", ok: "PASS" } }, failures: [{ column: bad("col"), test: bad("t"), input: bad("in"), expected: bad("e"), actual: bad("a") }] };
+    for (const t of [PRETTY, NOCOLOR, PLAIN]) clean(renderReplay(r, t));
+  });
+
+  it("config keys and values", () => {
+    const cfg = loadConfig("aicek.yml", { content: readFileSync(here("../fixtures/demo-aicek.yml"), "utf8") }).config;
+    const evil = { ...cfg, policies: { [bad("k")]: Object.values(cfg.policies)[0]! } } as typeof cfg;
+    for (const t of [PRETTY, PLAIN]) {
+      const out = renderResolvedView(evil, bad("aicek.yml"), t);
+      expect(out.replace(ANSI, "")).not.toMatch(/[\u001b\u0007]/);
+    }
+  });
+
+  it("patch rule, symbol, log path and reasons", () => {
+    const v: PatchView = { ...REAL, entries: [{ ...REAL.entries[0]!, rule: bad("no-raw"), symbol: bad("sym"), message: bad("m") }, { ...REAL.entries[3]!, rule: bad("r2") }] };
+    for (const t of [PRETTY, NOCOLOR, PLAIN]) clean(renderPatch(v, t, { logPath: bad(".aicek/patch-log.json"), applyCommand: bad("aicek patch") }));
+  });
+
+  it("reconfig ids, summaries, evidence and dismissals", () => {
+    const p = proposal({ id: bad("policy:x"), summary: bad("s"), evidence: [{ loc: bad("a.ts:1"), note: bad("n") }] });
+    const view = { dismissed: [{ id: bad("near-miss:z"), reason: bad("why"), present: true }], show: true };
+    for (const t of [PRETTY, PLAIN]) clean(renderProposals([p], [{ site: bad("s.ts:2"), reason: bad("r"), id: bad("near-miss:q") }], bad(".aicek"), view, t));
+  });
+});

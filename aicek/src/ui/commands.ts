@@ -1,5 +1,6 @@
 /** Terminal views of the small commands (`probe --site`, `config`): same theme, glyphs and modes as verify (cli.md#output-style). */
 import { stringify } from "yaml";
+import { sanitize } from "./sanitize.js";
 import { canonicalJson } from "../report/canonical.js";
 import type { AicekConfig } from "../config/schema.js";
 import type { ProbeFailure } from "../types.js";
@@ -16,8 +17,9 @@ export interface ReplayView {
 /** `aicek probe --site`: the replayed row and its failures. Plain keeps the exact earlier lines. */
 export function renderReplay(r: ReplayView, t: Term): string {
   if (t.mode === "plain") {
-    const cells = Object.entries(r.row.results).map(([c, v]) => `${c} ${v}`).join(", ");
-    return `${r.row.site}  ${r.row.direction}  ${r.row.injected}\n${cells}\n${r.failures.map((f) => `  FAIL ${f.column}: ${f.input} (expected ${f.expected}, actual ${f.actual})\n`).join("")}`;
+    const z = sanitize;
+    const cells = Object.entries(r.row.results).map(([c, v]) => `${z(c)} ${z(v)}`).join(", ");
+    return `${z(r.row.site)}  ${z(r.row.direction)}  ${z(r.row.injected)}\n${cells}\n${r.failures.map((f) => `  FAIL ${z(f.column)}: ${z(f.input)} (expected ${z(f.expected)}, actual ${z(f.actual)})\n`).join("")}`;
   }
   const head: Line = [{ text: "Probe", bold: true }, ...(r.policy ? [{ text: " " }, repo(r.policy, "code")] : []), muted(" one edit at "), path(r.row.site), muted(` · ${r.row.direction} · `), repo(r.row.injected, "code")];
   const cells: Span[] = [];
