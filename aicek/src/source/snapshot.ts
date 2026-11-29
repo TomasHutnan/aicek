@@ -33,6 +33,7 @@ import { lstat, mkdir, readFile, readlink, rename, rm, symlink, writeFile, copyF
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { ToolError } from "../errors.js";
+import { readCacheFile, trustedCacheRoot, trustedDir } from "../util/cache-dir.js";
 import { run } from "../util/exec.js";
 import { sortBytes } from "../util/sort.js";
 import type { Snapshot } from "../types.js";
@@ -81,7 +82,7 @@ export async function materialize(repoRoot: string, ref: string, opts: Materiali
 export async function materializeWithFiles(repoRoot: string, ref: string, opts: MaterializeOptions = {}): Promise<MaterializedSnapshot> {
   const root = resolve(repoRoot);
   const cacheRoot = resolve(opts.cacheRoot ?? defaultCacheRoot());
-  await mkdir(cacheRoot, { recursive: true });
+  if (trustedCacheRoot(cacheRoot) === null) throw new ToolError(`cache directory ${cacheRoot} is not safe to use (not a private directory owned by this user); remove it or set TMPDIR to a private directory`);
 
   if (ref === "worktree" || ref === WORKTREE_REF) {
     const { entries, skipped } = await worktreeEntries(root, opts.excludeDirs ?? []);
@@ -104,10 +105,9 @@ const uniq = (): string => `${process.pid}-${randomBytes(6).toString("hex")}`;
 async function isComplete(dir: string, treeHash: string): Promise<boolean> {
   try {
     // lstat both: a symlinked snapshot dir or marker is never trusted (or followed).
-    if (!(await lstat(dir)).isDirectory()) return false;
+    if (!trustedDir(dir)) return false;                        // real directory, ours, not group/other writable
     const marker = `${dir}${SNAPSHOT_MARKER_SUFFIX}`;
-    if (!(await lstat(marker)).isFile()) return false;
-    return (await readFile(marker, "utf8")) === `${treeHash}\n`;
+    return readCacheFile(marker) === `${treeHash}\n`;         // O_NOFOLLOW, regular file, size-capped
   } catch {
     return false;
   }
@@ -140,7 +140,7 @@ async function ensureSnapshot(cacheRoot: string, treeHash: string, build: (tmp: 
   if (await isComplete(dir, treeHash)) return dir;
 
   const tmp = join(cacheRoot, `.tmp-snap-${treeHash}-${uniq()}`);
-  await mkdir(tmp);
+  await mkdir(tmp, { mode: 0o700 });
   try {
     await build(tmp);
     for (let attempt = 0; ; attempt++) {

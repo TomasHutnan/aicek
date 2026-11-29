@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertMatchesGolden, checkConsistency } from "../golden/compare.js";
 import { AICEK, expectedGolden, makeDemo, readReport, runCli, snapshotDigest, withoutPendingNotes, type DemoRepo } from "./demo.js";
 
-const BRANCHES = ["patch-a", "patch-b", "patch-c", "edit-config"] as const;
+const BRANCHES = ["patch-a", "patch-b", "patch-c", "edit-config", "tests-weakened", "guard-bypass", "architecture-drift"] as const;
 const TIMEOUT = 180_000;
 
 let demo: DemoRepo;

@@ -1,0 +1,228 @@
+{
+  "config": {
+    "hash": "<hash>",
+    "path": "aicek.yml"
+  },
+  "coverage": {
+    "base": {
+      "lcovHash": "<hash>"
+    },
+    "head": {
+      "lcovHash": "<hash>"
+    }
+  },
+  "decisionHash": "<hash>",
+  "findings": [
+    {
+      "evidence": [
+        {
+          "kind": "path",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 3
+          },
+          "message": "src/portal.ts → src/infra/orderStore.ts"
+        }
+      ],
+      "file": "src/portal.ts",
+      "fingerprint": "<hash>",
+      "line": 3,
+      "message": "entry-points-not-to-infra",
+      "rule": "layers",
+      "severity": "blocker"
+    },
+    {
+      "evidence": [
+        {
+          "kind": "note",
+          "message": "complexity 10, coverage 0 %: CRAP = 10² × (1 − 0/100)³ + 10"
+        }
+      ],
+      "file": "src/portal.ts",
+      "fingerprint": "<hash>",
+      "fix": "split the function or cover it with tests",
+      "line": 11,
+      "message": "CRAP 110 is over the limit 30",
+      "rule": "CHG-005",
+      "severity": "medium",
+      "symbol": "src/portal.ts#portalOrderReport"
+    },
+    {
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 12
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 13
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 14
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 15
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 16
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 17
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 19
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 20
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 21
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/portal.ts",
+            "line": 22
+          },
+          "message": "changed line with 0 hits"
+        }
+      ],
+      "file": "src/portal.ts",
+      "fingerprint": "<hash>",
+      "line": 12,
+      "message": "12 changed lines in portalOrderReport never run by a test (lines 12–17, 19–23, 25)",
+      "rule": "TST-005",
+      "severity": "low",
+      "symbol": "src/portal.ts#portalOrderReport"
+    },
+    {
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 7,
+            "file": "src/portal.ts",
+            "line": 16
+          },
+          "message": "matched",
+          "snippet": "console.log(`unknown order ${id}`)"
+        }
+      ],
+      "file": "src/portal.ts",
+      "fingerprint": "<hash>",
+      "line": 16,
+      "message": "Use the project logger instead of console.log",
+      "rule": "no-console",
+      "severity": "low",
+      "symbol": "src/portal.ts#portalOrderReport"
+    }
+  ],
+  "input": {
+    "base": "<sha>",
+    "head": "<sha>",
+    "mode": "diff",
+    "treeHash": "<sha>"
+  },
+  "notChecked": [
+    {
+      "reason": "canDispatch: used_by handler not found",
+      "site": "src/api.ts#apiDispatch"
+    },
+    {
+      "reason": "canDispatch: used_by handler not found",
+      "site": "src/batch.ts#batchDispatch"
+    },
+    {
+      "reason": "CHG-003 canDispatch: requirement tests failed to load; experiment not run",
+      "site": "tests/requirements/label.req.ts"
+    }
+  ],
+  "probes": [],
+  "score": {
+    "base": 0,
+    "coverage": "measured",
+    "delta": 110,
+    "formula": "crap_dup_sites",
+    "head": 110,
+    "terms": [
+      {
+        "complexity": 10,
+        "coverage": 0,
+        "crap": 110,
+        "dup": 0,
+        "file": "src/portal.ts",
+        "fn": "src/portal.ts#portalOrderReport",
+        "line": 11,
+        "risk": 110,
+        "sites": 1,
+        "symbol": "portalOrderReport"
+      }
+    ]
+  },
+  "tool": {
+    "deps": {
+      "@ast-grep/cli": "0.51.1",
+      "dependency-cruiser": "18.9.0",
+      "ts-morph": "28.0.0",
+      "typescript": "6.0.2",
+      "vitest": "5.1.2"
+    },
+    "name": "aicek",
+    "version": "0.2.1"
+  },
+  "verdict": "FAIL"
+}

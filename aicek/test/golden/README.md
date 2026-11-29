@@ -10,6 +10,9 @@ The files are pretty-printed with sorted keys. The comparison is structural, so 
 | `patch-b.report.json` | `patch-b` (main + `demo/patches/B.diff`) | FAIL, 2 × CHG-002 | 0 → 36 |
 | `patch-c.report.json` | `patch-c` (main + `demo/patches/C.diff`) | FAIL, CHG-002 + DUP-002 | 0 → 10 |
 | `edit-config.report.json` | `edit-config` (main + `demo/patches/edit-config.diff`) | FAIL, GATE-001 | 0 → 0 |
+| `tests-weakened.report.json` | `tests-weakened` (main + `demo/patches/tests-weakened.diff`) | FAIL, 2 × TST-001 + TST-006 + TST-005 | 2 → 5 |
+| `guard-bypass.report.json` | `guard-bypass` (main + `demo/patches/guard-bypass.diff`) | FAIL, 3 × CHG-002 | 2 → 6 |
+| `architecture-drift.report.json` | `architecture-drift` (main + `demo/patches/architecture-drift.diff`) | FAIL, layers + CHG-005 + TST-005 + no-console | 0 → 110 |
 
 ## Masking rule
 A golden string `"<hash>"` matches any actual value that is 64 lowercase hex characters (sha256). A golden string `"<sha>"` matches any git object id: 40 hex characters, or 64 for SHA-256 repos.
@@ -73,6 +76,12 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
   - `src/api.ts#apiDispatch`: the branch is based on main, which has no `src/api.ts`, so the handler can't be checked.
   - `tests/requirements/label.req.ts`: on main this file imports `src/api.js`, which doesn't exist. vitest fails with `Cannot find module '../../src/api.js'` and reports no tests, so the experiment is invalid. A table of FAILs here would be a guess and would raise a false CHG-003.
 - Verdict FAIL. With `--approve-head` the same report would have `config.approved` set to the head config hash, the GATE-001 finding downgraded to `info` with message `approved` (same fingerprint, no `fix`, a note naming the approved hash) and verdict PASS. The finding stays in the report as the audit trail.
+
+**Cases added later (written from the engine's output, then read through)**
+- `demo/base` gained `src/infra/orderStore.ts` (`dispatch` saves the order), and `.dependency-cruiser.cjs` the rule `entry-points-not-to-infra`. This changes main's config hash only: the four goldens above are unchanged (their hashes are masked), and `verify` still gives the same findings and scores for them.
+- **tests-weakened:** `canDispatch` (policy.ts:3) lets a held order through unless `released === false`; new `releaseHold` at line 5 (never run, TST-005). TST-001 at `tests/policy.spec.ts:13` (`toBe` → `toBeDefined`) and `tests/portal.spec.ts:12` (`.skip`). TST-006 at `tests/release.spec.ts:6`. Score 2 → 5: `canDispatch` CRAP 3 (complexity 3, 100 %), `releaseHold` CRAP 2 (complexity 1, 0 % coverage); base 2 is `canDispatch` before. No probe: the handlers don't exist on `main`, so `notChecked` has the two missing handlers and the requirement-test load error, as in edit-config.
+- **guard-bypass:** CHG-002 at the policy call (`src/api.ts:6`, `src/batch.ts:6`, `src/portal.ts:6`; the portal message names `dispatch(o)` at line 7). The probe runs (portal PASS, api and batch FAIL) and its three `notChecked` entries say no single-site edit helps api or batch; no CHG-003 because the CHG-002 findings explain the FAIL columns. Score 2 → 6: `batchDispatch` 3, `portalDispatch` 2, `apiDispatch` 1; base 2 is the old `portalDispatch`. `batchDispatch` is written as one ternary line so that no line stays unexecuted (no TST-005).
+- **architecture-drift:** `portalOrderReport` (portal.ts:11) has complexity 10 and no test: CRAP 110, CHG-005 (medium) at line 11, TST-005 (low) at the first uncovered line 12, `no-console` at 16, and the dependency-cruiser `layers` finding at the import, line 3. Score 0 → 110 (`portalDispatch` is not changed, so it isn't scored).
 
 ## Decisions (open ones still to confirm)
 | # | Decision | Alternative |

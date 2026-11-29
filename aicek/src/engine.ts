@@ -26,7 +26,7 @@ import { loadConfig, type LoadedConfig } from "./config/load.js";
 import { canonicalRepoPath, CONFIG_PATH } from "./config/protected.js";
 import { policySeverity, type AicekConfig, type ConventionConfig } from "./config/schema.js";
 import { CancelledError, ConfigError, NotCheckedError, ToolError } from "./errors.js";
-import { extractFacts } from "./facts/index.js";
+import { extractFactsCached } from "./facts/cache.js";
 import { finalizeReport, fingerprint, gateFromConfig, type PartialReport } from "./report/assemble.js";
 import { canonicalJson, sha256Hex } from "./report/canonical.js";
 import { writeOutputs, type WrittenOutputs } from "./report/write.js";
@@ -44,6 +44,7 @@ import { astGrep } from "./rules/conventions/ast-grep.js";
 import { depCruise } from "./rules/conventions/dependency-cruiser.js";
 import { depsOf } from "./rules/conventions/common.js";
 import { runCoverage, scoreDetail, scoreFindingOptions, scoreFindings, type CoverageResult } from "./score/index.js";
+import { defaultCacheRoot } from "./source/snapshot.js";
 import { checkedSet, readSnapshotFile, reportInput, resolveInput, type InputSpec, type ResolvedInput } from "./source/index.js";
 import {
   emptyFacts, type CoverageLines, type Facts, type Finding, type NotChecked, type ProbeResult, type Report, type RuleContext, type RuleInstance,
@@ -260,6 +261,8 @@ export interface VerifyOptions {
   tests?: boolean;
   /** Snapshot cache; default `$TMPDIR/aicek`. */
   cacheRoot?: string;
+  /** false: facts and base coverage are computed fresh, the caches are neither read nor written (the `--verify` second run). Default true. */
+  factsCache?: boolean;
   /** Override registry and stages (tests). Missing keys fall back to DEFAULT_STAGES. */
   stages?: Partial<Stages>;
 }
@@ -440,7 +443,7 @@ export async function replayProbe(opts: { repoRoot: string; target: InputSpec; c
   const text = await readSnapshotFile(input.head, cfgPath);
   if (text === null) throw new ConfigError(`config file not found at ${input.head.commit ?? "the working tree"}`, cfgPath);
   const config = loadConfig(cfgPath, { content: text }).config;
-  const facts = extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash });
+  const facts = extractFactsCached(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }, opts.cacheRoot ?? defaultCacheRoot());
   const notChecked: NotChecked[] = [];
   for (const name of Object.keys(config.policies)) {
     if (!config.policies[name]!.experiment) continue;
@@ -541,15 +544,17 @@ async function buildReportScoped(opts: VerifyOptions, live: { stage: Stage }): P
   mark("coverage", "start");
   const noCoverage: CoverageResult = { lcovPath: null, lcovHash: null, lcov: null, notes: [] };
   const covHead = measured ? await withDetailPrefix("head", () => runCoverage(input.head, config, { side: "head", ...cacheOpt })) : noCoverage;
-  const covBase: CoverageResult | null = input.base ? (measured ? await withDetailPrefix("base", () => runCoverage(input.base!, config, { side: "base", ...cacheOpt })) : noCoverage) : null;
+  const covBase: CoverageResult | null = input.base ? (measured ? await withDetailPrefix("base", () => runCoverage(input.base!, config, { side: "base", cache: opts.factsCache !== false, ...cacheOpt })) : noCoverage) : null;
 
   mark("coverage", "done", measured ? (input.base ? "head + base" : "head") : "not measured");
 
   // 4. Facts.
   mark("facts", "start");
-  const headFacts = withDetailPrefix("head", () => extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }));
+  const factsMode = opts.factsCache === false ? "off" : "use";
+  const factsRoot = opts.cacheRoot ?? defaultCacheRoot();
+  const headFacts = withDetailPrefix("head", () => extractFactsCached(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }, factsRoot, factsMode));
   const baseFacts = input.base
-    ? withDetailPrefix("base", () => extractFacts(input.base!.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base!.ref, treeHash: input.base!.treeHash }))
+    ? withDetailPrefix("base", () => extractFactsCached(input.base!.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base!.ref, treeHash: input.base!.treeHash }, factsRoot, factsMode))
     : emptyFacts();
 
   mark("facts", "done", `${headFacts.files.length} files`);
@@ -739,7 +744,7 @@ export async function verify(opts: VerifyOptions & { selfCheck?: boolean; format
   const first = await buildReport(opts);
   let selfCheck: [string, string] | undefined;
   if (opts.selfCheck) {
-    const second = await buildReport(opts);
+    const second = await buildReport({ ...opts, factsCache: false });
     selfCheck = [first.reportSha, second.reportSha];
     if (second.reportSha !== first.reportSha) {
       throw new ToolError(`--verify: report hash differs between two runs (${first.reportSha} vs ${second.reportSha}); verify is not deterministic here`);
