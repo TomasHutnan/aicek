@@ -484,7 +484,7 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
           const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests, out: (s) => void lines.push(s.trimEnd()) });
           const rel = outputDir(loadConfig(join(repoRoot, configPath)).config).replace(/\/+$/, "");
           const text = readFileSync(join(repoRoot, rel, REPORT_JSON), "utf8");
-          const message = lines.filter((l) => l !== "").join("  |  ") || "nothing changed";
+          const message = lines.filter((l) => l !== "").map((l) => l.replace(/\s*\(fp [0-9a-f]+\)/, "").replace(/\s*\((edits|none)\)$/, "").replace(/ selected finding\(s\) remain/, " remaining").replace(/\s{2,}/g, " ")).join("; ") || "nothing changed";
           return { ok: patched.log.iterations.some((i) => i.findings.some((f) => f.status === "committed")), message, outcome: outcomeOf(JSON.parse(text), sha256Hex(text), rel) };
         } catch (e) {
           if (e instanceof ConfigError || e instanceof ToolError) return { ok: false, message: e.message.split("\n")[0] ?? "patch failed" };

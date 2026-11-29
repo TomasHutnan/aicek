@@ -54,7 +54,8 @@ flowchart LR
 | `src/probe/` | CHG-003 injection, isolated runs, matrix, minimal set | ts-morph, vitest |
 | `src/score.ts` | Coverage join, CRAP × dup × sites, base/head/delta | LCOV |
 | `src/report/` | Canonical JSON, hashes, terminal, SARIF, HTML | canonicalize, picocolors |
-| `src/patch/` | Selection, tasks, agent drivers, commit per fix, iterate | Claude Code CLI / opencode |
+| `src/patch/` | Selection, tasks, agent drivers, commit per fix, iterate; `previewFix` + `diff.ts` (the diff a deterministic fix would commit, nothing written) | Claude Code CLI / opencode |
+| `src/tui/` | `aicek ui`: Ink session (progress, findings, probe, not checked, score, fix preview). `screens.ts` builds styled lines from the view model (pure), `components.tsx` paints them, `app.tsx` holds state and keys, `index.tsx` is the entry. Verify, preview, apply and the editor arrive as injected `UiDeps` from `cli.ts`; it imports `src/ui/` only. Loaded with `await import()` from `cli.ts` and nowhere else (dependency-cruiser `verify-path-no-tui`, `tui-lazy-import-only`, `tui-no-llm-modules`), so `verify`, `patch` and CI never load React. JSX via `"jsx": "react-jsx"` in `tsconfig.json` | ink, react, `src/ui/` |
 | `src/reconfig/` | Miners, drafter, self-test, accept prompts | openai SDK, @inquirer/prompts |
 
 Priorities and order are in [roadmap.md](roadmap.md).
@@ -205,6 +206,9 @@ Versions checked on 2026-11-28; the compatibility notes were tested in a scratch
 | picomatch | 4.0.7 | Globs | |
 | canonicalize | 5.1.0 | RFC 8785 canonical JSON | |
 | picocolors | 1.1.1 | Terminal colours | |
+| ink | 8.0.0 | `aicek ui` | Needs React >= 19.3. A runtime dependency (the Docker image prunes devDependencies and `ui` must work in it). Imported only from `src/tui/` |
+| react | 19.3.1 | Ink's renderer | Runtime dependency, same reason |
+| ink-testing-library, @types/react | 4.0.0, 19.3.3 | Tests / types for `src/tui/` | Dev only. ink-testing-library 4.0.0 (2024) works with Ink 8 in our tests |
 | @types/sarif | 2.1.7 | SARIF 2.1.0 types | |
 | vitest, @vitest/coverage-v8 | 5.1.2 | Demo tests, requirement tests, LCOV; aicek's own tests | `poolOptions` is gone (the flag errors). Use `--pool=forks --maxWorkers=1 --no-file-parallelism`, JSON via `--outputFile` |
 | dependency-cruiser | 18.9.0 | ARC-001 / layers; `depcruise --config <rule> --output-type json <roots>` | A runtime dependency (not dev), so the Docker image keeps it after `npm prune --omit=dev`. Comments come from `summary.ruleSetUsed` |
