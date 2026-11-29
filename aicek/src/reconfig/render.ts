@@ -61,7 +61,7 @@ export function applyDismissals(configText: string, entries: readonly { id: stri
   for (const e of entries) list.items.push(doc.createNode({ id: e.id, reason: e.reason }, { flow: false } as never));
   const idOf = (n: unknown): string => String(isMap(n) ? (n.get("id") ?? "") : "");
   list.items.sort((a, b) => byteCompare(idOf(a), idOf(b)));
-  return doc.toString();
+  return doc.toString({ flowCollectionPadding: false });
 }
 
 export interface DismissedView {

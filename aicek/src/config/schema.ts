@@ -133,7 +133,7 @@ const reconfigSchema = z.strictObject({
   dismissed: z
     .array(
       z.strictObject({
-        id: z.string().regex(/^[a-z]+:\S+$/, "must be a proposal id such as `policy:<name>` or `near-miss:<hex>`"),
+        id: z.string().regex(/^[a-z][a-z-]*:\S+$/, "must be a proposal id such as `policy:<name>` or `near-miss:<hex>`"),
         reason: z.string().trim().min(1, "reason must not be empty"),
       }),
     )
