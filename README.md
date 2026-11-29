@@ -28,7 +28,7 @@ The probe makes the cost visible: aicek injects the next requirement into the po
 
 ![probe and score](docs/images/probe-score.svg)
 
-**Same mistake, different style.** `patch-b-restyled` is Patch B written by a "different author" (other names, shapes, comments, about 4 times the lines). Same findings, same score, same decision hash `02c2...`.
+**Same mistake, different style.** `patch-b-restyled` is Patch B written by a "different author" (other names, shapes, comments, about 4 times the lines). Same findings, same score, same decision hash `02c24209b56068654a60cb1d53c88465122c58a0648a5ebfeaa25ab0eef0e7f1`.
 
 ![verify main..patch-b-restyled](docs/images/verify-patch-b-restyled.svg)
 
