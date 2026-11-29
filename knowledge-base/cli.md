@@ -1,6 +1,6 @@
 # CLI: `aicek`
 
-`aicek` is the Docker image's entrypoint (`aicek/bin/aicek` in this repo), so the demo, local runs and CI run the same command.
+`aicek` is the `bin` of the npm package `ai-cek` (`aicek/bin/aicek` in this repo) and is on PATH in the Docker image, so the demo, local runs and CI run the same command. Install: a devDependency from the GitHub release tarball (`npm i -D https://github.com/TomasHutnan/telit-4-ae/releases/download/v<version>/ai-cek-<version>.tgz`), `npx --package <that url> aicek …`, or the image ([architecture.md](architecture.md#delivery-docker-and-the-demo-repo)). Run `npm ci` in the analysed repo first, or coverage and the probe are missing.
 Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--color` / `--no-color` (override `output.terminal.color`; without either, the config decides, default `auto`).
 Every output is configurable in `aicek.yml` (`output:` and `ci:`, [config-format.md](config-format.md#output)); flags win over the config, the config over the defaults.
 
