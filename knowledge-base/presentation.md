@@ -11,7 +11,7 @@ Draft notes for the submission. One home for the talk: slides, demo script, comp
 - AI-written code often adds a second way to do what the project already does.
 - Tests pass, CI is green, and every future change has to touch more places.
 
-**Say:**
+**Say cheese:**
 "Our challenge is called Green CI Lies. Here is the lie. An AI assistant gets a task. The project already has a rule for it, say `canDispatch`. The AI copies the condition instead of calling the rule. The tests pass. CI is green. Nothing is wrong today. But the next change to that rule now has to find three places, and nothing fails if you miss one. This is what the organizers described: quality drops slowly while CI stays green."
 
 ### Slide 2: aicek, in one sentence
