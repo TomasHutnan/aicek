@@ -1,6 +1,6 @@
 {
   "name": "aicek",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Deterministic quality gate for AI-written code",
   "type": "module",
   "private": true,

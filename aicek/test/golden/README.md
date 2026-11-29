@@ -24,7 +24,7 @@ An actual value that doesn't match the pattern (for example `null` or a short st
 Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archive` snapshots of the generated demo branches. The probe tables were verified by applying each injection by hand in a fresh copy and running `vitest run --config vitest.req.config.ts` (2026-11-28).
 
 **Common to all three**
-- `tool.name`, `tool.version`: `aicek`, `0.1.0` from `aicek/package.json` and `requires: aicek 0.1.0`.
+- `tool.name`, `tool.version`: `aicek`, `0.2.0` from `aicek/package.json` and `requires: aicek 0.2.0`.
 - `tool.deps`: the analysers verify runs, at the pinned versions: ts-morph 28.0.0, typescript 6.0.2 and dependency-cruiser 18.9.0 from `aicek/package.json`; `@ast-grep/cli` 0.51.1 from architecture.md (not yet in package.json); vitest 5.1.2 from the demo repo's `package.json` (the probe and the coverage command run the repo's vitest). **Decision D4.**
 - `config.path`: `aicek.yml`; `config.approved` is absent because no `--approve` was given.
 - `input.mode`: `diff`. `input.base` (the merge-base) and `input.head` hold resolved commit SHAs, not the refs as typed, so `main..HEAD` and `main..patch-b` give the same report. **D5.**

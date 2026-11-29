@@ -1,5 +1,5 @@
 version: 1
-requires: aicek 0.1.0                 # exact; another version exits 2
+requires: aicek 0.2.0                 # exact; another version exits 2
 language: typescript                  # selects the extractor (typescript → ts-morph)
 source:  ["src/**/*.ts"]
 tests:   ["src/**/*.spec.ts", "tests/**/*.spec.ts"]

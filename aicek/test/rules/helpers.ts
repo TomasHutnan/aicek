@@ -57,7 +57,7 @@ export function copyInto(src: string, dest: string): void {
 export function makeConfig(policies: Record<string, unknown>, extra: Record<string, unknown> = {}): AicekConfig {
   return configSchema.parse({
     version: 1,
-    requires: "aicek 0.1.0",
+    requires: "aicek 0.2.0",
     language: "typescript",
     source: ["src/**/*.ts"],
     tests: ["src/**/*.spec.ts", "tests/**/*.spec.ts"],
