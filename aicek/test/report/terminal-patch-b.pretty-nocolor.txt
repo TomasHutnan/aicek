@@ -1,4 +1,4 @@
- FAIL  score 36 (+36 from 0) · 2 blocker   510c712..c093362 · aicek.yml@f07e · aicek 0.2.2
+ FAIL  score 36 (+36 from 0) · 2 blocker   510c712..c093362 · aicek.yml@f07e · aicek 0.2.3
 
 × #1 BLOCKER  CHG-002 canDispatch  src/api.ts:5 (apiDispatch) · fp 3629
 │ handler does not use the shared canDispatch

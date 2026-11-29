@@ -15,7 +15,7 @@ const colorOf = (argv: string[]) => (parseCli(argv) as { global: { color?: boole
 import { reportB, reportA } from "./report/fixtures.js";
 
 const MIN = `version: 1
-requires: aicek 0.2.2
+requires: aicek 0.2.3
 language: typescript
 source: ["src/**/*.ts"]
 tests: ["tests/**/*.spec.ts"]

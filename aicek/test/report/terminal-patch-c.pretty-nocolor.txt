@@ -1,4 +1,4 @@
- FAIL  score 10 (+10 from 0) · 2 blocker   b5b2e0b..5550d3a · aicek.yml@cd15 · aicek 0.2.2
+ FAIL  score 10 (+10 from 0) · 2 blocker   b5b2e0b..5550d3a · aicek.yml@cd15 · aicek 0.2.3
 
 × #1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch) · fp da2b
 │ handler does not use the shared canDispatch

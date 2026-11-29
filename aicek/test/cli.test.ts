@@ -73,7 +73,7 @@ describe("other commands", () => {
   });
   it("help and version", () => {
     expect(parseCli(["--help"]).cmd).toBe("help");
-    expect(parseCli(["-V"])).toEqual({ cmd: "version", output: "0.2.2\n" });
+    expect(parseCli(["-V"])).toEqual({ cmd: "version", output: "0.2.3\n" });
     expect(parseCli([]).cmd).toBe("help");
   });
 });
