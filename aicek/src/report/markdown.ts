@@ -9,6 +9,14 @@ export const MD_MAX_FINDINGS = 50;       // findings table rows; the rest is "+N
 export const MD_MAX_DETAILS = 10;        // blockers with an evidence block
 const MAX_LINE = 500;
 
+/** output.markdown; every field optional, defaults reproduce the fixed layout. */
+export interface MarkdownOptions {
+  maxFindings?: number;
+  maxEvidenceBlocks?: number;
+  ownerTable?: boolean;
+  notChecked?: boolean;
+}
+
 /** Markdown-escape text that goes into a table cell or a paragraph; newlines collapse to a space. */
 export function escapeMd(text: string): string {
   return text.replace(/\s+/g, " ").trim().replace(/[\\`|<>&*_[\]~#]/g, (ch) => (ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : ch === "&" ? "&amp;" : `\\${ch}`));
@@ -68,8 +76,8 @@ function outcome(o: string | undefined): string {
   return o === "PASS" ? "✅ PASS" : o === "FAIL" ? "❌ FAIL" : "–";
 }
 
-function findingTable(r: Report): string[] {
-  const shown = r.findings.slice(0, MD_MAX_FINDINGS);
+function findingTable(r: Report, max: number): string[] {
+  const shown = r.findings.slice(0, max);
   const out = ["| # | Severity | Rule | Location | Message |", "| --: | :-- | :-- | :-- | :-- |"];
   shown.forEach((f, i) => {
     const rule = f.subject ? `${f.rule} ${f.subject}` : f.rule;
@@ -132,11 +140,13 @@ function capLength(md: string): string {
 }
 
 /** The full Markdown report, ending with a newline. */
-export function renderMarkdown(r: Report): string {
-  return capLength(renderMarkdownUncapped(r));
+export function renderMarkdown(r: Report, opts: MarkdownOptions = {}): string {
+  return capLength(renderMarkdownUncapped(r, opts));
 }
 
-function renderMarkdownUncapped(r: Report): string {
+function renderMarkdownUncapped(r: Report, opts: MarkdownOptions): string {
+  const maxFindings = opts.maxFindings ?? MD_MAX_FINDINGS;
+  const maxBlocks = opts.maxEvidenceBlocks ?? MD_MAX_DETAILS;
   const counts = new Map<string, number>();
   for (const f of r.findings) counts.set(f.severity, (counts.get(f.severity) ?? 0) + 1);
   const countText = ["blocker", "high", "medium", "low", "info"]
@@ -160,10 +170,10 @@ function renderMarkdownUncapped(r: Report): string {
   ];
 
   if (r.findings.length > 0) {
-    lines.push(...findingTable(r), "");
+    lines.push(...findingTable(r, maxFindings), "");
     let shown = 0;
     r.findings.forEach((f, i) => {
-      if (f.severity !== "blocker" || shown >= MD_MAX_DETAILS) return;
+      if (f.severity !== "blocker" || shown >= maxBlocks) return;
       const block = evidenceBlock(r, f, i + 1);
       if (block.length > 0) {
         lines.push(...block, "");
@@ -174,9 +184,11 @@ function renderMarkdownUncapped(r: Report): string {
     lines.push("No findings.", "");
   }
 
-  for (const p of r.probes) lines.push(...probeSection(p), "");
+  if (opts.ownerTable !== false) for (const p of r.probes) lines.push(...probeSection(p), "");
 
-  if (r.notChecked.length > 0) {
+  if (opts.notChecked === false) {
+    // output.markdown.not_checked: false leaves the section out entirely
+  } else if (r.notChecked.length > 0) {
     lines.push(
       "<details>",
       `<summary>Not checked (${r.notChecked.length})</summary>`,

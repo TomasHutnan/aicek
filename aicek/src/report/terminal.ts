@@ -12,6 +12,9 @@ export interface TerminalOptions {
   reportSha?: string;           // sha256 of the written report.json
   reportPath?: string;          // default ".aicek/report.json"
   hashChars?: number;           // shown prefix of hashes, default 4
+  evidence?: boolean;           // output.terminal.evidence: the `why:` lines, default true
+  fix?: boolean;                // output.terminal.fix: `fix:` lines and the `next:` hint, default true
+  notChecked?: boolean;         // output.terminal.not_checked: the not-checked list, default true
 }
 
 /** Colour only when asked, NO_COLOR is unset/empty and stdout is a TTY. */
@@ -20,6 +23,14 @@ export function shouldUseColor(opts: { color?: boolean; env?: Record<string, str
   const noColor = opts.env?.["NO_COLOR"];
   if (noColor !== undefined && noColor !== "") return false;
   return opts.isTTY === true;
+}
+
+/** Colour choice: a CLI flag beats `output.terminal.color`; `auto` means TTY and no NO_COLOR. */
+export function resolveColor(opts: { flag?: boolean | undefined; config: "auto" | "always" | "never"; env?: Record<string, string | undefined>; isTTY?: boolean }): boolean {
+  if (opts.flag !== undefined) return opts.flag ? true : false;
+  if (opts.config === "always") return true;
+  if (opts.config === "never") return false;
+  return shouldUseColor({ env: opts.env ?? {}, isTTY: opts.isTTY === true });
 }
 
 /** Human names for score formulas (config-format.md: metrics.score.formula). */
@@ -115,7 +126,7 @@ function sameAsPrevious(f: Finding, prev: Finding | undefined): boolean {
   );
 }
 
-function findingLines(r: Report, f: Finding, n: number, prev: Finding | undefined, c: Colors, hn: number): string[] {
+function findingLines(r: Report, f: Finding, n: number, prev: Finding | undefined, c: Colors, hn: number, showEvidence: boolean, showFix: boolean): string[] {
   const sev = sevColor(c, f.severity, f.severity.toUpperCase());
   const rule = f.subject ? `${f.rule} ${f.subject}` : f.rule;
   const where = `${f.file}:${f.line}${f.symbol ? ` (${symbolName(f.symbol)})` : ""}`;
@@ -128,12 +139,12 @@ function findingLines(r: Report, f: Finding, n: number, prev: Finding | undefine
   const out = [`${head}${pad}  ${fp}`, `   ${f.message}`];
   const probe = probeFor(r, f);
   // The probe row is printed once, in `cost:`, when the report carries the probe.
-  f.evidence.filter((e) => !(probe && e.kind === "probe")).forEach((e, i) => out.push(`   ${i === 0 ? "why:  " : "      "}${evidenceText(e)}`));
+  if (showEvidence) f.evidence.filter((e) => !(probe && e.kind === "probe")).forEach((e, i) => out.push(`   ${i === 0 ? "why:  " : "      "}${evidenceText(e)}`));
   const cost: string[] = [];
   if (f.cost) cost.push(`rule has ${f.cost.sites} edit site${f.cost.sites === 1 ? "" : "s"}`);
   if (probe) cost.push(`probe after 1 edit: ${probe.columns.map((col) => `${col} ${outcome(c, probe.oneEdit[col])}`).join(", ")}`);
   if (cost.length > 0) out.push(`   cost: ${cost.join("; ")}`);
-  if (f.fix) out.push(`   fix:  ${f.fix}`);
+  if (f.fix && showFix) out.push(`   fix:  ${f.fix}`);
   return out;
 }
 
@@ -172,11 +183,11 @@ export function renderTerminal(report: Report, opts: TerminalOptions = {}): stri
   const lines: string[] = [...header(report, c), ""];
 
   if (report.findings.length > 0) {
-    report.findings.forEach((f, i) => lines.push(...findingLines(report, f, i + 1, report.findings[i - 1], c, hn)));
+    report.findings.forEach((f, i) => lines.push(...findingLines(report, f, i + 1, report.findings[i - 1], c, hn, opts.evidence !== false, opts.fix !== false)));
     lines.push("");
   }
   for (const p of report.probes) lines.push(...probeLines(p, c), "");
-  if (report.notChecked.length > 0) {
+  if (report.notChecked.length > 0 && opts.notChecked !== false) {
     lines.push(`not checked (${report.notChecked.length}):`);
     for (const nc of report.notChecked) lines.push(`   ${nc.site}  ${c.dim(nc.reason)}`);
     lines.push("");
@@ -185,7 +196,7 @@ export function renderTerminal(report: Report, opts: TerminalOptions = {}): stri
   const formula = FORMULAS[report.score.formula] ?? report.score.formula;
   lines.push(`score = ${formula}   ${c.dim(`(${report.config.path} → metrics.score)`)}`);
   const next = nextHint(report);
-  if (next) lines.push(next);
+  if (next && opts.fix !== false) lines.push(next);
   const path = opts.reportPath ?? ".aicek/report.json";
   lines.push(`report:   ${path}${opts.reportSha ? `  sha256 ${short(opts.reportSha, hn)}` : ""}`);
   lines.push(`decision: ${short(report.decisionHash, hn)}`);

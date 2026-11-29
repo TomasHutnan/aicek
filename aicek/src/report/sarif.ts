@@ -4,6 +4,7 @@
  */
 import type { Log, ReportingDescriptor, Result } from "sarif";
 import type { Finding, Report, Severity } from "../types.js";
+import { SEVERITY_ORDER } from "../types.js";
 import { sortBytes } from "../util/sort.js";
 
 export const SARIF_SCHEMA = "https://json.schemastore.org/sarif-2.1.0.json";
@@ -88,8 +89,15 @@ function toResult(f: Finding, ruleIndex: number): Result {
 }
 
 /** One run, one rule per check code (sorted byte-wise), results in report order. */
-export function toSarif(report: Report): Log {
-  const ruleIds = sortBytes([...new Set(report.findings.map((f) => f.rule))]);
+export interface SarifOptions {
+  /** output.sarif.min_severity: findings below it are left out. Default: keep everything. */
+  minSeverity?: Severity;
+}
+
+export function toSarif(report: Report, opts: SarifOptions = {}): Log {
+  const keep = SEVERITY_ORDER.indexOf(opts.minSeverity ?? "info");
+  const findings = report.findings.filter((f) => SEVERITY_ORDER.indexOf(f.severity) <= keep);
+  const ruleIds = sortBytes([...new Set(findings.map((f) => f.rule))]);
   const index = new Map(ruleIds.map((id, i) => [id, i]));
   const rules: ReportingDescriptor[] = ruleIds.map((id) => ({
     id,
@@ -101,7 +109,7 @@ export function toSarif(report: Report): Log {
     runs: [
       {
         tool: { driver: { name: "aicek", version: report.tool.version, rules } },
-        results: report.findings.map((f) => toResult(f, index.get(f.rule)!)),
+        results: findings.map((f) => toResult(f, index.get(f.rule)!)),
         properties: { verdict: report.verdict, decisionHash: report.decisionHash, score: report.score },
       },
     ],

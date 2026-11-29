@@ -8,7 +8,12 @@ import { join, posix } from "node:path";
 import { replayProbe, reportText, verify } from "./engine.js";
 import { ConfigError, ToolError } from "./errors.js";
 import { exitCodeFor } from "./report/assemble.js";
-import { renderTerminal, shouldUseColor } from "./report/terminal.js";
+import { renderTerminal, resolveColor } from "./report/terminal.js";
+import { renderAnnotations } from "./report/annotations.js";
+import { githubOutputLines, renderResolved } from "./config/resolved.js";
+import { loadConfig } from "./config/load.js";
+import { appendFileSync, readFileSync } from "node:fs";
+import { readFileAt } from "./source/git.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
@@ -20,7 +25,7 @@ import { TOOL_VERSION } from "./version.js";
 export interface GlobalOptions {
   config: string;
   json: boolean;
-  color: boolean;
+  color: boolean | undefined;   // --color / --no-color; undefined: output.terminal.color decides
 }
 
 export const OUTPUT_FORMATS = ["text", "json", "sarif", "md", "html"] as const;
@@ -52,7 +57,9 @@ export type ParsedCommand =
       probe: boolean;                 // false with --no-probe
       tests: boolean;                 // false with --no-tests
       formats?: OutputFormat[];       // --format, overrides output.formats
+      annotations?: boolean;          // --annotations / --no-annotations, overrides ci.annotations
     }
+  | { cmd: "config"; global: GlobalOptions; json: boolean; githubOutput: boolean; from?: string }
   | { cmd: "probe"; global: GlobalOptions; site: { file: string; line: number }; target: VerifyTarget }
   | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number; tests: boolean }
   | {
@@ -118,12 +125,13 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .version(TOOL_VERSION, "-V, --version")
     .option("--config <path>", "config file", "aicek.yml")
     .option("--json", "print the report JSON to stdout", false)
+    .option("--color", "force colours (overrides output.terminal.color)")
     .option("--no-color", "disable colours")
     .exitOverride()
     .configureOutput({ writeOut: (s) => (out += s), writeErr: (s) => (out += s) });
 
   const global = (): GlobalOptions => {
-    const o = program.opts<{ config: string; json: boolean; color: boolean }>();
+    const o = program.opts<{ config: string; json: boolean; color?: boolean }>();
     return { config: o.config, json: o.json, color: o.color };
   };
 
@@ -138,7 +146,9 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--no-probe", "skip the change experiment (CHG-003)")
     .option("--no-tests", "do not run the repo's tests: coverage not measured (cov = 100 %), probe skipped")
     .option("--format <list>", "comma-separated output formats (text, json, sarif, md, html); overrides output.formats", parseFormats)
-    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; tests: boolean; format?: OutputFormat[] }) => {
+    .option("--annotations", "print GitHub ::error/::warning commands for blocker, high and medium findings (overrides ci.annotations)")
+    .option("--no-annotations", "do not print workflow commands")
+    .action((target: string[], o: { verify: boolean; failOn?: "blocker" | "high"; approve?: string; approveHead: boolean; probe: boolean; tests: boolean; format?: OutputFormat[]; annotations?: boolean }) => {
       if (o.approve && o.approveHead) throw new InvalidArgumentError("--approve and --approve-head are mutually exclusive");
       result = {
         cmd: "verify",
@@ -151,7 +161,17 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
         probe: o.probe,
         tests: o.tests,
         ...(o.format ? { formats: o.format } : {}),
+        ...(o.annotations !== undefined ? { annotations: o.annotations } : {}),
       };
+    });
+
+  program
+    .command("config")
+    .description("print the resolved config (defaults applied)")
+    .option("--github-output", "append the ci.* options as key=value lines to $GITHUB_OUTPUT", false)
+    .option("--from <rev>", "read the config from this git revision (falls back to the working tree when it has none)")
+    .action((o: { githubOutput: boolean; from?: string }) => {
+      result = { cmd: "config", global: global(), json: program.opts<{ json: boolean }>().json, githubOutput: o.githubOutput, ...(o.from ? { from: o.from } : {}) };
     });
 
   program
@@ -263,12 +283,31 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
   } else if (p.formats?.includes("md") && !formats.includes("text")) {
     process.stdout.write(renderMarkdown(result.report));   // `--format md` alone prints the comment body
   } else if (formats.includes("text")) {
-    const color = shouldUseColor({ color: p.global.color, env: process.env, isTTY: process.stdout.isTTY === true });
-    process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON) }));
+    const t = result.config.config.output.terminal;
+    const color = resolveColor({ flag: p.global.color, config: t.color, env: process.env, isTTY: process.stdout.isTTY === true });
+    process.stdout.write(renderTerminal(result.report, { color, reportSha: result.reportSha, reportPath: posix.join(result.outDirRel, REPORT_JSON), evidence: t.evidence, fix: t.fix, notChecked: t.not_checked }));
   }
+  if (p.annotations ?? result.config.config.ci.annotations) (p.global.json ? process.stderr : process.stdout).write(renderAnnotations(result.report));
   if (formats.includes("html")) process.stderr.write("aicek: html output is not implemented yet; skipped\n");
   if (result.selfCheck) process.stderr.write(`aicek: --verify: 2 runs, identical report sha256 ${result.selfCheck[0]}\n`);
   return exitCodeFor(result.report);
+}
+
+/** `aicek config`: the resolved config; `--github-output` appends the ci.* lines to $GITHUB_OUTPUT. */
+async function runConfigCmd(p: Extract<ParsedCommand, { cmd: "config" }>): Promise<ExitCode> {
+  const repoRoot = await repoRootOf(process.cwd());
+  let content: string | undefined;
+  if (p.from) content = (await readFileAt(repoRoot, p.from, p.global.config)) ?? undefined;
+  if (content === undefined) content = readFileSync(join(repoRoot, p.global.config), "utf8");
+  const raw = /^requires:\s*aicek\s+(\d+\.\d+\.\d+)/m.exec(content);
+  const loaded = loadConfig(p.global.config, { content, ...(p.from && raw?.[1] ? { toolVersion: raw[1] } : {}) });
+  if (p.githubOutput) {
+    const file = process.env["GITHUB_OUTPUT"];
+    if (!file) throw new ConfigError("--github-output needs $GITHUB_OUTPUT");
+    appendFileSync(file, githubOutputLines(loaded.config).join("\n") + "\n");
+  }
+  process.stdout.write(renderResolved(loaded.config, p.json));
+  return EXIT.PASS;
 }
 
 /** `aicek probe --site`: print the replayed row and failures; 0 when every entry point passes, 1 otherwise. */
@@ -359,6 +398,8 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return EXIT.PASS;
       case "verify":
         return await runVerify(parsed);
+      case "config":
+        return await runConfigCmd(parsed);
       case "probe":
         return await runProbeCmd(parsed);
       case "perturb":
