@@ -57,6 +57,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | [score.md](knowledge-base/score.md) | CRAP, our extension, candidate metrics |
 | [determinism.md](knowledge-base/determinism.md) | Why no LLM in the verdict, determinism mechanisms, how we prove it |
 | [reconfig.md](knowledge-base/reconfig.md) | Proposing rules: mining, reference package, drafting from prose |
+| [tools.md](knowledge-base/tools.md) | One-page overview: what aicek detects, which tool does each check and why, where LLMs are used |
 | [research.md](knowledge-base/research.md) | Prior art (tools, papers, SonarQube) and sources |
 | [sources/](knowledge-base/sources/) | Raw external material, unedited |
 
