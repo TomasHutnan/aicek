@@ -244,6 +244,47 @@ function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   return inter / (a.size + b.size - inter);
 }
 
+/**
+ * Context that makes a lone condition a poor comparison: the condition sits in a branch of another test (if / ternary /
+ * `&&` right side / switch case) that reads one of the policy's fields, as in `if (o.status === "ready") { if (!o.hold) … }`
+ * or `switch (o.status) { case "ready": if (!o.hold) … }`. The decision is split over the nesting, so neither half is a
+ * drifted copy on its own. Returns the ids of the controlling conditions (`file:line:column`), empty when there is none.
+ */
+function narrowingControls(sf: SourceFile, c: ConditionFact, bodyAtoms: ReadonlySet<string>): string[] {
+  const loc = locateCondition(sf, c.loc.line, c.loc.column);
+  if (!loc) return [];
+  const fields = [...bodyAtoms].map((a) => /\.([A-Za-z_$][\w$]*)/.exec(unqualify(a))?.[1]).filter((f): f is string => f !== undefined);
+  const reads = (n: Node): boolean =>
+    [n, ...n.getDescendants()].some((d) => Node.isPropertyAccessExpression(d) && fields.includes(d.getName()));
+  const out: string[] = [];
+  let child: Node = loc.node;
+  for (let a = child.getParent(); a && !Node.isFunctionDeclaration(a) && !Node.isArrowFunction(a) && !Node.isFunctionExpression(a) && !Node.isMethodDeclaration(a); a = child.getParent()) {
+    let control: Node | undefined;
+    // `else if` and `? :` chains re-test the decision on purpose: they are chain.ts's business, not a narrowing context.
+    if (Node.isIfStatement(a) && a.getExpression() !== child && !(a.getElseStatement() === child && Node.isIfStatement(child))) control = a.getExpression();
+    else if (Node.isConditionalExpression(a) && a.getCondition() !== child && !(a.getWhenFalse() === child && Node.isConditionalExpression(child))) control = a.getCondition();
+    else if (Node.isBinaryExpression(a) && a.getRight() === child && [SyntaxKind.AmpersandAmpersandToken, SyntaxKind.BarBarToken].includes(a.getOperatorToken().getKind())) control = a.getLeft();
+    else if ((Node.isCaseClause(a) || Node.isDefaultClause(a)) && Node.isSwitchStatement(a.getParent()?.getParent())) control = (a.getParent()!.getParent() as import("ts-morph").SwitchStatement).getExpression();
+    if (control && reads(control)) {
+      const { line, column } = sf.getLineAndColumnAtPos(control.getStart());
+      out.push(`${c.loc.file}:${line}:${column}`);
+    }
+    child = a;
+  }
+  return out;
+}
+
+/** Innermost function fact of `file` whose span holds `line`. */
+function fnIdAt(facts: Facts, file: string, line: number): string | null {
+  let best: { id: string; size: number } | null = null;
+  for (const f of facts.functions) {
+    if (f.file !== file || line < f.span.startLine || line > f.span.endLine) continue;
+    const size = f.span.endLine - f.span.startLine;
+    if (!best || size < best.size) best = { id: f.id, size };
+  }
+  return best?.id ?? null;
+}
+
 const cmpCond = (a: ConditionFact, b: ConditionFact): number =>
   byteCompare(a.loc.file, b.loc.file) || a.loc.line - b.loc.line || a.loc.column - b.loc.column || byteCompare(a.id, b.id);
 
@@ -273,6 +314,38 @@ export function driftAnalysis(p: PolicySites, config: AicekConfig, facts: Facts,
   const typeOf = pAst ? typeOfPath(pAst.param) : undefined;
   const labels = p.handlers.map((h) => h.label);
 
+  // Conditions in a narrowing context, and the tests that narrow them (both halves of a split decision): never compared alone.
+  const split = new Map<string, string>();
+  if (dir !== undefined) {
+    for (const c of [...facts.conditions].sort(cmpCond)) {
+      if (!inSource(c.loc.file) || c.normalized === null || sitesById.has(c.id) || c.id === p.body.id || within(c.inFunction, p.policyId)) continue;
+      if (![...c.atoms].some((a) => bodyAtoms.has(a))) continue;
+      const sf = sourceFileOf(dir, c.loc.file);
+      const controls = sf ? narrowingControls(sf, c, bodyAtoms) : [];
+      if (controls.length === 0) continue;
+      // First reason in source order wins; never overwritten.
+      if (!split.has(c.id)) split.set(c.id, `inside a branch of a test on ${p.policy}'s fields`);
+      for (const id of controls) if (!split.has(id)) split.set(id, `its branch holds the rest of the decision`);
+    }
+  }
+
+  // A `switch` on one of the policy's fields is a decision form the normaliser doesn't read (conditions in its cases are
+  // compared with their context, see above). Say so wherever it is, so a copy written as a switch never passes silently.
+  if (dir !== undefined) {
+    const fields = new Set([...bodyAtoms].map((a) => /\.([A-Za-z_$][\w$]*)/.exec(unqualify(a))?.[1]).filter((f): f is string => f !== undefined));
+    for (const file of [...new Set([...facts.functions.map((f) => f.file), ...facts.conditions.map((c) => c.loc.file), ...facts.files])].sort(byteCompare)) {
+      if (!inSource(file)) continue;
+      const sf = sourceFileOf(dir, file);
+      if (!sf) continue;
+      for (const sw of sf.getDescendantsOfKind(SyntaxKind.SwitchStatement)) {
+        const e = sw.getExpression();
+        if (!Node.isPropertyAccessExpression(e) || !fields.has(e.getName())) continue;
+        if (within(sw.getFirstAncestor((a) => Node.isFunctionDeclaration(a) || Node.isArrowFunction(a) || Node.isFunctionExpression(a) || Node.isMethodDeclaration(a)) ? fnIdAt(facts, file, sw.getStartLineNumber()) : null, p.policyId)) continue;
+        notChecked.push({ site: `${file}:${sw.getStartLineNumber()}`, reason: `DUP-001 ${p.policy}: switch on ${e.getText()} not analysed (switch statements are not normalised)` });
+      }
+    }
+  }
+
   const drafts: { finding: Finding; witness: WitnessSpec | null; symbolPath: string; normCode: string; cond: ConditionFact }[] = [];
   for (const c of [...facts.conditions].sort(cmpCond)) {
     if (!inSource(c.loc.file) || c.normalized === null || sitesById.has(c.id) || c.id === p.body.id) continue;
@@ -281,13 +354,22 @@ export function driftAnalysis(p: PolicySites, config: AicekConfig, facts: Facts,
     if (![...atoms].some((a) => bodyAtoms.has(a))) continue;
     if (!c.atoms.some((a) => receivers.includes(receiverOf(a) ?? ""))) continue;
     const owner = p.handlers.find((h) => within(c.inFunction, h.fn.id));
-    if (!owner && jaccard(atoms, bodyAtoms) < 0.5) continue;
+    // A handler that already delegates holds the decision in the policy: a further condition there (`o.hold` for a log line,
+    // a rank test) is a copy only when it overlaps the body by more than half, not when it merely shares an atom.
+    const overlap = jaccard(atoms, bodyAtoms);
+    if (!owner && overlap < 0.5) continue;
+    if (owner?.delegation && overlap <= 0.5) continue;
     const r = analyseDrift(c.normalized, body, { receiver, ...(typeOf ? { typeOf } : {}) });
     if (r.status === "unestablished") {
       notChecked.push({ site: siteId(c.loc), reason: `DUP-002 ${p.policy}: drift not established: ${r.reason}` });
       continue;
     }
     if (r.status !== "drift") continue; // "too-many-atoms" is declared by policySites (policyNotChecked)
+    const why0 = split.get(c.id);
+    if (why0 !== undefined) {
+      notChecked.push({ site: siteId(c.loc), reason: `DUP-002 ${p.policy}: condition not compared alone (${why0}); the nesting splits the decision` });
+      continue;
+    }
 
     const site: PolicySite = {
       cond: c,

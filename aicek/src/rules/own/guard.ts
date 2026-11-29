@@ -289,6 +289,21 @@ function topStatement(g: Node, body: Node): Node | undefined {
   }
 }
 
+const isLoop = (n: Node): boolean =>
+  Node.isForStatement(n) || Node.isForInStatement(n) || Node.isForOfStatement(n) || Node.isWhileStatement(n) || Node.isDoStatement(n);
+
+/** Is the identifier bound by a declaration inside `scope` (a loop variable or a local of the loop body)? */
+function declaredWithin(id: Node, scope: Node): boolean {
+  const decls = id.getSymbol()?.getDeclarations() ?? [];
+  // `var` is function-scoped, so a `for (var o of …)` subject outlives the iteration.
+  const blockScoped = (d: Node): boolean => {
+    const v = Node.isVariableDeclaration(d) ? d : d.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
+    const list = v?.getParent();
+    return !Node.isVariableDeclarationList(list) || (list.getFlags() & ts.NodeFlags.BlockScoped) !== 0;
+  };
+  return decls.length > 0 && decls.every((d) => within(d, scope) && blockScoped(d));
+}
+
 function kindWord(n: Node): string {
   if (Node.isIfStatement(n)) return "an if branch";
   if (Node.isTryStatement(n) || Node.isCatchClause(n)) return "a try block";
@@ -300,6 +315,7 @@ function kindWord(n: Node): string {
 /** Does the statement (or its tail) always leave the block? "unknown" for return/throw hidden in try/switch/loops. */
 function terminates(n: Node | undefined): "yes" | "no" | "unknown" {
   if (!n) return "no";
+  if ((Node.isBreakStatement(n) || Node.isContinueStatement(n)) && n.getLabel()) return "unknown"; // target not tracked
   if (Node.isReturnStatement(n) || Node.isThrowStatement(n) || Node.isBreakStatement(n) || Node.isContinueStatement(n)) return "yes";
   if (Node.isBlock(n)) {
     let unk = false;
@@ -320,7 +336,9 @@ function terminates(n: Node | undefined): "yes" | "no" | "unknown" {
   }
   if (Node.isTryStatement(n) || Node.isSwitchStatement(n) || Node.isForStatement(n) || Node.isForInStatement(n) ||
       Node.isForOfStatement(n) || Node.isWhileStatement(n) || Node.isDoStatement(n) || Node.isLabeledStatement(n)) {
-    return n.getDescendantsOfKind(SyntaxKind.ReturnStatement).length + n.getDescendantsOfKind(SyntaxKind.ThrowStatement).length > 0 ? "unknown" : "no";
+    // break / continue inside count too: they target the inner switch or loop, or a label, not necessarily the frame.
+    const exits = [SyntaxKind.ReturnStatement, SyntaxKind.ThrowStatement, SyntaxKind.BreakStatement, SyntaxKind.ContinueStatement];
+    return exits.some((k) => n.getDescendantsOfKind(k).length > 0) ? "unknown" : "no";
   }
   return "no";
 }
@@ -463,14 +481,25 @@ function evalCall(
   const fn = c.getFirstAncestor((a) => isFunctionNode(a));
   if (!fn) return unknown("policy called at module level");
   if (!isNamedFunction(fn)) return unknown("policy called inside a callback");
-  const body = (fn as Node & { getBody(): Node | undefined }).getBody();
-  if (!body) return unknown("function without a body");
+  const fnBody = (fn as Node & { getBody(): Node | undefined }).getBody();
+  if (!fnBody) return unknown("function without a body");
   const args = c.getArguments();
   const a0 = args[0];
   if (args.length !== 1 || !a0) return unknown("policy call without exactly one argument");
   let root: Node = a0;
   while (Node.isPropertyAccessExpression(root) || Node.isNonNullExpression(root)) root = root.getExpression();
   if (!Node.isIdentifier(root) && root.getKind() !== SyntaxKind.ThisKeyword) return unknown("subject is not a plain reference");
+  // A guard in a loop body (`if (!canDispatch(o)) continue;`) is a guard of the loop iteration: the body block is the frame
+  // and `continue` leaves it like `return`, but only when the subject lives in the iteration (else work after the loop is unseen).
+  let body: Node = fnBody;
+  const loop = c.getFirstAncestor((a) => isFunctionNode(a) || isLoop(a));
+  if (loop && isLoop(loop)) {
+    const st = (loop as Node & { getStatement(): Node }).getStatement();
+    if (Node.isBlock(st) && within(c, st)) {
+      if (root.getKind() === SyntaxKind.ThisKeyword || !declaredWithin(root, loop)) return unknown("guard in a loop whose subject is declared outside it");
+      body = st;
+    }
+  }
   const subject = a0.getText();
   const callLoc = locOf(c, file);
 
