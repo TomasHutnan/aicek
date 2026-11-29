@@ -188,15 +188,15 @@ describe("untrusted cache locations are ignored", () => {
     expect(readdirSync(root)).toEqual([]);
   });
 
-  it("verify gives the same report when the cache directory is untrusted", async () => {
+  it("verify gives the same report when the per-tree cache directories are untrusted", async () => {
     const demo = makeDemo();
     try {
       const cacheRoot = join(demo.tmp, "aicek");
       const go = async (): Promise<string> =>
         reportText((await buildReport({ repoRoot: demo.repo, target: { mode: "diff", base: "main", head: "patch-b" }, tests: false, cacheRoot })).report);
       const trusted = await go();
-      chmodSync(cacheRoot, 0o777);
       for (const f of factsFiles(cacheRoot)) rmSync(f);
+      for (const d of readdirSync(cacheRoot, { withFileTypes: true })) if (d.isDirectory() && !d.name.startsWith("snap-")) chmodSync(join(cacheRoot, d.name), 0o777);
       expect(await go()).toBe(trusted);
       expect(factsFiles(cacheRoot)).toEqual([]);
     } finally {
