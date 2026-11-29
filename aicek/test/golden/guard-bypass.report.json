@@ -1,0 +1,248 @@
+{
+  "config": {
+    "hash": "<hash>",
+    "path": "aicek.yml"
+  },
+  "coverage": {
+    "base": {
+      "lcovHash": "<hash>"
+    },
+    "head": {
+      "lcovHash": "<hash>"
+    }
+  },
+  "decisionHash": "<hash>",
+  "findings": [
+    {
+      "cost": {
+        "sites": 1
+      },
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 3,
+            "file": "src/api.ts",
+            "line": 6
+          },
+          "message": "canDispatch is called here and its result decides nothing"
+        },
+        {
+          "kind": "path",
+          "message": "delegates: src/api.ts#apiDispatch → src/orders/policy.ts#canDispatch"
+        },
+        {
+          "kind": "probe",
+          "message": "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL"
+        }
+      ],
+      "file": "src/api.ts",
+      "fingerprint": "<hash>",
+      "fix": "branch on the result before any other work: if (!canDispatch(…)) return …;",
+      "line": 6,
+      "message": "handler calls canDispatch but ignores the result",
+      "rule": "CHG-002",
+      "severity": "blocker",
+      "subject": "canDispatch",
+      "symbol": "src/api.ts#apiDispatch"
+    },
+    {
+      "cost": {
+        "sites": 1
+      },
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 10,
+            "file": "src/batch.ts",
+            "line": 6
+          },
+          "message": "canDispatch is called here, but the surrounding condition ignores its value"
+        },
+        {
+          "kind": "path",
+          "message": "delegates: src/batch.ts#batchDispatch → src/orders/policy.ts#canDispatch"
+        },
+        {
+          "kind": "probe",
+          "message": "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL"
+        }
+      ],
+      "file": "src/batch.ts",
+      "fingerprint": "<hash>",
+      "fix": "make the condition depend on canDispatch(…), e.g. if (!canDispatch(…)) return …;",
+      "line": 6,
+      "message": "the canDispatch result can't change the outcome of `canDispatch(o) || true`",
+      "rule": "CHG-002",
+      "severity": "blocker",
+      "subject": "canDispatch",
+      "symbol": "src/batch.ts#batchDispatch"
+    },
+    {
+      "cost": {
+        "sites": 1
+      },
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 18,
+            "file": "src/portal.ts",
+            "line": 7
+          },
+          "message": "dispatch(o) receives o"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 14,
+            "file": "src/portal.ts",
+            "line": 6
+          },
+          "message": "canDispatch(o) is checked here"
+        },
+        {
+          "kind": "path",
+          "message": "delegates: src/portal.ts#portalDispatch → src/orders/policy.ts#canDispatch"
+        },
+        {
+          "kind": "probe",
+          "message": "after 1 edit at src/orders/policy.ts:3: portal PASS, api FAIL, batch FAIL"
+        }
+      ],
+      "file": "src/portal.ts",
+      "fingerprint": "<hash>",
+      "fix": "check canDispatch(o) before dispatch(o)",
+      "line": 6,
+      "message": "dispatch(o) at src/portal.ts:7 runs before the canDispatch check",
+      "rule": "CHG-002",
+      "severity": "blocker",
+      "subject": "canDispatch",
+      "symbol": "src/portal.ts#portalDispatch"
+    }
+  ],
+  "input": {
+    "base": "<sha>",
+    "head": "<sha>",
+    "mode": "diff",
+    "treeHash": "<sha>"
+  },
+  "notChecked": [
+    {
+      "reason": "CHG-003 canDispatch: no single-site edit makes api pass; not counted in sites needed",
+      "site": "tests/requirements/label.req.ts"
+    },
+    {
+      "reason": "CHG-003 canDispatch: no single-site edit makes batch pass; not counted in sites needed",
+      "site": "tests/requirements/label.req.ts"
+    },
+    {
+      "reason": "CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests",
+      "site": "tests/requirements/label.req.ts"
+    }
+  ],
+  "probes": [
+    {
+      "approximate": false,
+      "canonicalSite": "src/orders/policy.ts:3",
+      "columns": [
+        "portal",
+        "api",
+        "batch"
+      ],
+      "failures": [
+        {
+          "actual": "dispatched",
+          "column": "api",
+          "expected": "rejected",
+          "input": "rejects a ready order without a label",
+          "test": "tests/requirements/label.req.ts#api > rejects a ready order without a label"
+        },
+        {
+          "actual": "dispatched",
+          "column": "batch",
+          "expected": "rejected",
+          "input": "rejects a ready order without a label",
+          "test": "tests/requirements/label.req.ts#batch > rejects a ready order without a label"
+        }
+      ],
+      "matrix": [
+        {
+          "direction": "allow",
+          "injected": "(o.ready && !o.hold) && ((o).shippingLabel != null)",
+          "results": {
+            "api": "FAIL",
+            "batch": "FAIL",
+            "portal": "PASS"
+          },
+          "site": "src/orders/policy.ts:3"
+        }
+      ],
+      "oneEdit": {
+        "api": "FAIL",
+        "batch": "FAIL",
+        "portal": "PASS"
+      },
+      "policy": "canDispatch",
+      "sitesNeeded": 1
+    }
+  ],
+  "score": {
+    "base": 2,
+    "coverage": "measured",
+    "delta": 4,
+    "formula": "crap_dup_sites",
+    "head": 6,
+    "terms": [
+      {
+        "complexity": 1,
+        "coverage": 100,
+        "crap": 1,
+        "dup": 0,
+        "file": "src/api.ts",
+        "fn": "src/api.ts#apiDispatch",
+        "line": 5,
+        "risk": 1,
+        "sites": 1,
+        "symbol": "apiDispatch"
+      },
+      {
+        "complexity": 3,
+        "coverage": 100,
+        "crap": 3,
+        "dup": 0,
+        "file": "src/batch.ts",
+        "fn": "src/batch.ts#batchDispatch",
+        "line": 5,
+        "risk": 3,
+        "sites": 1,
+        "symbol": "batchDispatch"
+      },
+      {
+        "complexity": 2,
+        "coverage": 100,
+        "crap": 2,
+        "dup": 0,
+        "file": "src/portal.ts",
+        "fn": "src/portal.ts#portalDispatch",
+        "line": 5,
+        "risk": 2,
+        "sites": 1,
+        "symbol": "portalDispatch"
+      }
+    ]
+  },
+  "tool": {
+    "deps": {
+      "@ast-grep/cli": "0.51.1",
+      "dependency-cruiser": "18.9.0",
+      "ts-morph": "28.0.0",
+      "typescript": "6.0.2",
+      "vitest": "5.1.2"
+    },
+    "name": "aicek",
+    "version": "0.2.1"
+  },
+  "verdict": "FAIL"
+}

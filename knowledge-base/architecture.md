@@ -238,7 +238,7 @@ The judges watch the demo; they don't run the tool. So the tool ships as **one D
   - **User** `node` (uid 1000) by default. The demo job sets `options: --user root`, since the runner's workspace mounts are not writable by uid 1000.
   - `git config --system safe.directory '*'`, because CI checkouts are owned by another uid.
   - `scripts/demo-local.sh` builds the image and runs the gate steps (clone, `npm ci`, `aicek`) per demo branch locally.
-- **Demo repo** `aicek-demo` (public, separate). It is **generated** from `demo/` in this repo by `scripts/make-demo-repo.sh`: a `main` commit with the base app, branches `patch-a`, `patch-b`, `patch-c` and `edit-config` from the patch files, and a PR for each. Rerunning the script resets the demo before every rehearsal.
+- **Demo repo** `aicek-demo` (public, separate). It is **generated** from `demo/` in this repo by `scripts/make-demo-repo.sh`: a `main` commit with the base app, branches `patch-a`, `patch-b`, `patch-c`, `edit-config`, `tests-weakened`, `guard-bypass` and `architecture-drift` from the patch files, and a PR for each. Rerunning the script resets the demo before every rehearsal.
 - **Its workflow** (`.github/workflows/aicek.yml`) runs in the image, pinned by digest:
   ```yaml
   jobs:

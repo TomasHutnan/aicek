@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the demo: base and all patches are green, and the requirement tests
+# Checks the demo: base and all patches (A, B, C and the three aicek-only cases) are green, and the requirement tests
 # fail on "rejects without a label" for every entry point (as the experiment needs).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -41,6 +41,15 @@ for p in A B C; do
     process.exit(ok ? 0 : 1);
   ' "$d/req.json"
   summary+=("patch $p: green, requirement tests fail as expected")
+done
+
+# The aicek-only cases: green app tests and a clean typecheck, but aicek blocks them.
+for p in tests-weakened guard-bypass architecture-drift; do
+  d="$tmp/$p"; copy_base "$d"; ln -s "$tmp/base/node_modules" "$d/node_modules"
+  (cd "$d" && git apply "$here/patches/$p.diff")
+  echo "== patch $p: tests + typecheck"
+  (cd "$d" && "$vt" run --silent >/dev/null && "$tsc" --noEmit -p .)
+  summary+=("patch $p: green")
 done
 
 echo
