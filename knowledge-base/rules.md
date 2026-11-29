@@ -80,7 +80,8 @@ Reaching the policy is not enough: a "fake fix" calls it and ignores the answer.
 - **What counts as deciding:** the call (through `!`, parentheses, `await`, `as`) is the test of an `if` or ternary, the left operand of `&&` / `||`, or returned; or it is stored in a single `const` that is used that way.
 - **Dependence:** the whole enclosing condition is read as a boolean tree with the verdict as one atom; some assignment of the other atoms must exist where flipping only the verdict flips the result (more than 12 atoms or non-monotone: `notChecked`).
 - **Ordering:** any other call that receives the subject must not sit on the straight-line path before the guard, and must not follow it when both outcomes fall through. Calls inside the guard's own branches are fine, so `if (!canDispatch(o)) return reject(o);` is clean.
-- **Not analysed, never passed, never guessed** (`notChecked`: `guard in <fn> not analysed (<reason>)`): the guard inside a branch, loop, `try`, `switch` or nested block; the policy called in a callback or at module level; the result passed on, stored in `let`, destructured or aliased twice; not exactly one plain argument.
+- **Not analysed, never passed, never guessed** (`notChecked`: `guard in <fn> not analysed (<reason>)`): the guard inside a branch, `try`, `switch` or nested block; the policy called in a callback or at module level; the result passed on, stored in `let`, destructured or aliased twice; not exactly one plain argument.
+- **Loops:** a guard directly in a loop body (`if (!canDispatch(o)) continue;`) is analysed with the body as the frame and `continue` like `return`, when the subject is declared inside the loop; otherwise `notChecked`.
 - **Accepted limits:** only the frame that calls the policy is checked (ignoring a *helper's* wrapped verdict isn't flagged); the branch direction isn't checked (`if (canDispatch(o)) return reject(o);` passes); any call receiving the subject before the guard counts as work (`log(o)`), so move such calls after the check. Fix is message-only.
 
 ## What these methods can and can't see
@@ -94,6 +95,8 @@ Reaching the policy is not enough: a "fake fix" calls it and ignores the answer.
 **DUP-001 can miss an equivalence** (safe: the copy goes unreported): atoms are independent truth-table variables, so exclusive atoms (`status === "A"`, `status === "B"`) can hide a real equivalence; arithmetic isn't normalised (`a + 1 < b` vs `a < b - 1`); with several receivers of one type, numbering follows source order; alias unfolding is conservative; same-shaped types in different files never match.
 
 **DUP-001 can falsely match** (known, accepted): erasure is by design (one receiver of a type is just `Order`, locals without a type are `$N` by position), so unrelated locals can line up, and `a.ready && !b.hold` equals `b.ready && !a.hold` within one function; `>=` → `!(<)` is wrong for NaN; calls are taken as pure; mutation through another reference isn't seen.
+
+**DUP-002 / switch / methods:** a condition nested in a branch of a test on the policy's fields (nested `if`, `switch` case) is never compared alone; both halves go to `notChecked`, as does any `switch` on a policy field or a switch-bodied policy. A delegating handler is only compared with copies of Jaccard overlap > 0.5. `Class.method` policies are a config error; same-named methods elsewhere are plain copies.
 
 **Out of scope, stated in the report:** whether a requirement was understood, whether a name is meaningful, whether an abstraction is "right".
 
