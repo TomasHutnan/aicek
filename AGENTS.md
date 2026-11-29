@@ -54,7 +54,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | [cli.md](knowledge-base/cli.md) | Commands, flags, exit codes, `ui`, `patch`, skills, terminal output, output files |
 | [config-format.md](knowledge-base/config-format.md) | The `aicek.yml` format and field reference |
 | [rules.md](knowledge-base/rules.md) | Rule catalog (DUP / CHG / TST / GATE; implemented, then planned), finding format, method limits |
-| [probe.md](knowledge-base/probe.md) | The change experiment (CHG-003) and the owner's table |
+| [probe.md](knowledge-base/probe.md) | The probe (CHG-003) and the owner's table |
 | [score.md](knowledge-base/score.md) | Why CRAP, our extension, the demo numbers, implementation details |
 | [determinism.md](knowledge-base/determinism.md) | Why no LLM in the verdict, determinism mechanisms, how we prove it |
 | [reconfig.md](knowledge-base/reconfig.md) | Proposing rules: mining, dismissing, drafting from prose |

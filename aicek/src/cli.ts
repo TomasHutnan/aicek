@@ -100,7 +100,7 @@ export type ParsedCommand =
       agent?: "claude" | "opencode" | "none";   // absent: none when every selected finding has edits, else claude
       dryRun: boolean;
     }
-  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; drafts: string[]; experimentDrafts: { policy: string; prose: string }[] }
+  | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; drafts: string[]; probeDrafts: { policy: string; prose: string }[] }
   | { cmd: "skills-install"; global: GlobalOptions; dir: string; agents: string; force: boolean }
   | { cmd: "skills-list"; global: GlobalOptions }
   | { cmd: "help"; output: string }
@@ -178,7 +178,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .addOption(new Option("--fail-on <severity>", "override gate.fail_on").choices(["blocker", "high"]))
     .option("--approve <hash>", "approve a config change for GATE-001")
     .option("--approve-head", "approve the head config's hash", false)
-    .option("--no-probe", "skip the change experiment (CHG-003)")
+    .option("--no-probe", "skip the probe (CHG-003)")
     .option("--no-tests", "do not run the repo's tests: coverage not measured (cov = 100 %), probe skipped")
     .option("--format <list>", "comma-separated output formats (text, json, sarif, md, html); overrides output.formats", parseFormats)
     .option("--annotations", "print GitHub ::error/::warning commands for blocker, high and medium findings (overrides ci.annotations)")
@@ -206,7 +206,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .command("ui")
     .description("interactive session: live progress, findings, evidence, fix preview (TTY only)")
     .argument("[target...]", "<base>..<head> | at <commit>")
-    .option("--no-probe", "skip the change experiment (CHG-003)")
+    .option("--no-probe", "skip the probe (CHG-003)")
     .option("--no-tests", "do not run the repo's tests")
     .action((target: string[], o: { probe: boolean; tests: boolean }) => {
       result = { cmd: "ui", global: global(), target: parseVerifyTarget(target), probe: o.probe, tests: o.tests };
@@ -223,7 +223,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
 
   program
     .command("probe")
-    .description("replay one experiment injection and rerun its tests")
+    .description("replay one probe injection and rerun its tests")
     .requiredOption("--site <file:line>", "decision site", parseSite)
     .argument("[target...]", "<base>..<head> | at <commit>")
     .action((target: string[], o: { site: { file: string; line: number } }) => {
@@ -283,18 +283,18 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     .option("--reason <text>", "why (required with --dismiss)")
     .option("--show-dismissed", "list dismissed ids with their reasons", false)
     .option("--draft <prose>", "draft a rule from prose with the LLM (repeatable)", (v: string, prev: string[] = []) => [...prev, v], [] as string[])
-    .option("--draft-experiment <policy-and-prose...>", 'draft a policy\'s experiment (requirement + tests) from the prose of the next requirement: --draft-experiment canDispatch "every order needs a shipping label"')
-    .action((target: string[], o: { accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; draft: string[]; draftExperiment?: string[] }) => {
+    .option("--draft-probe <policy-and-prose...>", 'draft a policy\'s probe (requirement + tests) from the prose of the next requirement: --draft-probe canDispatch "every order needs a shipping label"')
+    .action((target: string[], o: { accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; draft: string[]; draftProbe?: string[] }) => {
       const t = parseVerifyTarget(target);
       if (t.mode === "diff") throw new InvalidArgumentError("usage: aicek reconfig [at <commit>]");
       if (o.dismiss.length > 0 && (o.reason === undefined || o.reason.trim() === "")) throw new InvalidArgumentError("--dismiss needs --reason \"<text>\"");
       if (o.reason !== undefined && o.dismiss.length === 0) throw new InvalidArgumentError("--reason only goes with --dismiss");
       const clash = o.acceptAll ? o.dismiss : o.dismiss.filter((id) => o.accept.includes(id));
       if (clash.length > 0) throw new InvalidArgumentError(`cannot both accept and dismiss ${clash.join(", ")}`);
-      const de = o.draftExperiment ?? [];
-      if (de.length % 2 !== 0) throw new InvalidArgumentError('usage: aicek reconfig --draft-experiment <policy> "<prose of the next requirement>"');
-      const experimentDrafts = Array.from({ length: de.length / 2 }, (_, i) => ({ policy: de[2 * i]!, prose: de[2 * i + 1]! }));
-      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, dismiss: o.dismiss, ...(o.reason !== undefined ? { reason: o.reason } : {}), showDismissed: o.showDismissed, drafts: o.draft, experimentDrafts };
+      const de = o.draftProbe ?? [];
+      if (de.length % 2 !== 0) throw new InvalidArgumentError('usage: aicek reconfig --draft-probe <policy> "<prose of the next requirement>"');
+      const probeDrafts = Array.from({ length: de.length / 2 }, (_, i) => ({ policy: de[2 * i]!, prose: de[2 * i + 1]! }));
+      result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, dismiss: o.dismiss, ...(o.reason !== undefined ? { reason: o.reason } : {}), showDismissed: o.showDismissed, drafts: o.draft, probeDrafts };
     });
 
   const skills = program.command("skills").description("install the agent skills that teach coding agents to use aicek");
@@ -452,8 +452,8 @@ async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): P
     acceptAll: p.acceptAll,
     ...(p.dismiss.length > 0 && p.reason !== undefined ? { dismiss: p.dismiss, reason: p.reason } : {}),
     ...(p.drafts.length > 0 ? { drafts: p.drafts } : {}),
-    ...(p.experimentDrafts.length > 0 ? { experimentDrafts: p.experimentDrafts } : {}),
-    ...(p.drafts.length + p.experimentDrafts.length > 0 ? { client: perunClient() } : {}),
+    ...(p.probeDrafts.length > 0 ? { probeDrafts: p.probeDrafts } : {}),
+    ...(p.drafts.length + p.probeDrafts.length > 0 ? { client: perunClient() } : {}),
   });
   process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel, { dismissed: res.file.dismissed, show: p.showDismissed }, termOf(p.global)));
   if (res.accepted.length > 0) diag(`accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review`, p.global, "ok");

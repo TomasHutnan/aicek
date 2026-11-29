@@ -85,9 +85,21 @@ describe("config schema", () => {
     expect(() => load(MIN + "policies:\n  p:\n    file: a.ts\n    used_by: [b.ts#h]\n    severity: { CHG-999: low }\n")).toThrow(ConfigError);
   });
 
+  it("rejects the old policies.<name>.experiment key with a rename message and its line", () => {
+    const bad = MIN + "policies:\n  p:\n    file: a.ts\n    used_by: [b.ts#h]\n    experiment: { requirement: $subject != null, tests: t.ts }\n";
+    try {
+      load(bad);
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigError);
+      expect((e as ConfigError).message).toMatch(/policies.p.experiment was renamed to policies.p.probe$/);
+      expect((e as ConfigError).line).toBe(MIN.split("\n").length + 4);
+    }
+  });
+
   it("rejects bad refs, requirements without $subject, empty used_by", () => {
     expect(() => load(MIN + "policies:\n  p:\n    file: a.ts\n    used_by: [b.ts]\n")).toThrow(/file#symbol/);
-    expect(() => load(MIN + "policies:\n  p:\n    file: a.ts\n    used_by: [b.ts#h]\n    experiment: { requirement: x != null, tests: t.ts }\n")).toThrow(/\$subject/);
+    expect(() => load(MIN + "policies:\n  p:\n    file: a.ts\n    used_by: [b.ts#h]\n    probe: { requirement: x != null, tests: t.ts }\n")).toThrow(/\$subject/);
     expect(() => load(MIN + "policies:\n  p:\n    file: a.ts\n    used_by: {}\n")).toThrow(ConfigError);
   });
 

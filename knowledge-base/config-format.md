@@ -1,6 +1,6 @@
 # Config format: `aicek.yml`
 
-The repo's quality rules, one file at the repo root. It states **what must hold**; the tool knows **how to check it**. Written once per repo by the owner, or proposed by `aicek reconfig` and reviewed. Any change to it is held by GATE-001 until someone approves explicitly. The schema is `aicek/src/config/schema.ts` (zod 4). Check codes are explained in [rules.md](rules.md), the experiment in [probe.md](probe.md).
+The repo's quality rules, one file at the repo root. It states **what must hold**; the tool knows **how to check it**. Written once per repo by the owner, or proposed by `aicek reconfig` and reviewed. Any change to it is held by GATE-001 until someone approves explicitly. The schema is `aicek/src/config/schema.ts` (zod 4). Check codes are explained in [rules.md](rules.md), the probe in [probe.md](probe.md).
 
 ## Example (the demo repo)
 ```yaml
@@ -19,7 +19,7 @@ policies:                             # named decisions that must live in ONE pl
       api:    src/api.ts#apiDispatch
       batch:  src/batch.ts#batchDispatch
     hint: "rejected orders must go through reject() for the audit log"   # optional owner note
-    experiment:                       # optional; confirms the static finding by running tests
+    probe:                       # optional; confirms the static finding by running tests
       requirement: "$subject.shippingLabel != null"
       tests: tests/requirements/label.req.ts   # one top-level describe() per used_by label
   canRefund:
@@ -81,7 +81,7 @@ A policy is a business decision with one home. One entry switches on these check
 | CHG-002 | blocker | A `used_by` handler doesn't delegate to the policy, or calls it without using the result |
 | DUP-001 | high | A copy of the policy's condition sits **outside** every `used_by` handler (a new entry point, a helper). Searches all of `source` |
 | DUP-002 | blocker | A condition overlaps the policy but is equivalent neither to it nor to its negation: a drifted copy, with a counterexample and a witness test |
-| CHG-003 | blocker | The experiment shows an entry point an edit at the policy doesn't reach, and no static finding explains it |
+| CHG-003 | blocker | The probe shows an entry point an edit at the policy doesn't reach, and no static finding explains it |
 
 | Field | Meaning |
 | :--- | :--- |
@@ -90,9 +90,11 @@ A policy is a business decision with one home. One entry switches on these check
 | `fields` | Optional. Fields that make up the decision (default: property reads on the policy's parameter) |
 | `severity` | Optional. One value for all checks of this policy, or a map per check code |
 | `hint` | Optional owner text, shown as a `note` in findings and given to `patch`; never used as the fix (the fix is generated from the AST, [rules.md](rules.md#rule-interface)) |
-| `experiment.requirement` | The simulated next requirement as a boolean expression; must contain `$subject`, bound at each site to the expression the decision reads from |
-| `experiment.tests` | Tests for the new requirement, one top-level `describe` per `used_by` label. They fail on current code by design, so they must not match the normal test glob (hence `.req.ts`) |
-| `experiment.regression` | Optional command run once at the confirmation step ([probe.md](probe.md#algorithm)) |
+| `probe.requirement` | The simulated next requirement as a boolean expression; must contain `$subject`, bound at each site to the expression the decision reads from |
+| `probe.tests` | Tests for the new requirement, one top-level `describe` per `used_by` label. They fail on current code by design, so they must not match the normal test glob (hence `.req.ts`) |
+| `probe.regression` | Optional command run once at the confirmation step ([probe.md](probe.md#algorithm)) |
+
+`policies.<name>.probe` was called `experiment` before. The old key is a config error (`policies.<name>.experiment was renamed to policies.<name>.probe`), not an alias.
 
 **Policy body** must be one `return` expression whose `&&`/`||`/`??` are the function's only branches; anything else goes to `notChecked`. **Decision-site candidates** are conditions in `source` minus `exclude` and `tests` that share an atom with the body or read one of `fields`; one that can't be normalised or has more than 12 atoms goes to `notChecked`. **Delegation** may be transitive: at most 3 resolved calls through helpers inside `source`.
 
@@ -141,4 +143,4 @@ Switches for the workflow, read with `aicek config --github-output` ([cli.md](cl
 **Decision: `output` and `ci` are not exempt from GATE-001.** They can't change the verdict, but `ci.pr_comment: never`, `markdown.max_findings: 0` or `sarif.min_severity: blocker` hide findings from the reviewers who approve the PR. Cost: a cosmetic edit needs the same `aicek-approved` label as a rule edit. That is cheap next to a PR that quietly mutes its own report.
 
 ## `reconfig`
-Dismissals for `aicek reconfig` ([reconfig.md](reconfig.md#dismissing)): a list of `{id, reason}` (`policy:<name>`, `convention:<key>`, `experiment:<policy>` or `near-miss:<hex>`; reason required; a duplicate id is a config error). Advisory only: `verify` never reads it, and it is **left out of the config hash** so a dismissal doesn't change the approval hash. A PR adding one is still held by GATE-001 and shows the raw diff.
+Dismissals for `aicek reconfig` ([reconfig.md](reconfig.md#dismissing)): a list of `{id, reason}` (`policy:<name>`, `convention:<key>`, `probe:<policy>` or `near-miss:<hex>`; reason required; a duplicate id is a config error). Advisory only: `verify` never reads it, and it is **left out of the config hash** so a dismissal doesn't change the approval hash. A PR adding one is still held by GATE-001 and shows the raw diff.

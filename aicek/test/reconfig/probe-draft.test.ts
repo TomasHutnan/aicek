@@ -1,5 +1,5 @@
 /**
- * `reconfig --draft-experiment` on the real demo (patch-a, policy canDispatch) with a fake LLM client.
+ * `reconfig --draft-probe` on the real demo (patch-a, policy canDispatch) with a fake LLM client.
  * Needs demo/base/node_modules (`npm ci --ignore-scripts` there), like the probe demo tests.
  */
 import { execFileSync } from "node:child_process";
@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config/load.js";
-import { parsesAsExpression } from "../../src/reconfig/experiment.js";
+import { parsesAsExpression } from "../../src/reconfig/probe.js";
 import { reconfig, type LlmClient } from "../../src/reconfig/index.js";
 import { cleanupTemps, commit, gitc, initRepo, tempDir } from "../source/helpers.js";
 
@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const demoBase = resolve(here, "../../../demo/base");
 const demoNodeModules = join(demoBase, "node_modules");
 const have = existsSync(join(demoNodeModules, ".bin", "vitest"));
-if (!have) console.warn(`[reconfig] skipping experiment draft tests: run \`npm ci\` in ${demoBase} first`);
+if (!have) console.warn(`[reconfig] skipping probe draft tests: run \`npm ci\` in ${demoBase} first`);
 const it_ = have ? it : it.skip;
 
 const PROSE = "every order needs a shipping label";
@@ -46,8 +46,8 @@ ${extra}`;
 
 const GOOD = reqTest({ portal: "", api: "", batch: "" });
 
-/** demo/base + patch-a committed, with the demo's own experiment removed so a new one can be drafted. */
-function repoPatchA(keepExperiment = false): string {
+/** demo/base + patch-a committed, with the demo's own probe removed so a new one can be drafted. */
+function repoPatchA(keepProbe = false): string {
   const repo = initRepo();
   const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: demoBase, encoding: "utf8" }).split("\n").filter(Boolean);
   const tarball = join(tempDir("aicek-exp-tar-"), "demo.tar");
@@ -56,11 +56,11 @@ function repoPatchA(keepExperiment = false): string {
   gitc(repo, "add", "-A");
   gitc(repo, "commit", "-q", "-m", "main");
   gitc(repo, "apply", resolve(demoBase, "../patches/A.diff"));
-  const cfg = readFileSync(join(repo, "aicek.yml"), "utf8").replace(keepExperiment ? /^$/ : /    experiment:\n      requirement: .*\n      tests: .*\n/, "");
-  if (!keepExperiment) expect(cfg).not.toContain("experiment");
+  const cfg = readFileSync(join(repo, "aicek.yml"), "utf8").replace(keepProbe ? /^$/ : /    probe:\n      requirement: .*\n      tests: .*\n/, "");
+  if (!keepProbe) expect(cfg).not.toContain("probe");
   execFileSync("node", ["-e", `require("fs").writeFileSync(${JSON.stringify(join(repo, "aicek.yml"))}, ${JSON.stringify(cfg)})`]);
   gitc(repo, "add", "-A");
-  commit(repo, "patch-a, no experiment");
+  commit(repo, "patch-a, no probe");
   symlinkSync(demoNodeModules, join(repo, "node_modules"), "dir");
   return repo;
 }
@@ -79,20 +79,20 @@ const answer = (over: { requirement?: string; path?: string; content?: string } 
 });
 
 const draft = (repo: string, client: LlmClient, extra: Partial<Parameters<typeof reconfig>[0]> = {}) =>
-  reconfig({ repoRoot: repo, target: { mode: "at", commit: "HEAD" }, cacheRoot: tempDir("aicek-exp-cache-"), client, experimentDrafts: [{ policy: "canDispatch", prose: PROSE }], ...extra });
+  reconfig({ repoRoot: repo, target: { mode: "at", commit: "HEAD" }, cacheRoot: tempDir("aicek-exp-cache-"), client, probeDrafts: [{ policy: "canDispatch", prose: PROSE }], ...extra });
 
 const reasonOf = (r: Awaited<ReturnType<typeof draft>>): string => r.rejectedDrafts.map((x) => x.reason).join("\n");
 
-describe("reconfig --draft-experiment", () => {
+describe("reconfig --draft-probe", () => {
   it_("proposes a valid draft, with the prompt carrying source, handlers, fixture and example", async () => {
     const repo = repoPatchA();
     const seen: string[] = [];
     const r = await draft(repo, fake(answer(), seen));
     expect(r.rejectedDrafts).toEqual([]);
-    const p = r.file.proposals.find((x) => x.id === "experiment:canDispatch")!;
-    expect(p).toMatchObject({ kind: "experiment", source: "drafted", name: "canDispatch", entry: { requirement: "$subject.shippingLabel != null", tests: PATH } });
+    const p = r.file.proposals.find((x) => x.id === "probe:canDispatch")!;
+    expect(p).toMatchObject({ kind: "probe", source: "drafted", name: "canDispatch", entry: { requirement: "$subject.shippingLabel != null", tests: PATH } });
     expect(p.testFile).toEqual({ path: PATH, content: GOOD });
-    expect(p.yaml).toContain("experiment:");
+    expect(p.yaml).toContain("probe:");
     expect(seen[0]).toContain("export function canDispatch");
     expect(seen[0]).toContain("api: src/api.ts#apiDispatch");
     expect(seen[0]).toContain("makeOrder");
@@ -100,19 +100,19 @@ describe("reconfig --draft-experiment", () => {
     expect(seen[0]).toContain("tests/**/*.spec.ts");
     // nothing reaches the repo without --accept
     expect(existsSync(join(repo, PATH))).toBe(false);
-    expect(readFileSync(join(repo, "aicek.yml"), "utf8")).not.toContain("experiment");
+    expect(readFileSync(join(repo, "aicek.yml"), "utf8")).not.toContain("probe");
     const proposed = readFileSync(join(repo, ".aicek/reconfig/proposed-aicek.yml"), "utf8");
-    expect(proposed).toContain("PROPOSED by aicek reconfig (experiment:canDispatch; drafted by LLM)");
-    expect(loadConfig("aicek.yml", { content: proposed }).config.policies.canDispatch?.experiment?.tests).toBe(PATH);
+    expect(proposed).toContain("PROPOSED by aicek reconfig (probe:canDispatch; drafted by LLM)");
+    expect(loadConfig("aicek.yml", { content: proposed }).config.policies.canDispatch?.probe?.tests).toBe(PATH);
     expect(readFileSync(join(repo, ".aicek/reconfig/files", PATH), "utf8")).toBe(GOOD);
   }, 120_000);
 
   it_("--accept writes the config entry and the test file; a stored draft survives a later run", async () => {
     const repo = repoPatchA();
     await draft(repo, fake(answer()));
-    const r = await reconfig({ repoRoot: repo, target: { mode: "at", commit: "HEAD" }, cacheRoot: tempDir("aicek-exp-cache-"), accept: ["experiment:canDispatch"] });
-    expect(r.accepted).toEqual(["experiment:canDispatch"]);
-    const exp = loadConfig("aicek.yml", { content: readFileSync(join(repo, "aicek.yml"), "utf8") }).config.policies.canDispatch?.experiment;
+    const r = await reconfig({ repoRoot: repo, target: { mode: "at", commit: "HEAD" }, cacheRoot: tempDir("aicek-exp-cache-"), accept: ["probe:canDispatch"] });
+    expect(r.accepted).toEqual(["probe:canDispatch"]);
+    const exp = loadConfig("aicek.yml", { content: readFileSync(join(repo, "aicek.yml"), "utf8") }).config.policies.canDispatch?.probe;
     expect(exp).toEqual({ requirement: "$subject.shippingLabel != null", tests: PATH });
     expect(readFileSync(join(repo, PATH), "utf8")).toBe(GOOD);
   }, 120_000);
@@ -124,7 +124,7 @@ describe("reconfig --draft-experiment", () => {
     rmSync(join(repo, "tests/requirements"), { recursive: true });
     symlinkSync(outside, join(repo, "tests/requirements"), "dir");
     const before = readFileSync(join(repo, "aicek.yml"), "utf8");
-    await expect(reconfig({ repoRoot: repo, target: { mode: "tree" }, cacheRoot: tempDir("aicek-exp-cache-"), accept: ["experiment:canDispatch"] })).rejects.toThrow(/symlink/);
+    await expect(reconfig({ repoRoot: repo, target: { mode: "tree" }, cacheRoot: tempDir("aicek-exp-cache-"), accept: ["probe:canDispatch"] })).rejects.toThrow(/symlink/);
     expect(existsSync(join(outside, "shipping.req.ts"))).toBe(false);
     expect(readFileSync(join(repo, "aicek.yml"), "utf8")).toBe(before);
   }, 120_000);
@@ -149,19 +149,19 @@ describe("reconfig --draft-experiment", () => {
     it_(`not proposed: ${name}`, async () => {
       const repo = repoPatchA();
       const r = await draft(repo, fake(ans));
-      expect(r.file.proposals.filter((p) => p.kind === "experiment")).toEqual([]);
+      expect(r.file.proposals.filter((p) => p.kind === "probe")).toEqual([]);
       expect(reasonOf(r)).toMatch(re);
-      expect(r.file.notProposed.some((n) => n.site.startsWith("draft-experiment: canDispatch"))).toBe(true);
+      expect(r.file.notProposed.some((n) => n.site.startsWith("draft-probe: canDispatch"))).toBe(true);
       expect(existsSync(join(repo, ans.testFile.path.startsWith("tests/") ? ans.testFile.path : "tests/none"))).toBe(ans.testFile.path === "tests/requirements/label.req.ts");
     }, 120_000);
   }
 
-  it_("rejects a policy that already has an experiment, and an unknown policy", async () => {
+  it_("rejects a policy that already has a probe, and an unknown policy", async () => {
     const repo = repoPatchA();
-    const r1 = await draft(repo, fake(answer()), { experimentDrafts: [{ policy: "nope", prose: PROSE }] });
+    const r1 = await draft(repo, fake(answer()), { probeDrafts: [{ policy: "nope", prose: PROSE }] });
     expect(reasonOf(r1)).toMatch(/policy nope does not exist/);
     const r2 = await draft(repoPatchA(true), fake(answer()));
-    expect(reasonOf(r2)).toMatch(/policy canDispatch already has an experiment/);
+    expect(reasonOf(r2)).toMatch(/policy canDispatch already has a probe/);
   }, 120_000);
 });
 

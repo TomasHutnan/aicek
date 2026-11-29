@@ -37,7 +37,7 @@ Two AI patches enforce the same dispatch rule (portal, API, batch):
 
 Both pass CI.
 
-Suggested experiment:
+Suggested probe:
 1. New requirement: every order needs a shipping label. Write the same accept/reject tests for each path.
 2. Add the label check at **one** location in each patch and rerun the tests. Expected: Patch A passes on all paths and needs 1 edit site; Patch B passes on the portal only and needs 3 edit sites.
 3. Report the exact diff and the failing test for each missed path.

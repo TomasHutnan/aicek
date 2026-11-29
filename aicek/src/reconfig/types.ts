@@ -7,11 +7,11 @@ export interface EvidenceItem {
 }
 
 export interface Proposal {
-  /** `policy:<name>`, `convention:<key>` or `experiment:<policy>`; what `--accept` takes. */
+  /** `policy:<name>`, `convention:<key>` or `probe:<policy>`; what `--accept` takes. */
   id: string;
-  kind: "policy" | "convention" | "experiment";
+  kind: "policy" | "convention" | "probe";
   source: "mined" | "drafted";
-  /** Key under `policies:` / `conventions:`; for an experiment, the policy it belongs to. */
+  /** Key under `policies:` / `conventions:`; for a probe, the policy it belongs to. */
   name: string;
   support: number;
   opportunities: number;
@@ -27,7 +27,7 @@ export interface Proposal {
   yaml: string;
   /** Rule files to write next to the config: repo-relative path → content. Sorted by path. */
   ruleFiles: { path: string; content: string }[];
-  /** Experiment drafts: the requirement test file to write (repo-relative `.req.ts` path, content). */
+  /** Probe drafts: the requirement test file to write (repo-relative `.req.ts` path, content). */
   testFile?: { path: string; content: string };
   /** Drafts only: the owner's prose and what the rule run found. */
   draft?: { prose: string; model: string; hits: number | null; explanation: string; notCovered: string | null };

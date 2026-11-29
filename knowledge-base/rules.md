@@ -40,7 +40,7 @@ A condition is a *candidate copy* of a policy when it is normalised, in `source`
 | :--- | :--- | :--- |
 | CHG-001 | Edit sites per policy. Not a finding: the count is the `cost` of findings and the table's last column | Site count |
 | CHG-002 | A `used_by` handler doesn't delegate to its policy, **or calls it without using the verdict** ([guard check](#chg-002-guard-check)) | Call graph from the handler (at most 3 hops), no inline decision, the call's value must guard the work |
-| CHG-003 | An entry point an edit at the policy doesn't reach, and no static finding explains it | [probe.md](probe.md) |
+| CHG-003 | Probe: an entry point the next change doesn't reach, and no static finding explains it | [probe.md](probe.md) |
 | CHG-005 | CRAP over `metrics.crap.max` in a changed function (medium). Feeds the score | Complexity + coverage ([score.md](score.md)) |
 
 ## Conventions (third-party engines)

@@ -16,7 +16,7 @@ export const CONFIG_PATH = "aicek.yml";
 /** Why a pattern is protected; shown as evidence. */
 export interface ProtectedPattern {
   pattern: string;    // repo-relative path or glob
-  source: string;     // "config", "policies.canDispatch.experiment.tests", "builtins.protected"
+  source: string;     // "config", "policies.canDispatch.probe.tests", "builtins.protected"
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -47,7 +47,7 @@ export function protectedPatterns(raw: unknown, configPath = CONFIG_PATH): Prote
   if (isObject(policies)) {
     for (const name of sortBytes(Object.keys(policies))) {
       const p = policies[name];
-      if (isObject(p) && isObject(p["experiment"])) add(p["experiment"]["tests"], `policies.${name}.experiment.tests`);
+      if (isObject(p) && isObject(p["probe"])) add(p["probe"]["tests"], `policies.${name}.probe.tests`);
     }
   }
   const conventions = raw["conventions"];

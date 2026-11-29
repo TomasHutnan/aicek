@@ -13,11 +13,11 @@ Always the one at head (the commit being checked), never the working tree. In di
 | `fields` | Optional: the decision fields; default the property reads on the policy parameter |
 | `severity` | One severity for all checks of the policy, or a map `{DUP-001: blocker}` |
 | `hint` | Optional text shown as evidence and given to `patch`; never used as the fix |
-| `experiment.requirement` | Boolean expression with `$subject`, the simulated next requirement |
-| `experiment.tests` | Test file (`*.req.ts`), one top-level `describe` per `used_by` label, must fail on current code |
-| `experiment.regression` | Optional command run once at confirmation, binaries from `node_modules/.bin`, no `npx` |
+| `probe.requirement` | Boolean expression with `$subject`, the simulated next requirement |
+| `probe.tests` | Test file (`*.req.ts`), one top-level `describe` per `used_by` label, must fail on current code |
+| `probe.regression` | Optional command run once at confirmation, binaries from `node_modules/.bin`, no `npx` |
 
-Checks a policy switches on: CHG-002 (handler does not delegate, blocker), DUP-001 (copy outside every handler, high), DUP-002 (drifted copy, blocker, with counterexample and a witness test), CHG-003 (experiment reaches fewer entry points than expected, blocker). Delegation may be transitive, at most 3 resolved calls, helpers inside `source`.
+Checks a policy switches on: CHG-002 (handler does not delegate, blocker), DUP-001 (copy outside every handler, high), DUP-002 (drifted copy, blocker, with counterexample and a witness test), CHG-003 (probe reaches fewer entry points than expected, blocker). Delegation may be transitive, at most 3 resolved calls, helpers inside `source`.
 
 ## conventions.<key>
 `uses: ast-grep | dependency-cruiser`, `rule: <file>`, `severity` (required). The key is the rule id shown in findings. The rule file must be a regular file inside the repo (a symlink leaving it is refused). Failure to run it is `notChecked`, not an error; an analyser that cannot start is exit 2.
@@ -55,6 +55,6 @@ A change to `aicek.yml`, any file it references, or `builtins.protected` is a bl
 
 ## reconfig details
 - `aicek reconfig [at <commit>]` mines proposals (policies from equivalent conditions in several functions, layers from one-way imports, naming conventions) into `.aicek/reconfig/`. `aicek.yml` changes only with `--accept` or `--dismiss`.
-- Ids: `policy:<name>`, `convention:<key>`, `experiment:<policy>`, `near-miss:<hex>` (dismiss only).
+- Ids: `policy:<name>`, `convention:<key>`, `probe:<policy>`, `near-miss:<hex>` (dismiss only).
 - Exit 1: a draft was rejected or an id is unknown (nothing is accepted then). Exit 2: `--dismiss` without `--reason`, or the same id in `--accept` and `--dismiss`.
-- `--draft` and `--draft-experiment` call the LLM (env `LLM_API_KEY`, `LLM_BASE_URL`, model `LLM_MODEL_FAST`). Output is validated: the policy and `used_by` refs must exist, rule files must run, experiment tests must fail on the unmodified code and pass once the requirement is injected.
+- `--draft` and `--draft-probe` call the LLM (env `LLM_API_KEY`, `LLM_BASE_URL`, model `LLM_MODEL_FAST`). Output is validated: the policy and `used_by` refs must exist, rule files must run, probe tests must fail on the unmodified code and pass once the requirement is injected.

@@ -28,7 +28,7 @@
   "input": { "base": "<sha>", "head": "<sha>", "mode": "diff", "treeHash": "<sha>" },
   "notChecked": [
     { "reason": "canDispatch: used_by handler not found", "site": "src/api.ts#apiDispatch" },
-    { "reason": "CHG-003 canDispatch: requirement tests failed to load; experiment not run", "site": "tests/requirements/label.req.ts" }
+    { "reason": "CHG-003 canDispatch: requirement tests failed to load; probe not run", "site": "tests/requirements/label.req.ts" }
   ],
   "probes": [],
   "score": { "base": 0, "delta": 0, "coverage": "measured", "formula": "crap_dup_sites", "head": 0, "terms": [] },

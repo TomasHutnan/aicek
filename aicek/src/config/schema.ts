@@ -27,7 +27,7 @@ export const refSchema = z.string().regex(REF, "must be `file#symbol`");
 
 const globList = z.array(z.string().min(1));
 
-const experimentSchema = z.strictObject({
+const probeSchema = z.strictObject({
   requirement: z.string().min(1).refine((s) => s.includes("$subject"), "must reference $subject"),
   tests: z.string().min(1),
   regression: z.string().min(1).optional(),
@@ -43,7 +43,7 @@ const policySchema = z.strictObject({
   fields: z.array(z.string().min(1)).min(1).optional(),
   severity: z.union([severitySchema, z.partialRecord(policyCheckCodeSchema, severitySchema)]).optional(),
   hint: z.string().min(1).optional(),
-  experiment: experimentSchema.optional(),
+  probe: probeSchema.optional(),
 });
 
 const conventionSchema = z.strictObject({

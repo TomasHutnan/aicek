@@ -67,6 +67,8 @@ describe("other commands", () => {
     expect(() => parseCli(["probe"])).toThrow();
     expect(parseCli(["perturb", "main..patch-b"])).toMatchObject({ cmd: "perturb", base: "main", head: "patch-b", runs: 10 });
     expect(parseCli(["perturb", "a..b", "--runs", "3"])).toMatchObject({ runs: 3 });
+    expect(parseCli(["reconfig", "--draft-probe", "canDispatch", "every order needs a label"])).toMatchObject({ cmd: "reconfig", probeDrafts: [{ policy: "canDispatch", prose: "every order needs a label" }] });
+    expect(() => parseCli(["reconfig", "--draft-experiment", "canDispatch", "x"])).toThrow();
     expect(parseCli(["reconfig", "--draft", "x"])).toMatchObject({ cmd: "reconfig", drafts: ["x"], acceptAll: false, accept: [] });
   });
   it("help and version", () => {

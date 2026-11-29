@@ -59,10 +59,10 @@
   [2mwitness[22m[2m:[22m [32mtrue[39m
 [2mpolicies[22m[2m:[22m
   [2mcanDispatch[22m[2m:[22m
-    [2mexperiment[22m[2m:[22m
+    [2mfile[22m[2m:[22m src/orders/policy.ts
+    [2mprobe[22m[2m:[22m
       [2mrequirement[22m[2m:[22m $subject.shippingLabel != null
       [2mtests[22m[2m:[22m tests/requirements/label.req.ts
-    [2mfile[22m[2m:[22m src/orders/policy.ts
     [2mused_by[22m[2m:[22m
       [2mapi[22m[2m:[22m src/api.ts#apiDispatch
       [2mbatch[22m[2m:[22m src/batch.ts#batchDispatch

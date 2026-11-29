@@ -9,7 +9,7 @@
 
 [33m! Not checked (2)[39m
 [2m│[22m canDispatch: used_by handler not found  [2msrc/api.ts#apiDispatch[22m
-[2m└[22m CHG-003 canDispatch: requirement tests failed to load; experiment not run
+[2m└[22m CHG-003 canDispatch: requirement tests failed to load; probe not run
 [2m [22m [2mtests/requirements/label.req.ts[22m
 
 [1mScore[22m [1m0[22m [2m(0 from 0)[22m  [2mΣ CRAP × (1 + copy) × sites[22m

@@ -52,7 +52,7 @@ Every check is deterministic: AST and truth-table analysis, test runs on a snaps
 | Where | Tool | What it does | Guard |
 | :--- | :--- | :--- | :--- |
 | `aicek patch --agent` | Claude Code headless, or opencode on PERUN | Fixes findings without a deterministic edit | Deterministic edits first; protected files and tests reverted if touched; `verify` reruns |
-| `aicek reconfig --draft` / `--draft-experiment` | openai SDK on PERUN (`gpt-oss-120b`) | Drafts a rule or a requirement test from prose | Must type-check and pass self-tests; a human accepts it; GATE-001 holds it |
+| `aicek reconfig --draft` / `--draft-probe` | openai SDK on PERUN (`gpt-oss-120b`) | Drafts a rule or a requirement test from prose | Must type-check and pass self-tests; a human accepts it; GATE-001 holds it |
 | Agent skills (`aicek skills install`) | Your own coding agent | Runs the verify → fix → rerun loop, writes rules | Skills forbid editing the gate or weakening tests |
 
 Mining in `reconfig` (policies, layers, naming conventions) is deterministic, and dismissals are recorded in `aicek.yml` with a reason.
