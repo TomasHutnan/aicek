@@ -4,30 +4,51 @@
  */
 import { GLYPHS } from "../ui/glyphs.js";
 import { sanitize } from "../ui/sanitize.js";
-import { LOGO_LINES, LOGO_MIN_COLUMNS, LOGO_MIN_ROWS } from "../ui/logo.js";
+import { COMPACT_MARK, COMPACT_MARK_ASCII, LOGO_LINES, LOGO_MIN_COLUMNS, LOGO_MIN_ROWS, robotSpans, ROBOT_MIN_COLUMNS, ROBOT_MIN_ROWS } from "../ui/logo.js";
 import { findingBody, findingHead, footerLines, notCheckedBlock, probeBlock, scoreBlock, wrapSpans, type Line } from "../ui/render-pretty.js";
 import type { Span } from "../ui/theme.js";
 import type { VerifyViewModel } from "../ui/view-model.js";
 import type { DiffLine, Preview, Progress, RuleItem, RulesModel, RulesProgress, StageName } from "./types.js";
 
-/** True when the logo fits: at least 46 columns and 24 rows (the start screen is 23 lines high with it). */
+/** True when the wordmark fits (without the robot): at least 46 columns and 24 rows. */
 export function logoFits(size: { columns: number; rows: number }): boolean {
   return size.columns >= LOGO_MIN_COLUMNS && size.rows >= LOGO_MIN_ROWS;
 }
 
+/** True when the robot fits next to the wordmark: 68 columns and 23 rows (an 80x24 terminal has both). */
+export function robotFits(size: { columns: number; rows: number }): boolean {
+  return size.columns >= ROBOT_MIN_COLUMNS && size.rows >= ROBOT_MIN_ROWS;
+}
+
 /**
- * The top of the start / progress screen. Big enough: the logo in the accent tone with the version under it.
- * Otherwise a one-line `aicek` title. The results screen never shows it (it keeps the compact header).
+ * The brand block of the start screens: the robot with the wordmark and the version beside it (10 lines); the
+ * wordmark and the version under it when only that fits; otherwise null (callers print a one-line mark).
+ * `ascii`: no colour, so plain ASCII art.
  */
-export function startHeader(size: { columns: number; rows: number }, version: string, target: string, secs: number): Line[] {
-  const title: Line = [{ text: "aicek", bold: true }, muted(`  checking ${sanitize(target)}`), muted(`  ${secs}s`)];
-  if (!logoFits(size)) return [title];
-  return [
-    ...LOGO_LINES.map((l): Line => [{ text: l, tone: "accent" }]),
-    [muted(`aicek ${version} · deterministic quality gate`)],
-    [],
-    [muted(`checking ${sanitize(target)}  ${secs}s`)],
-  ];
+export function brandBlock(size: { columns: number; rows: number }, version: string, ascii = false): Line[] | null {
+  const tagline: Span = muted(`aicek ${version} · deterministic quality gate`);
+  if (robotFits(size)) {
+    const robot = robotSpans(ascii);
+    const right: Line[] = [...LOGO_LINES.map((l): Line => [{ text: l, tone: "accent" }]), [tagline]];
+    return robot.map((r, i): Line => [...r, { text: "  " }, ...(right[i] ?? [])]);
+  }
+  if (logoFits(size)) return [...LOGO_LINES.map((l): Line => [{ text: l, tone: "accent" }]), [tagline]];
+  return null;
+}
+
+/** The one-line mark and title for small terminals. */
+export function compactTitle(ascii: boolean, rest: Span[]): Line {
+  return [{ text: ascii ? COMPACT_MARK_ASCII : COMPACT_MARK, tone: "accent" }, { text: " aicek", bold: true }, ...rest];
+}
+
+/**
+ * The top of the start / progress screen: the brand block, then what is checked. Small terminals get the one-line
+ * mark. The results screen never shows it (it keeps the compact header).
+ */
+export function startHeader(size: { columns: number; rows: number }, version: string, target: string, secs: number, ascii = false): Line[] {
+  const brand = brandBlock(size, version, ascii);
+  if (!brand) return [compactTitle(ascii, [muted(`  checking ${sanitize(target)}`), muted(`  ${secs}s`)])];
+  return [...brand, ...(robotFits(size) ? [] : [[]]), [muted(`checking ${sanitize(target)}  ${secs}s`)]];
 }
 
 export const TABS = ["Findings", "Probe", "Not checked", "Score", "Rules"] as const;
@@ -164,7 +185,7 @@ export const HELP: readonly KeyHint[] = [
   { key: "p", label: "preview the deterministic fix as a diff" },
   { key: "y / n", label: "in a preview: apply and commit it / cancel" },
   { key: "o", label: "open file:line in $VISUAL / $EDITOR" },
-  { key: "r", label: "choose another range (base, head, working tree or one commit); also while verify runs" },
+  { key: "r", label: "choose another range or commit (also while running)" },
   { key: "u", label: "rerun verify on the same range" },
   { key: "c", label: "queue the plain block of the finding, printed after quitting" },
   { key: "?", label: "this help" },
@@ -283,8 +304,10 @@ export function rulesBody(st: RulesPanelState, selected: number, expanded: Reado
   if (!st.model) {
     lines.push([{ text: "Rules", bold: true }, muted("  aicek reconfig: propose rules from your code")], []);
     if (st.error) lines.push([{ text: sanitize(st.error), tone: "danger" }], []);
-    lines.push([{ text: "R" , tone: "code" }, { text: " or Enter  mine proposals (reads the working tree, deterministic, no LLM, writes only .aicek/reconfig/)" }]);
-    lines.push([{ text: "D", tone: "code" }, { text: "          draft a rule from prose (LLM, network call)" }, ...(canDraft ? [] : [muted("  unavailable: LLM_API_KEY not set")])]);
+    lines.push([{ text: "R", tone: "code" }, { text: " or Enter  mine proposals (deterministic, no LLM)" }]);
+    lines.push([{ text: "            writes only .aicek/reconfig/" }]);
+    lines.push([{ text: "D", tone: "code" }, { text: "           draft a rule from prose (LLM, network call)" }]);
+    if (!canDraft) lines.push([muted("            unavailable: LLM_API_KEY not set")]);
     return { lines, focus: 0 };
   }
   const items = st.model.items;
@@ -319,4 +342,42 @@ export function rulesBody(st: RulesPanelState, selected: number, expanded: Reado
     }
   });
   return { lines, focus };
+}
+
+/**
+ * A key-hint line that fits `width`: the items are joined with two spaces; when they do not fit, items are dropped
+ * from the end of `optional` (least important last) so that `always` (help, quit) stays visible.
+ */
+export function fitHints(optional: readonly string[], always: readonly string[], width: number): string {
+  const join = (o: readonly string[]): string => [...o, ...always].join("  ");
+  let o = [...optional];
+  while (o.length > 0 && join(o).length > width) o = o.slice(0, -1);
+  return join(o);
+}
+
+/** `text` of at most `max` columns, the middle replaced by `…` (a branch name keeps its start and its end). */
+function middle(text: string, max: number): string {
+  const c = [...text];
+  if (c.length <= max) return text;
+  if (max <= 1) return "…";
+  const tail = Math.floor((max - 1) / 2);
+  return `${c.slice(0, max - 1 - tail).join("")}…${c.slice(c.length - tail).join("")}`;
+}
+
+/**
+ * The range label (`base..head (3b3d27b..0daaf16)`, `at <commit>`) within `budget` columns: long ref names are
+ * shortened in the middle, the short shas in brackets stay.
+ */
+export function shrinkLabel(label: string, budget: number): string {
+  if (label.length <= budget) return label;
+  const open = label.indexOf(" (");
+  const shas = open >= 0 ? label.slice(open) : "";
+  const range = open >= 0 ? label.slice(0, open) : label;
+  const room = Math.max(8, budget - shas.length);
+  const parts = range.startsWith("at ") ? null : range.split("..");
+  if (parts && parts.length === 2) {
+    const each = Math.max(4, Math.floor((room - 2) / 2));
+    return `${middle(parts[0]!, each)}..${middle(parts[1]!, each)}${shas}`;
+  }
+  return `${middle(range, room)}${shas}`;
 }

@@ -13,7 +13,7 @@ import type { Span } from "../ui/theme.js";
 import { buildViewModel, type VerifyViewModel } from "../ui/view-model.js";
 import { Lines, LineView } from "./components.js";
 import { RangePicker } from "./picker.js";
-import { HELP, previewBody, ProgressBuffer, progressLines, rulesBody, startHeader, TABS, tabBody, tabCount, windowLines, type RulesPanelState, type StageState, type Tab } from "./screens.js";
+import { fitHints, HELP, previewBody, ProgressBuffer, progressLines, rulesBody, shrinkLabel, startHeader, TABS, tabBody, tabCount, windowLines, type RulesPanelState, type StageState, type Tab } from "./screens.js";
 import type { Outcome, Preview, RulesModel, RulesResult, StageName, UiOptions, UiResult, UiTarget } from "./types.js";
 
 const TICK_MS = 50;
@@ -23,7 +23,7 @@ const muted = (text: string): Span => ({ text, tone: "muted" });
 type Mode = "list" | "preview" | "help";
 /** A one-line prompt on the Rules panel: dismiss needs a reason, draft needs the prose; accept asks y/n. */
 type Prompt = { kind: "dismiss"; id: string; text: string } | { kind: "draft"; text: string } | { kind: "accept"; id: string };
-type Phase = "running" | "ready" | "busy";
+type Phase = "running" | "ready" | "busy" | "error";
 interface Status {
   text: string;
   tone: "ok" | "warn" | "danger" | "muted";
@@ -41,6 +41,22 @@ export function targetLabel(t: UiTarget): string {
 }
 const noop = (): void => {};
 const sameTarget = (a: UiTarget, b: UiTarget): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** `text` broken at spaces into lines of at most `width` columns (long words are cut). */
+function wrapText(text: string, width: number): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (let word of text.split(" ")) {
+    while (word.length > width) {
+      if (cur) (out.push(cur), (cur = ""));
+      out.push(word.slice(0, width));
+      word = word.slice(width);
+    }
+    if (cur && cur.length + 1 + word.length > width) (out.push(cur), (cur = word));
+    else cur = cur ? `${cur} ${word}` : word;
+  }
+  return [...out, cur];
+}
 
 const isCancel = (e: unknown): boolean => e instanceof Error && e.name === "CancelledError";
 const verdictCode = (o: Outcome): 0 | 1 => (o.report.verdict === "PASS" ? 0 : 1);
@@ -75,6 +91,8 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   const [rulesSel, setRulesSel] = useState(0);
   const [rulesOpen, setRulesOpen] = useState<ReadonlySet<number>>(new Set());
   const [prompt, setPrompt] = useState<Prompt | null>(null);
+  /** An engine error during a run: shown on its own screen (r / u / q), never printed after the UI is gone. */
+  const [errorMsg, setErrorMsg] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [target, setTarget] = useState<UiTarget | undefined>(opts.startTarget);
   const [label, setLabel] = useState(opts.target);
@@ -107,7 +125,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   // Spinner, elapsed time and the throttled copy of the engine's events: UI only, never reaches the report.
   // One timer, 50 ms: at most 20 repaints a second however many events the engine sends.
   useEffect(() => {
-    if (phase === "ready" && !rules.mining) return;
+    if ((phase === "ready" || phase === "error") && !rules.mining) return;
     const t = setInterval(() => {
       setTick((n) => n + 1);
       if (buf.current.dirty) setStages(buf.current.snapshot());
@@ -161,7 +179,10 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         (e: unknown) => {
           if (ctrl.current !== c) return;
           if (c.signal.aborted || isCancel(e)) finish(130);
-          else finish(2, sanitize(e instanceof Error ? e.message : String(e)));
+          else {
+            setErrorMsg(sanitize(e instanceof Error ? e.message : String(e)));
+            setPhase("error");
+          }
         },
       );
     },
@@ -186,10 +207,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       );
     }
     return () => void (live = false);
-  }, [target, opts.repoRoot]);
+  }, [target, opts.repoRoot, phase === "ready"]);
 
   /** Picker result: remember the range, then switch (an equal range just reruns). */
+  const startProblemUsed = useRef(false);
   const switchTo = (t: UiTarget): void => {
+    startProblemUsed.current = true;
     setRecent((r) => [t, ...r.filter((x) => !sameTarget(x, t))].slice(0, 5));
     setPicking(false);
     run(t);
@@ -280,6 +303,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       }
       return;
     }
+    if (phase === "error") {
+      if (input === "r" && opts.repoRoot) return setPicking(true);
+      if (input === "u") return run();
+      if (ctrlC || key.escape || input === "q") finish(2, errorMsg);
+      return;
+    }
     if (phase === "busy") {
       if (ctrlC) flash("applying a fix: wait for it to finish", "warn");
       return;
@@ -303,7 +332,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         }
       } else if (key.return) {
         const text = prompt.text.trim();
-        if (text === "") return flash(prompt.kind === "dismiss" ? "a reason is required: type it, Esc cancels" : "type the rule in prose, Esc cancels", "warn");
+        if (text === "") return flash(prompt.kind === "dismiss" ? "a reason is required" : "type the rule in prose", "warn");
         setPrompt(null);
         if (prompt.kind === "dismiss") runRules(`dismissing ${prompt.id}`, (run) => rd.dismiss(prompt.id, text, run));
         else runRules("drafting with the LLM (network)", (run) => rd.draft(text, run));
@@ -398,10 +427,24 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         rows={rows}
         initial={target ?? null}
         recent={recent}
+        {...(opts.startProblem && !startProblemUsed.current ? { problem: opts.startProblem } : {})}
+        {...(opts.version ? { version: opts.version } : {})}
         onRun={switchTo}
         onCancel={() => (inflight.current === null && opts.pick ? finish(130) : setPicking(false))}
       />
     );
+  }
+
+  // ----- engine error -----
+  if (phase === "error") {
+    const lines: Line[] = [
+      [{ text: "aicek", bold: true }, muted(`  ${sanitize(shrinkLabel(label, columns - 10))}`)],
+      [],
+      ...wrapText(errorMsg, width - 2).map((t, i): Line => [{ text: i === 0 ? `${GLYPHS.fail} ` : "  ", tone: "danger" }, { text: t, tone: "danger" }]),
+      [],
+      [muted(`${opts.repoRoot ? "r change range · " : ""}u retry · q quit`)],
+    ];
+    return <Lines lines={lines} color={opts.color} />;
   }
 
   // ----- running -----
@@ -409,28 +452,34 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     const frame = SPINNER[Math.floor(tick / 2) % SPINNER.length]!;
     const secs = Math.floor(tick / 20);
     const lines: Line[] = [
-      ...startHeader({ columns, rows }, opts.version ?? "", label, secs),
+      ...startHeader({ columns, rows }, opts.version ?? "", shrinkLabel(label, columns - 16), secs, !opts.color),
       [],
       ...progressLines(stages, frame, width),
       [],
-      [muted(cancelling ? "cancelling: stopping child processes and removing temp files (press again to leave at once)" : `Esc / q / Ctrl-C cancels${opts.repoRoot ? "   r chooses another range" : ""}`)],
+      [muted(cancelling ? "cancelling: stopping tools, removing temp files (press again to leave now)" : `Esc / q / Ctrl-C cancels${opts.repoRoot ? "   r chooses another range" : ""}`)],
     ];
     return <Lines lines={lines} color={opts.color} />;
   }
 
   // ----- ready / busy -----
   const parts = headerParts(vm);
-  const tabLine: Line = TABS.flatMap((t, i): Span[] => {
+  const tabLabels = TABS.map((t) => {
     const n = tabCount(vm, t, rules.model);
-    const label = n === undefined ? t : `${t} ${n}`;
-    return [...(i > 0 ? [muted("  ")] : []), t === tab ? { text: `[${label}]`, bold: true, tone: "accent" as const } : muted(` ${label} `)];
+    return n === undefined ? t : `${t} ${n}`;
+  });
+  // Too narrow for every name: the inactive panels shrink to their number (1-5 switch to them).
+  const full = tabLabels.reduce((w, l, i) => w + l.length + (i > 0 ? 4 : 2), 0) + 2;
+  const tabLine: Line = TABS.flatMap((t, i): Span[] => {
+    const label = tabLabels[i]!;
+    const shown = t === tab || full <= columns ? label : String(i + 1);
+    return [...(i > 0 ? [muted("  ")] : []), t === tab ? { text: `[${shown}]`, bold: true, tone: "accent" as const } : muted(` ${shown} `)];
   });
 
   const chrome = 7;
   const bodyHeight = Math.max(3, rows - chrome);
   let body: { lines: Line[]; focus: number };
   if (mode === "help") {
-    body = { lines: [[{ text: "Keys", bold: true }], [], ...HELP.map((h): Line => [{ text: h.key.padEnd(10), tone: "code" }, { text: h.label }])], focus: 0 };
+    body = { lines: [[{ text: "Keys", bold: true }], ...HELP.map((h): Line => [{ text: h.key.padEnd(10), tone: "code" }, { text: h.label }])], focus: 0 };
   } else if (mode === "preview" && preview) {
     const b = previewBody(preview.n, preview.rule, preview.preview, width);
     body = { lines: b.lines, focus: preview.scroll + 1 };
@@ -451,13 +500,13 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
           : prompt
             ? prompt.kind === "accept" ? "y accept   n / Esc cancel" : "Enter submit   Esc cancel"
             : tab === "Rules"
-              ? "↑↓ move  Enter expand  a accept  d dismiss  D draft  R mine again  Tab panel  ? help  q quit"
-              : "↑↓ move  Enter expand  Tab panel  p preview  o open  r range  u rerun  R rules  c copy  ? q quit";
+              ? fitHints(["↑↓ move", "Enter expand", "a accept", "d dismiss", "D draft", "R mine again", "Tab panel"], ["? help", "q quit"], columns)
+              : fitHints(["↑↓ move", "Enter expand", "Tab panel", "p preview", "r range", "u rerun", "R rules", "o open", "c copy"], ["? help", "q quit"], columns);
 
   return (
     <Box flexDirection="column" width={columns}>
       <LineView line={parts.main} color={opts.color} />
-      <LineView line={target ? [muted(`${sanitize(label)} · ${vm.config} · aicek ${vm.version}`)] : parts.meta} color={opts.color} />
+      <LineView line={target ? [muted(`${sanitize(shrinkLabel(label, columns - ` · ${vm.config} · aicek ${vm.version}`.length))} · ${vm.config} · aicek ${vm.version}`)] : parts.meta} color={opts.color} />
       <LineView line={[...tabLine, muted(more)]} color={opts.color} />
       <Lines lines={win.shown} color={opts.color} />
       <Text> </Text>
@@ -466,7 +515,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
           {SPINNER[Math.floor(tick / 2) % SPINNER.length]} {busyLabel}
         </Text>
       ) : prompt ? (
-        <LineView line={promptLine(prompt, status?.tone === "warn" ? status.text : undefined)} color={opts.color} />
+        <LineView line={promptLine(prompt, columns, status?.tone === "warn" ? status.text : undefined)} color={opts.color} />
       ) : status ? (
         <LineView line={[{ text: status.text, ...(status.tone !== "muted" ? { tone: status.tone } : { tone: "muted" as const }) }]} color={opts.color} />
       ) : (
@@ -478,8 +527,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
 }
 
 /** The one-line prompt under the Rules panel. */
-function promptLine(p: Prompt, warn?: string): Line {
-  if (p.kind === "accept") return [{ text: `Accept ${sanitize(p.id)} into aicek.yml? `, bold: true }, { text: "y/n", tone: "code" }, muted("  (a human approves it afterwards: GATE-001)")];
+function promptLine(p: Prompt, columns: number, warn?: string): Line {
+  if (p.kind === "accept") {
+    const head = `Accept ${sanitize(p.id)} into aicek.yml? y/n`;
+    const note = "  (a human approves it afterwards: GATE-001)";
+    return [{ text: `Accept ${sanitize(p.id)} into aicek.yml? `, bold: true }, { text: "y/n", tone: "code" }, ...(head.length + note.length <= columns ? [muted(note)] : [])];
+  }
   const w: Span[] = warn ? [{ text: `  ${warn}`, tone: "warn" }] : [];
   if (p.kind === "dismiss") return [{ text: `Dismiss ${sanitize(p.id)}, reason: `, bold: true }, { text: p.text }, { text: "▏", tone: "code" }, ...w];
   return [{ text: "Draft a rule (LLM, network), describe it: ", bold: true }, { text: p.text }, { text: "▏", tone: "code" }, ...w];

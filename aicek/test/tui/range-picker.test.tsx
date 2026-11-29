@@ -22,6 +22,14 @@ import { makeDemo, type DemoRepo } from "../engine/demo.js";
 const golden = (name: string): Report => loadGolden(new URL(`../golden/${name}.report.json`, import.meta.url));
 const outcome = (r: Report): Outcome => ({ report: r, reportSha: "0180".padEnd(64, "0"), reportPath: ".aicek/report.json" });
 const tick = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** Polls until `cond` holds (up to 5 s): the git calls behind the picker take longer on a loaded machine than any fixed sleep. */
+async function until(cond: () => boolean, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("timed out waiting for the condition");
+    await tick(10);
+  }
+}
 const KEY = { up: "\x1b[A", down: "\x1b[B", enter: "\r", esc: "\x1b", bs: "\x7f" };
 const EVIL = "\x1b[31mEVIL\x1b[0m";
 
@@ -276,13 +284,17 @@ describe("range picker", () => {
     await tick(150);
     expect(r.frame()).toContain("Esc / q / Ctrl-C cancels");
     await r.type("r");
+    await until(() => r.frame().includes("b base"));
     await r.type("h");
+    await until(() => r.frame().includes("filter"));
     await r.type("patch-a");
     await r.type(KEY.enter);
+    await until(() => r.frame().includes("Enter run"));
+    await until(() => r.frame().includes("origin/patch-a") && !r.frame().includes("filter"));
     await r.type(KEY.enter);
-    await tick(300);
+    await until(() => order.length === 3);
+    await until(() => r.frame().includes("score 4"));
     expect(order).toEqual(["start origin/patch-b", "settled origin/patch-b", "start origin/patch-a"]);
-    expect(r.frame()).toContain("score 4");
     r.t.unmount();
   });
 });
@@ -299,10 +311,13 @@ describe("sanitising", () => {
     const c2 = join(tmp, "clone2");
     git(tmp, "clone", "-q", "-b", "patch-b", join(tmp, "src"), c2);
     const r = rig({ start, repoRoot: c2 });
-    await tick(200);
+    await until(() => r.frame().includes("Esc / q / Ctrl-C cancels") || r.frame().includes("[Findings"));
     await r.type("r");
+    await until(() => r.frame().includes("b base"));
     await r.type("h");
+    await until(() => r.frame().includes("filter"));
     await r.type("EVIL");
+    await until(() => r.frame().includes("\\x1b[31mEVIL"));
     const f = r.frame();
     expect(f).toContain("\\x1b[31mEVIL");
     expect(f).not.toContain("\x1b");

@@ -83,3 +83,28 @@ export async function describeRange(repoRoot: string, base: string, head: string
   const count = await gitRaw(repoRoot, ["rev-list", "--count", "--end-of-options", `${mb}..${headSha}`]);
   return { baseSha: mb.slice(0, 7), headSha: headSha.slice(0, 7), commits: Number(count.stdout.trim()) || 0, files: (await changedFiles(repoRoot, mb, headSha)).length };
 }
+
+type Target = { mode: "tree" } | { mode: "at"; commit: string } | { mode: "diff"; base: string; head: string };
+
+/**
+ * Checks the refs of a target the user typed. Null when all resolve. Otherwise the first problem (`unknown git ref: x`)
+ * and, when every bad ref has a remote-tracking twin (a fresh clone has only its default branch locally), the target
+ * with `origin/` added. The caller shows it and lets the user confirm; nothing is rewritten silently.
+ */
+export async function diagnoseTarget(repoRoot: string, t: Target): Promise<{ message: string; suggestion?: Target } | null> {
+  const refs = t.mode === "diff" ? [t.base, t.head] : t.mode === "at" ? [t.commit] : [];
+  let message: string | null = null;
+  const fixed = new Map<string, string>();
+  let allFixable = true;
+  for (const ref of refs) {
+    if ((await shortSha(repoRoot, ref)) !== null || fixed.has(ref)) continue;
+    message ??= ref.startsWith("-") ? `invalid ref: ${ref}` : `unknown git ref: ${ref}`;
+    const twin = `origin/${ref}`;
+    if (!ref.startsWith("-") && !ref.includes("/") && (await shortSha(repoRoot, twin)) !== null) fixed.set(ref, twin);
+    else allFixable = false;
+  }
+  if (message === null) return null;
+  if (!allFixable) return { message };
+  const fix = (r: string): string => fixed.get(r) ?? r;
+  return { message, suggestion: t.mode === "diff" ? { mode: "diff", base: fix(t.base), head: fix(t.head) } : t.mode === "at" ? { mode: "at", commit: fix(t.commit) } : t };
+}

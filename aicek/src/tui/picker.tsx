@@ -12,7 +12,7 @@ import { sanitize } from "../ui/sanitize.js";
 import type { Line } from "../ui/render-pretty.js";
 import type { Span } from "../ui/theme.js";
 import { LineView, Lines } from "./components.js";
-import { windowLines } from "./screens.js";
+import { brandBlock, windowLines } from "./screens.js";
 import type { UiTarget } from "./types.js";
 
 const muted = (text: string): Span => ({ text, tone: "muted" });
@@ -41,6 +41,7 @@ export function buildChoices(listing: RefListing, field: Field, recent: readonly
   return f === "" ? all : all.filter((c) => `${c.ref || "working tree"} ${c.detail ?? ""}`.toLowerCase().includes(f));
 }
 
+const suggestText = (t: UiTarget): string => (t.mode === "diff" ? `${t.base}..${t.head}` : t.mode === "at" ? `at ${t.commit}` : "the working tree");
 const refText = (c: Choice): string => (c.group === "worktree" ? "working tree" : c.ref);
 
 /** The rows of the open list: group headers, the choices, and the "use what I typed" row when something is typed. */
@@ -96,15 +97,21 @@ export interface PickerProps {
   initial: UiTarget | null;
   /** Targets run in this session, newest first. */
   recent: readonly UiTarget[];
+  /** The session's start range did not resolve: shown as the error, with the corrected range ready for Enter. */
+  problem?: { message: string; suggestion?: UiTarget };
+  /** aicek's version; with it (and room) the start screen shows the logo. */
+  version?: string;
   onRun: (t: UiTarget) => void;
   onCancel: () => void;
 }
 
-export function RangePicker({ repoRoot, color, columns, rows, initial, recent, onRun, onCancel }: PickerProps): ReactElement {
+export function RangePicker({ repoRoot, color, columns, rows, initial, recent, problem, version, onRun, onCancel }: PickerProps): ReactElement {
   const [listing, setListing] = useState<RefListing | null>(null);
   const [fields, setFields] = useState<Fields>({ mode: "range", base: "", head: null, at: "" });
   const [list, setList] = useState<{ field: Field; filter: string; sel: number } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(problem?.message ?? null);
+  /** Until a field changes: the suggested fix of an unresolved start range (Enter uses it). */
+  const [suggest, setSuggest] = useState<UiTarget | null>(problem?.suggestion ?? null);
   const [summary, setSummary] = useState<{ text: string; tone: "muted" | "ok" | "danger"; baseSha?: string; headSha?: string }>({ text: "reading git…", tone: "muted" });
   const busy = useRef(false);
   const width = Math.max(20, Math.min(columns, 100));
@@ -161,6 +168,7 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, o
       }
     }
     setError(null);
+    setSuggest(null);
     setList(null);
     setFields((f) => (field === "base" ? { ...f, base: ref } : field === "at" ? { ...f, at: ref } : { ...f, head: ref === "" ? null : ref }));
   };
@@ -169,6 +177,16 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, o
     if (busy.current) return;
     busy.current = true;
     try {
+      if (suggest) {
+        try {
+          if (suggest.mode === "diff") await describeRange(repoRoot, suggest.base, suggest.head);
+          else if (suggest.mode === "at" && (await shortSha(repoRoot, suggest.commit)) === null) throw new Error(`unknown git ref: ${suggest.commit}`);
+        } catch (e) {
+          setSuggest(null);
+          return setError(e instanceof Error ? e.message.split("\n")[0] ?? "" : String(e));
+        }
+        return onRun(suggest);
+      }
       if (fields.mode === "at") {
         if ((await shortSha(repoRoot, fields.at)) === null) return setError(`unknown git ref: ${fields.at}`);
         return onRun({ mode: "at", commit: fields.at });
@@ -208,10 +226,10 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, o
     }
     if (key.escape || (key.ctrl && input === "c")) onCancel();
     else if (key.return) void run();
-    else if (input === "m") (setError(null), setFields((f) => ({ ...f, mode: f.mode === "range" ? "at" : "range" })));
+    else if (input === "m") (setError(null), setSuggest(null), setFields((f) => ({ ...f, mode: f.mode === "range" ? "at" : "range" })));
     else if (input === "s" && fields.mode === "range") {
       if (fields.head === null) setError("the working tree can only be the head: pick a branch for it first (h)");
-      else (setError(null), setFields((f) => ({ ...f, base: f.head ?? f.base, head: f.base })));
+      else (setError(null), setSuggest(null), setFields((f) => ({ ...f, base: f.head ?? f.base, head: f.base })));
     } else if (input === "b" && fields.mode === "range") (setError(null), setList({ field: "base", filter: "", sel: 0 }));
     else if (input === "h" && fields.mode === "range") (setError(null), setList({ field: "head", filter: "", sel: 0 }));
     else if ((input === "c" || input === "b" || input === "h") && fields.mode === "at") (setError(null), setList({ field: "at", filter: "", sel: 0 }));
@@ -227,11 +245,13 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, o
   const field = (label: string, key: string, value: string, sha?: string): Line => [
     { text: `${label}  `, bold: true },
     { text: sanitize(value === "" ? "(none)" : value), repo: true, ...(value === "" ? { tone: "muted" as const } : {}) },
-    ...(sha ? [muted(`  ${sha}`)] : []),
+    ...(sha && !value.startsWith(sha) ? [muted(`  ${sha}`)] : []),
     muted(`   ${key}`),
   ];
 
-  const header: Line[] = [[{ text: "aicek", bold: true }, muted("  choose what to check")], []];
+  // The start screen (not the open list) carries the logo when the terminal has room for it.
+  const brand = !list && version !== undefined ? brandBlock({ columns, rows: rows + 1 }, version, !color) : null;
+  const header: Line[] = brand ? [...brand, [{ text: "choose what to check", bold: true }], []] : [[{ text: "aicek", bold: true }, muted("  choose what to check")], []];
   let body: Line[];
   if (!listing) body = [[muted("reading git…")], ...(error ? [[{ text: error, tone: "danger" as const }] as Line] : [])];
   else if (list) {
@@ -247,10 +267,14 @@ export function RangePicker({ repoRoot, color, columns, rows, initial, recent, o
         ? [field("base", "b", fields.base, summary.baseSha), field("head", "h", fields.head === null ? "working tree" : fields.head, summary.headSha)]
         : [field("commit", "c", fields.at, summary.headSha)]),
       [],
-      [{ text: sanitize(summary.text), tone: summary.tone }],
+      suggest
+        ? [{ text: `did you mean ${sanitize(suggestText(suggest))}? Enter to use it`, tone: "ok" }]
+        : error === summary.text
+          ? []
+          : [{ text: sanitize(summary.text), tone: summary.tone }],
     ];
   }
-  const hints = list ? "type to filter  ↑↓ move  Enter choose  Esc back" : "b base  h head  s swap  m mode  Enter run  Esc back";
+  const hints = list ? "type to filter  ↑↓ move  Enter choose  Esc back" : fields.mode === "at" ? "c commit  m mode  Enter run  Esc back" : "b base  h head  s swap  m mode  Enter run  Esc back";
   return (
     <Box flexDirection="column" width={columns}>
       <Lines lines={header} color={color} />

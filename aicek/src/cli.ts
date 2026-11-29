@@ -32,6 +32,7 @@ import type { RulesDeps } from "./ui/rules-model.js";
 import { sha256Hex } from "./report/canonical.js";
 import { splitCommand } from "./util/exec.js";
 import { repoRootOf, resolveCommit } from "./source/git.js";
+import { diagnoseTarget } from "./source/refs.js";
 import { EXIT, type ExitCode, type Severity } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
 
@@ -534,18 +535,34 @@ export function openInEditor(repoRoot: string, file: string, line: number): { me
  * to it as callbacks, so the TUI imports neither. Exits with the verdict at quit (0/1), 130 when cancelled.
  */
 async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode> {
-  if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
+  const tty = process.stdin.isTTY === true && process.stdout.isTTY === true;
+  const hasRefs = p.target.mode !== "tree";
+  // Refs given on the command line are resolved before anything is drawn. Without a terminal the error says
+  // "did you mean origin/x?" (exit 2); with one the picker opens on the typed range and the user confirms the fix.
+  let startProblem: { message: string; suggestion?: VerifyTarget } | undefined;
+  if (hasRefs && tty) {
+    startProblem = (await diagnoseTarget(await repoRootOf(process.cwd()), p.target)) ?? undefined;
+  } else if (hasRefs) {
+    const root = await repoRootOf(process.cwd());
+    if (p.target.mode === "diff") {
+      await resolveCommit(root, p.target.base);
+      await resolveCommit(root, p.target.head);
+    } else if (p.target.mode === "at") await resolveCommit(root, p.target.commit);
+  }
+  if (!tty) {
     diag("ui needs an interactive terminal (stdin and stdout must be TTYs); use `aicek verify` here", p.global);
     return EXIT.ERROR;
   }
   const repoRoot = await repoRootOf(process.cwd());
   const configPath = p.global.config;
-  // Refs given on the command line must resolve (the error says "did you mean origin/x?"); they are never rewritten.
-  if (p.target.mode === "diff") {
-    await resolveCommit(repoRoot, p.target.base);
-    await resolveCommit(repoRoot, p.target.head);
-  } else if (p.target.mode === "at") await resolveCommit(repoRoot, p.target.commit);
   let current: VerifyTarget = p.target;   // the range on screen; the Rules panel mines for it
+  /** Fixes edit the checked-out tree: when the range on screen ends elsewhere, say so instead of failing on a missing file. */
+  const notCheckedOut = (): string | null => {
+    const ref = current.mode === "diff" ? current.head : current.mode === "at" ? current.commit : null;
+    if (ref === null) return null;
+    const rev = (r: string): string => spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{commit}`], { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
+    return rev(ref) === rev("HEAD") ? null : `a fix edits the checked-out tree, which is not ${ref}: check that branch out first (git switch), then rerun`;
+  };
   const colorEnv = { flag: undefined, isTTY: true, env: process.env, color: p.global.color };
   const { runInteractive } = await import("./tui/index.js");
   const outcomeOf = (report: Awaited<ReturnType<typeof verify>>["report"], sha: string, rel: string) => ({ report, reportSha: sha, reportPath: posix.join(rel, REPORT_JSON) });
@@ -555,7 +572,8 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
     target: p.target.mode === "diff" ? `${p.target.base}..${p.target.head}` : p.target.mode === "at" ? `at ${p.target.commit}` : "working tree",
     repoRoot,
     startTarget: p.target,
-    pick: p.pick === true,
+    pick: p.pick === true || startProblem !== undefined,
+    ...(startProblem ? { startProblem } : {}),
     deps: {
       verify: async ({ signal, onProgress, target }) => {
         current = target ?? p.target;
@@ -563,6 +581,8 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
         return outcomeOf(r.report, r.reportSha, r.outDirRel);
       },
       preview: (report, n) => {
+        const off = notCheckedOut();
+        if (off) return { method: "none", files: [], reason: off };
         try {
           return previewFix(repoRoot, configPath, report, n);
         } catch (e) {
@@ -570,8 +590,10 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
         }
       },
       apply: async (n) => {
+        const off = notCheckedOut();
+        if (off) return { ok: false, message: off };
         try {
-          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests });
+          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests, out: () => {}, onProgress: () => {} });
           const rel = outputDir(loadConfig(join(repoRoot, configPath)).config).replace(/\/+$/, "");
           const text = readFileSync(join(repoRoot, rel, REPORT_JSON), "utf8");
           return { ok: patched.view.entries.some((e) => e.action === "fixed"), message: patchSummary(patched.view), outcome: outcomeOf(JSON.parse(text), sha256Hex(text), rel) };
@@ -609,7 +631,7 @@ async function uiRulesDeps(o: { repoRoot: string; configPath: string; target: ()
   const canDraft = Boolean(o.env.LLM_API_KEY);
   return {
     canDraft,
-    draftHint: "drafting needs LLM_API_KEY in the environment (it calls the PERUN LLM over the network; set it in .env and restart); mining and everything else work without it",
+    draftHint: "drafting is a network call and needs LLM_API_KEY (set it in .env, restart)",
     mine: async (run) => (await mine(run)).model,
     accept: async (id, run) => {
       const r = await mine(run, { accept: [id] });

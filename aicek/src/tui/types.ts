@@ -66,6 +66,8 @@ export interface UiOptions {
   repoRoot?: string;
   /** The range the session starts on (also what `target` labels). Absent: verify() is called without a target. */
   startTarget?: UiTarget;
+  /** The start range did not resolve: the picker opens on it with this error and, when given, the corrected range for Enter. */
+  startProblem?: { message: string; suggestion?: UiTarget };
   /** Open the range picker first instead of running (`aicek ui` with no target). Needs `repoRoot`. */
   pick?: boolean;
   stdin?: NodeJS.ReadStream;
