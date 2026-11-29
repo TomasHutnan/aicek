@@ -16,6 +16,6 @@ PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=3 portal=PASS api=FAI
   fail: api: rejects a ready order without a label -> expected rejected, got dispatched tests/requirements/label.req.ts
   fail: batch: rejects a ready order without a label -> expected rejected, got dispatched tests/requirements/label.req.ts
 
-SCORE sum CRAP(m) * (1 + dup(m)) * sites(m) (aicek.yml -> metrics.score)
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
 REPORT .aicek/report.json sha256=0180... decision=9f71...
 NEXT aicek patch -B | aicek patch -n1

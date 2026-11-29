@@ -73,7 +73,7 @@ Implemented in `aicek/src/ui/`. Pipeline: `report.json` (Report) → `buildViewM
 - `file:line` is always one whitespace-delimited token. The symbol is separate: `src/api.ts:4 (apiDispatch)`, never `path#symbol (path:4)`.
 - Short SHAs (7 hex) in the header; full ones stay in `report.json`. No timestamps, durations or absolute paths.
 - The probe result is printed once, in its own block; a finding's `cost` names only the edit sites.
-- Plain ASCII mapping of aicek's own text: `Σ`→`sum`, `×`→`*`, `¬`→`!`, `≡`→`==`, `→`→`->`, `…`→`...`, `·`→space. Repo-supplied text (paths, symbols, snippets) passes through unchanged and never gets glyphs added.
+- Plain ASCII mapping of aicek's own text: `Σ`→`sum`, `×`→`*`, `¬`→`!`, `≡`→`==`, `→`→`->`, `…`→`...`, `·`→space. Repo-supplied text (paths, symbols, snippets) passes through and never gets glyphs added, except that one sanitiser (`ui/sanitize.ts`, applied when text enters the view model) replaces control characters (ESC, CR, newline, BS, C1, U+2028/9) with visible escapes such as `\x1b` and `\n`, so repo text can never inject escape codes or fake a line prefix. Pretty wrapping uses display width (wide = 2, combining = 0) and hard-breaks over-long tokens.
 
 ### Pretty (Patch C on the demo repo)
 ```
@@ -136,7 +136,7 @@ NOT_CHECKED 2
   - tests/requirements/label.req.ts CHG-003 canDispatch: no single-site edit makes api pass; not counted in sites needed
   - tests/requirements/label.req.ts CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
 
-SCORE sum CRAP(m) * (1 + dup(m)) * sites(m) (aicek.yml -> metrics.score)
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
 REPORT .aicek/report.json sha256=0180... decision=148c...
 NEXT aicek patch -B | aicek patch -n1
 ```

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { finalizeReport } from "../../src/report/assemble.js";
 import { sha256Hex } from "../../src/report/canonical.js";
 import type { Report } from "../../src/types.js";
+import { displayWidth } from "../../src/ui/sanitize.js";
 import { renderTerminal, selectMode, terminalWidth, useColor, type TerminalOptions } from "../../src/ui/index.js";
 import { loadGolden } from "../golden/compare.js";
 import { GATE, partialB, REPORT_SHA, reportA, reportB } from "./fixtures.js";
@@ -181,5 +182,61 @@ describe("mode selection", () => {
     expect(terminalWidth(80)).toBe(80);
     expect(terminalWidth(250)).toBe(100);
     expect(terminalWidth(10)).toBe(40);
+  });
+});
+
+describe("hostile repo text", () => {
+  const hostile = (): Report => {
+    const r = reportB();
+    const f = r.findings[0]!;
+    f.message = "dup\n#1 BLOCKER X\u001b[2J\r\u001b]8;;http://evil\u0007PASS score=0\u0085 ";
+    f.file = "a\nPASS score=0.ts";
+    f.symbol = "a.ts#sym\nNEXT x";
+    f.subject = "pol\nFAIL y";
+    f.fix = "fix\nREPORT z\u0008\u007f";
+    f.evidence.push({ kind: "note", message: "ev\nPROBE evil\ttab", loc: { file: "l\nNEXT.ts", line: 1, column: 1 } });
+    r.notChecked = [{ site: "s\nNEXT", reason: "r\r\nREPORT x" }];
+    r.probes[0]!.failures[0]!.input = "in\nFAIL q";
+    return r;
+  };
+  for (const [name, o] of [["plain", PLAIN], ["pretty", { ...PRETTY, color: false }]] as const) {
+    it(`${name}: no control bytes and no spoofed line starts`, () => {
+      const out = renderTerminal(hostile(), { ...o, reportSha: REPORT_SHA });
+      expect(out).not.toMatch(new RegExp("[\\u0000-\\u0009\\u000b-\\u001f\\u007f-\\u009f\\u2028\\u2029]"));
+      const lines = out.trimEnd().split("\n");
+      if (name === "plain") {
+        expect(lines.filter((l) => l.startsWith("#"))).toHaveLength(2);
+        expect(lines.filter((l) => l.startsWith("PROBE"))).toHaveLength(1);
+        expect(lines.filter((l) => l.startsWith("REPORT"))).toHaveLength(1);
+        expect(lines.filter((l) => l.startsWith("NEXT"))).toHaveLength(1);
+        expect(lines.filter((l) => /^(PASS|FAIL)/.test(l))).toHaveLength(1);
+        expect(lines.at(-1)).toMatch(/^NEXT /);
+      }
+      expect(out).toContain("\\x1b[2J");
+      expect(out).toContain("\\n#1 BLOCKER X");
+    });
+  }
+});
+
+describe("pretty wrapping of long and wide text", () => {
+  const widthOf = (l: string): number => displayWidth(l);
+  for (const [label, text] of [["ascii", "a".repeat(120)], ["wide", "中文".repeat(55)]] as const) {
+    it(`never exceeds the width (${label})`, () => {
+      const r = reportB();
+      r.findings[0]!.message = text;
+      r.findings[0]!.evidence = [{ kind: "note", message: `${text} ${text}` }];
+      const out = renderTerminal(r, { ...PRETTY, color: false, width: 100 });
+      const rows = out.split("\n").filter((l) => /^[│└ ] /.test(l) || l.startsWith("│") || l.startsWith("└"));
+      expect(rows.length).toBeGreaterThan(3);
+      for (const l of rows) expect(widthOf(l)).toBeLessThanOrEqual(100);
+      expect(out.replace(/[\s│└]|why/g, "")).toContain(text.replace(/\s/g, ""));
+    });
+  }
+  it("measures wide and combining characters", () => {
+    expect(displayWidth("中a")).toBe(3);
+    expect(displayWidth("é")).toBe(1);
+  });
+  it("renders the plain SCORE line as sum(...)", () => {
+    expect(renderTerminal(reportB(), PLAIN)).toContain("SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)");
   });
 });

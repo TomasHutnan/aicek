@@ -21,6 +21,6 @@ NOT_CHECKED 2
   - tests/requirements/label.req.ts CHG-003 canDispatch: no single-site edit makes api pass; not counted in sites needed
   - tests/requirements/label.req.ts CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
 
-SCORE sum CRAP(m) * (1 + dup(m)) * sites(m) (aicek.yml -> metrics.score)
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
 REPORT .aicek/report.json sha256=0180... decision=fbfa...
 NEXT aicek patch -B | aicek patch -n1

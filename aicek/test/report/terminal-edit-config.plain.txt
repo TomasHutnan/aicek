@@ -10,6 +10,6 @@ NOT_CHECKED 2
   - src/api.ts#apiDispatch canDispatch: used_by handler not found
   - tests/requirements/label.req.ts CHG-003 canDispatch: requirement tests failed to load; experiment not run
 
-SCORE sum CRAP(m) * (1 + dup(m)) * sites(m) (aicek.yml -> metrics.score)
+SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
 REPORT .aicek/report.json sha256=0180... decision=91d1...
 NEXT aicek patch -B | aicek patch -n1

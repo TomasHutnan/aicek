@@ -41,7 +41,7 @@ export function renderPlain(vm: VerifyViewModel): string {
     for (const n of vm.notChecked) out.push(`  - ${n.site} ${plainText(n.reason)}`);
     out.push("");
   }
-  out.push(`SCORE ${asciify(vm.formula.text)} ${asciify(vm.formula.where)}`);
+  out.push(`SCORE ${asciify(vm.formula.text.replace(/^Σ (.*)$/, "sum($1)"))} ${asciify(vm.formula.where)}`);
   out.push(`REPORT ${vm.report.path}${vm.report.sha ? ` sha256=${vm.report.sha}...` : ""} decision=${vm.report.decision}...`);
   if (vm.next.length > 0) out.push(`NEXT ${vm.next.map((n) => n.command).join(" | ")}`);
   return out.join("\n") + "\n";

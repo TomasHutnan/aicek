@@ -4,6 +4,7 @@
  */
 import type { Evidence, Finding, ProbeResult, Report, Severity } from "../types.js";
 import { SEVERITY_ORDER } from "../types.js";
+import { sanitize as san } from "./sanitize.js";
 import type { Span } from "./theme.js";
 
 export interface ViewOptions {
@@ -85,9 +86,9 @@ const symbolName = (symbol: string): string => symbol.slice(symbol.indexOf("#") 
 const PATH_RE = /(?:[\w.@-]+\/)*[\w.@-]+\.(?:ts|tsx|js|mjs|json|yml|yaml|md):\d+|\.aicek\/[\w./-]+/g;
 
 /** Backtick segments become inline code, `file:line` tokens and `.aicek/…` paths become path spans. */
-export function rich(text: string): Span[] {
+export function rich(raw: string): Span[] {
   const out: Span[] = [];
-  text.split("`").forEach((seg, i) => {
+  san(raw).split("`").forEach((seg, i) => {
     if (i % 2 === 1) {
       if (seg !== "") out.push({ text: seg, tone: "code", tick: true, repo: true });
       return;
@@ -105,10 +106,10 @@ export function rich(text: string): Span[] {
 
 /** `src/x.ts#name` → `name`; `(src/x.ts:3)` → `src/x.ts:3` so every location is a standalone token. */
 function clean(msg: string): string {
-  return msg.replace(/[\w.@/-]+\.(?:ts|tsx|js|mjs)#(\w+)/g, "$1").replace(/\(([^\s()]+\.\w+:\d+)\)/g, "$1");
+  return san(msg).replace(/[\w.@/-]+\.(?:ts|tsx|js|mjs)#(\w+)/g, "$1").replace(/\(([^\s()]+\.\w+:\d+)\)/g, "$1");
 }
 
-const pathSpan = (text: string): Span => ({ text, tone: "path", repo: true });
+const pathSpan = (text: string): Span => ({ text: san(text), tone: "path", repo: true });
 
 function evidenceRows(f: Finding, hasProbe: boolean): RowVM[] {
   const rows: RowVM[] = [];
@@ -135,7 +136,7 @@ function evidenceRows(f: Finding, hasProbe: boolean): RowVM[] {
     if (e.kind === "note" && !e.loc && /^inside /.test(msg)) continue;
     const spans = rich(msg);
     if (e.loc) {
-      const where = `${e.loc.file}:${e.loc.line}`;
+      const where = san(`${e.loc.file}:${e.loc.line}`);
       if (!msg.includes(where)) spans.push({ text: " " }, pathSpan(where));
     }
     rows.push({ label: "why", spans });
@@ -145,7 +146,7 @@ function evidenceRows(f: Finding, hasProbe: boolean): RowVM[] {
 
 /** A code fix (it has structured edits) is code; otherwise prose where `name(…)` is highlighted. */
 function fixSpans(f: Finding): Span[] {
-  const fix = f.fix ?? "";
+  const fix = san(f.fix ?? "");
   if (f.edits && f.edits.length > 0) return [{ text: fix, tone: "code", repo: true }];
   const spans: Span[] = [];
   let last = 0;
@@ -166,27 +167,27 @@ function findingVM(f: Finding, n: number, hasProbe: boolean, o: ViewOptions, hn:
   return {
     n,
     severity: f.severity,
-    rule: f.rule,
-    ...(f.subject ? { subject: f.subject } : {}),
-    file: f.file,
+    rule: san(f.rule),
+    ...(f.subject ? { subject: san(f.subject) } : {}),
+    file: san(f.file),
     line: f.line,
-    ...(f.symbol ? { symbol: symbolName(f.symbol) } : {}),
-    fp: short(f.fingerprint, hn),
+    ...(f.symbol ? { symbol: san(symbolName(f.symbol)) } : {}),
+    fp: san(short(f.fingerprint, hn)),
     rows,
   };
 }
 
 function probeVM(p: ProbeResult): ProbeVM {
   return {
-    policy: p.policy,
-    site: p.canonicalSite,
+    policy: san(p.policy),
+    site: san(p.canonicalSite),
     sitesNeeded: p.sitesNeeded,
     approximate: p.approximate,
-    outcomes: p.columns.map((column) => ({ column, outcome: p.oneEdit[column] })),
+    outcomes: p.columns.map((column) => ({ column: san(column), outcome: p.oneEdit[column] })),
     failures: p.failures.map((f) => ({
-      column: f.column,
-      text: [{ text: f.input, repo: true }, { text: ` → expected ${f.expected}, got ${f.actual}` }],
-      test: f.test.includes("#") ? f.test.slice(0, f.test.indexOf("#")) : f.test,
+      column: san(f.column),
+      text: [{ text: san(f.input), repo: true }, { text: san(` → expected ${f.expected}, got ${f.actual}`) }],
+      test: san(f.test.includes("#") ? f.test.slice(0, f.test.indexOf("#")) : f.test),
     })),
   };
 }
@@ -205,7 +206,7 @@ function rangeOf(r: Report): string {
 export function buildViewModel(report: Report, opts: Partial<ViewOptions> = {}): VerifyViewModel {
   const o: ViewOptions = { ...DEFAULT_VIEW_OPTIONS, ...opts };
   const hn = o.hashChars ?? 4;
-  const reportPath = o.reportPath ?? ".aicek/report.json";
+  const reportPath = san(o.reportPath ?? ".aicek/report.json");
   const count = (fs: readonly Finding[]) => SEVERITY_ORDER.map((severity) => ({ severity, n: fs.filter((f) => f.severity === severity).length }));
   const limit = o.maxFindings !== undefined && o.maxFindings >= 0 ? o.maxFindings : report.findings.length;
   const shown = report.findings.slice(0, limit);
@@ -223,17 +224,17 @@ export function buildViewModel(report: Report, opts: Partial<ViewOptions> = {}):
     },
     coverageNotMeasured: report.score.coverage === "not-measured",
     counts: count(report.findings),
-    range: rangeOf(report),
-    config: `${report.config.path}@${short(report.config.hash, hn)}`,
-    version: report.tool.version,
+    range: san(rangeOf(report)),
+    config: san(`${report.config.path}@${short(report.config.hash, hn)}`),
+    version: san(report.tool.version),
     findings: shown.map((f, i) =>
       findingVM(f, i + 1, f.subject !== undefined && report.probes.some((p) => p.policy === f.subject), o, hn),
     ),
     ...(rest.length > 0 ? { omitted: { count: rest.length, counts: count(rest).filter((c) => c.n > 0), reportPath } } : {}),
     probes: report.probes.map(probeVM),
-    notChecked: o.notChecked ? report.notChecked.map((nc) => ({ site: nc.site, reason: rich(nc.reason) })) : [],
-    formula: { text: FORMULAS[report.score.formula] ?? report.score.formula, where: `(${report.config.path} → metrics.score)` },
-    report: { path: reportPath, ...(o.reportSha ? { sha: short(o.reportSha, hn) } : {}), decision: short(report.decisionHash, hn) },
+    notChecked: o.notChecked ? report.notChecked.map((nc) => ({ site: san(nc.site), reason: rich(nc.reason) })) : [],
+    formula: { text: san(FORMULAS[report.score.formula] ?? report.score.formula), where: san(`(${report.config.path} → metrics.score)`) },
+    report: { path: reportPath, ...(o.reportSha ? { sha: short(o.reportSha, hn) } : {}), decision: san(short(report.decisionHash, hn)) },
     next: flag ? [{ command: `aicek patch ${flag}`, label: NEXT_LABEL[flag] }, { command: "aicek patch -n1", label: "fix #1" }] : [],
   };
 }

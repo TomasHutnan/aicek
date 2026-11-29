@@ -1,12 +1,12 @@
 /** Pretty mode: glyphs, colour roles from theme.ts, prose wrapped at a fixed width. */
 import { GLYPHS } from "./glyphs.js";
+import { charWidth, displayWidth } from "./sanitize.js";
 import { makePainter, SEVERITY_TONE, type Span } from "./theme.js";
 import type { FindingVM, ProbeVM, RowLabel, VerifyViewModel } from "./view-model.js";
 
 type Line = Span[];
 
 const muted = (text: string): Span => ({ text, tone: "muted" });
-const len = (spans: readonly Span[]): number => spans.reduce((n, s) => n + [...s.text].length, 0);
 
 /** Greedy word wrap that keeps each word's style and the width of the gaps between words; no gap = glued. */
 export function wrapSpans(body: readonly Span[], avail: number): Line[] {
@@ -25,15 +25,37 @@ export function wrapSpans(body: readonly Span[], avail: number): Line[] {
   const lines: Line[] = [];
   let cur: Line = [];
   let curLen = 0;
+  const flush = (): void => {
+    lines.push(cur);
+    cur = [];
+    curLen = 0;
+  };
   for (const { span, gap } of atoms) {
-    const w = [...span.text].length;
-    if (cur.length > 0 && gap > 0 && curLen + gap + w > avail) {
-      lines.push(cur);
-      cur = [];
-      curLen = 0;
-    } else if (cur.length > 0 && gap > 0) {
-      cur.push({ text: " ".repeat(gap) });
-      curLen += gap;
+    const w = displayWidth(span.text);
+    if (w > avail) {
+      // A token wider than a whole line: hard-break it by display width.
+      if (cur.length > 0) flush();
+      let chunk = "";
+      let cw = 0;
+      for (const ch of span.text) {
+        const x = charWidth(ch);
+        if (cw + x > avail) {
+          lines.push([{ ...span, text: chunk }]);
+          chunk = "";
+          cw = 0;
+        }
+        chunk += ch;
+        cw += x;
+      }
+      cur = [{ ...span, text: chunk }];
+      curLen = cw;
+      continue;
+    }
+    const sep = cur.length > 0 ? gap : 0;
+    if (cur.length > 0 && curLen + sep + w > avail) flush();
+    else if (sep > 0) {
+      cur.push({ text: " ".repeat(sep) });
+      curLen += sep;
     }
     cur.push(span);
     curLen += w;
