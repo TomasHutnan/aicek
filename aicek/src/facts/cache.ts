@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { ts } from "ts-morph";
 import type { Facts } from "../types.js";
 import { readCacheFile, trustedCacheDir } from "../util/cache-dir.js";
+import { reportDetail } from "../util/progress.js";
 import { TOOL_VERSION } from "../version.js";
 import { extractFacts, type SnapshotMeta } from "./extract.js";
 
@@ -131,7 +132,10 @@ export function extractFactsCached(dir: string, files: string[], meta: SnapshotM
   const path = entryPath(cacheRoot, meta.treeHash, key);
   if (path === null) return extractFacts(dir, files, meta);
   const hit = readEntry(path, key, meta);
-  if (hit) return hit;
+  if (hit) {
+    reportDetail({ detail: "cached", current: hit.files.length, total: hit.files.length });
+    return hit;
+  }
   const facts = extractFacts(dir, files, meta);
   writeEntry(path, key, facts);
   return facts;

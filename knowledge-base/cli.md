@@ -49,16 +49,24 @@ A session for people, built on the same view model as the terminal output ([Term
 **Not part of the gate.** `verify`, `patch`, `perturb`, CI and the Docker `aicek verify` never load React or Ink: `cli.ts` reaches `src/tui/` only through `await import()` (dependency-cruiser rules `verify-path-no-tui`, `tui-lazy-import-only`, `tui-no-llm-modules`). `src/tui/` gets verify, preview and apply as injected callbacks and imports neither the engine nor `patch/`.
 
 **Screens.**
-1. *Progress* while verify runs: the logo and version (see [Output style](#output-style)), then the engine's stages (snapshot, coverage, facts, rules + the rule id, probe, witness, score, report) with a spinner and elapsed seconds (UI-side clock only). `Esc`, `q` or `Ctrl-C` cancels (a second press leaves at once). Exit code **130**.
+1. *Progress* while verify runs: the logo and version (see [Output style](#output-style)), then one row per engine stage. A running stage shows a spinner, a thin bar with `i/n` when the loop knows its total, and the current detail cut to the width (keeping the end of a path, path tokens styled like everywhere else): `facts  ━━━━──── 12/40 head src/api.ts`. A finished stage shows `✓` and its count (`facts  412 files`). The events are the engine's ([Progress events](architecture.md#progress-events-interactive-mode-only)); coverage shows the test command and elapsed seconds only (the repo's test output is not streamed). Elapsed seconds are UI-side. Repaints are throttled to 20 a second in the TUI; the engine emits every loop point. Repo-derived detail text goes through the sanitiser. `Esc`, `q` or `Ctrl-C` cancels (a second press leaves at once). Exit code **130**.
 2. *Session*: header (verdict badge, score, counts, range, config hash, version as in the pretty header), a tab line, the panel, a status line and key hints. The panel is windowed to the terminal height and re-laid out on resize (width = min(columns, 100), lines wrapped by `wrapSpans`).
-   Panels: **Findings** (one severity-coloured row per finding; Enter expands msg / why / input / proof / cost / fix, the same rows as the pretty view), **Probe** (the owner's table), **Not checked**, **Score** (score, base, delta, counts, formula, report hash, next commands).
+   Panels: **Findings** (one severity-coloured row per finding; Enter expands msg / why / input / proof / cost / fix, the same rows as the pretty view), **Probe** (the owner's table), **Not checked**, **Score** (score, base, delta, counts, formula, report hash, next commands), **Rules** (see below).
+
+**Rules panel (`aicek reconfig` inside the session).** `R` (from any panel) or Enter on an empty Rules panel mines proposals from the working tree (or `at <commit>`), with progress (`mining ━━━ 3/9 head src/a.ts`). Mining is deterministic and LLM-free and writes only `.aicek/reconfig/`. The list: proposals (id, confidence, `support/opportunities`, summary), near-misses with their `near-miss:<hex>` ids, rejected drafts, dismissed ids and stale dismissals ([reconfig.md](reconfig.md)). Enter expands the evidence (`file:line note`) and the config entry. Actions on the selected item, each a thin call to the same `reconfig()` as the command, injected from `cli.ts` (the TUI imports no reconfig code):
+- `a` accept: asks `y/n` first (`n` / Esc cancel), writes `aicek.yml` and the rule files like `reconfig --accept`, then says `accepted <id> into aicek.yml; GATE-001 will hold this change until a human approves it`. Only proposals can be accepted.
+- `d` dismiss: a one-line input for the required reason (empty Enter is refused, Esc cancels), then writes `reconfig.dismissed` like `--dismiss --reason`. Works for proposals and near-misses; an already dismissed id says so.
+- `D` draft from prose: a one-line input, then `reconfig --draft` (**LLM, network call**, labelled as such; never on the verify path). Only when `LLM_API_KEY` is set; otherwise the key shows the hint how to enable it.
+After accept, dismiss or draft the list is mined again. While reconfig runs the session ignores other keys.
 
 **Keys.**
 | Key | Action |
 | :--- | :--- |
 | `↑` `↓` / `k` `j` | move the selection |
 | `Enter` / `→` / `l`; `←` / `h` | expand (Enter toggles) / collapse the selected finding |
-| `Tab`, `Shift-Tab`, `1`–`4` | switch panel |
+| `Tab`, `Shift-Tab`, `1`–`5` | switch panel (Findings, Probe, Not checked, Score, Rules) |
+| `R` | Rules: mine proposals (switches to the panel) |
+| `a` / `d` / `D` (on Rules) | accept (y/n) / dismiss (reason) / draft from prose (LLM) the selected item |
 | `p` | preview the deterministic fix of the selected finding as a diff (computed from its `edits`, nothing is written). A finding without `edits`, a GATE/TST finding, a protected file or a stale position shows the reason instead |
 | `y` / `n` (in a preview) | `y`: apply, commit and verify again (`patch -n<k> --agent none`, same safety rules: clean tree, current branch, protected files). `n` / `Esc`: cancel. **Nothing is applied without `y`**; no other key applies |
 | `o` | open `file:line` in `$VISUAL` / `$EDITOR` (`+line file`; `code`/`codium`/`cursor`: `--goto file:line`). Without an editor the status line shows the path |
@@ -71,7 +79,7 @@ A session for people, built on the same view model as the terminal output ([Term
 
 **Cancellation.** The signal is checked at every stage boundary and, through an `AsyncLocalStorage` scope in `util/exec.ts`, every child process started by the run (git, coverage, the repo's tests for the probe and witnesses, analysers) is killed with SIGTERM then SIGKILL after 2 s. Temp copies (coverage, probe, witness workspaces) are removed by their own `finally` blocks; a half-built snapshot is renamed into place only when complete, as before. A cancelled run writes nothing. **Limit:** the kill reaches the child aicek started; a grandchild that ignores its parent's death (a test runner's worker that traps SIGTERM) can outlive it briefly. `apply` (`y`) cannot be cancelled once started: it commits, then re-verifies, and `Ctrl-C` only says to wait.
 
-**Limits (v1).** Apply is the deterministic path only (`--agent none`); findings that need an agent print the `aicek patch -n<k> --agent claude` command to run. Panels other than Findings are read-only. No mouse, no search, no filtering.
+**Limits (v1).** Apply is the deterministic path only (`--agent none`); findings that need an agent print the `aicek patch -n<k> --agent claude` command to run; its status line is built from the structured `PatchView`, not from printed text. Panels other than Findings and Rules are read-only. Mining, accepting and drafting cannot be cancelled once started; `--draft-experiment` is not in the panel. A facts cache hit is not shown yet. No mouse, no search, no filtering.
 
 ## `patch`
 **Selection:**

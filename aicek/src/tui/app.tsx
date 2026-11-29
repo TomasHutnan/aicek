@@ -2,7 +2,7 @@
  * The interactive session: progress while verify runs, then findings / probe / not checked / score panels with
  * actions on the selected finding. State lives here; what is shown is built by screens.ts from the view model.
  */
-import { Box, Text, useApp, useInput, useStdin, useStdout } from "ink";
+import { Box, Text, useApp, useInput, useStdin, useStdout, type Key } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { GLYPHS } from "../ui/glyphs.js";
 import { sanitize } from "../ui/sanitize.js";
@@ -11,13 +11,16 @@ import { plainFinding } from "../ui/render-plain.js";
 import type { Span } from "../ui/theme.js";
 import { buildViewModel, type VerifyViewModel } from "../ui/view-model.js";
 import { Lines, LineView } from "./components.js";
-import { HELP, previewBody, startHeader, STAGE_LABEL, STAGE_ORDER, TABS, tabBody, tabCount, windowLines, type Tab } from "./screens.js";
-import type { Outcome, Preview, StageName, UiOptions, UiResult } from "./types.js";
+import { HELP, previewBody, ProgressBuffer, progressLines, rulesBody, startHeader, TABS, tabBody, tabCount, windowLines, type RulesPanelState, type StageState, type Tab } from "./screens.js";
+import type { Outcome, Preview, RulesModel, RulesResult, StageName, UiOptions, UiResult } from "./types.js";
 
+const TICK_MS = 50;
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
 const muted = (text: string): Span => ({ text, tone: "muted" });
 
 type Mode = "list" | "preview" | "help";
+/** A one-line prompt on the Rules panel: dismiss needs a reason, draft needs the prose; accept asks y/n. */
+type Prompt = { kind: "dismiss"; id: string; text: string } | { kind: "draft"; text: string } | { kind: "accept"; id: string };
 type Phase = "running" | "ready" | "busy";
 interface Status {
   text: string;
@@ -56,8 +59,13 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   const [phase, setPhase] = useState<Phase>("running");
   const [mode, setMode] = useState<Mode>("list");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
-  const [stages, setStages] = useState<Partial<Record<StageName, "running" | "done">>>({});
-  const [detail, setDetail] = useState<Partial<Record<StageName, string>>>({});
+  const [stages, setStages] = useState<Partial<Record<StageName, StageState>>>({});
+  const buf = useRef(new ProgressBuffer());
+  const rulesBuf = useRef<{ progress: RulesPanelState["progress"]; dirty: boolean }>({ progress: null, dirty: false });
+  const [rules, setRules] = useState<RulesPanelState>({ model: null, mining: false, label: "mining", progress: null });
+  const [rulesSel, setRulesSel] = useState(0);
+  const [rulesOpen, setRulesOpen] = useState<ReadonlySet<number>>(new Set());
+  const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [tab, setTab] = useState<Tab>("Findings");
   const [selected, setSelected] = useState(0);
@@ -81,28 +89,36 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     [exit, onDone],
   );
 
-  // Spinner and elapsed time: UI only, never reaches the report.
+  // Spinner, elapsed time and the throttled copy of the engine's events: UI only, never reaches the report.
+  // One timer, 50 ms: at most 20 repaints a second however many events the engine sends.
   useEffect(() => {
-    if (phase === "ready") return;
-    const t = setInterval(() => setTick((n) => n + 1), 100);
+    if (phase === "ready" && !rules.mining) return;
+    const t = setInterval(() => {
+      setTick((n) => n + 1);
+      if (buf.current.dirty) setStages(buf.current.snapshot());
+      if (rulesBuf.current.dirty) {
+        rulesBuf.current.dirty = false;
+        const progress = rulesBuf.current.progress;
+        setRules((r) => ({ ...r, progress }));
+      }
+    }, TICK_MS);
     return () => clearInterval(t);
-  }, [phase]);
+  }, [phase, rules.mining]);
 
   const run = useCallback(() => {
     const c = new AbortController();
     ctrl.current = c;
     setPhase("running");
     setCancelling(false);
+    buf.current = new ProgressBuffer();
     setStages({});
-    setDetail({});
     setStatus(null);
     setTick(0);
     opts.deps
       .verify({
         signal: c.signal,
         onProgress: (p) => {
-          setStages((s) => ({ ...s, [p.stage]: p.status === "start" ? "running" : "done" }));
-          if (p.detail !== undefined) setDetail((d) => ({ ...d, [p.stage]: sanitize(p.detail!) }));
+          if (ctrl.current === c) buf.current.apply(p);
         },
       })
       .then(
@@ -134,6 +150,68 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
 
   const flash = (text: string, tone: Status["tone"] = "muted"): void => setStatus({ text: sanitize(text), tone });
 
+  // ----- Rules panel: reconfig through the injected deps (the TUI imports no reconfig code) -----
+  const rd = opts.deps.rules;
+  const items = rules.model?.items ?? [];
+  const runRules = (label: string, op: (run: { onProgress: (p: NonNullable<RulesPanelState["progress"]>) => void }) => Promise<RulesResult>): void => {
+    rulesBuf.current = { progress: null, dirty: false };
+    setRules((r) => ({ ...r, mining: true, label, progress: null }));
+    op({ onProgress: (p) => void (rulesBuf.current = { progress: p, dirty: true }) }).then(
+      (res) => {
+        setRules((r) => ({ ...r, mining: false, progress: null, model: res.model ?? r.model, error: undefined }));
+        if (res.model) {
+          setRulesSel((i) => Math.min(i, Math.max(0, res.model!.items.length - 1)));
+          setRulesOpen(new Set());
+        }
+        flash(res.message, res.ok ? "ok" : "danger");
+      },
+      (e: unknown) => {
+        const msg = e instanceof Error ? e.message.split("\n")[0] ?? "reconfig failed" : String(e);
+        setRules((r) => ({ ...r, mining: false, progress: null, error: msg }));
+        flash(msg, "danger");
+      },
+    );
+  };
+  const mine = (): void => {
+    if (!rd) return flash("reconfig is not available in this session", "warn");
+    setTab("Rules");
+    runRules("mining", async (run) => {
+      const model = await rd.mine(run);
+      const n = model.items.filter((i) => i.kind === "proposal").length;
+      return { ok: true, message: `${n} proposal${n === 1 ? "" : "s"} mined`, model };
+    });
+  };
+
+  /** Keys of the Rules panel; true when handled (the rest, Tab / digits / ? / q, fall through to the common ones). */
+  const rulesKey = (input: string, key: Key): boolean => {
+    const it = items[rulesSel];
+    if (key.downArrow || input === "j") setRulesSel((i) => Math.max(0, Math.min(items.length - 1, i + 1)));
+    else if (key.upArrow || input === "k") setRulesSel((i) => Math.max(0, i - 1));
+    else if (key.return && !rules.model) mine();
+    else if ((key.return || key.rightArrow || input === "l") && it) {
+      setRulesOpen((e) => {
+        const next = new Set(e);
+        if (key.return && next.has(rulesSel)) next.delete(rulesSel);
+        else next.add(rulesSel);
+        return next;
+      });
+    } else if ((key.leftArrow || input === "h") && it) setRulesOpen((e) => new Set([...e].filter((i) => i !== rulesSel)));
+    else if (input === "a") {
+      if (!it) flash("nothing selected", "warn");
+      else if (it.kind !== "proposal") flash(it.kind === "near-miss" ? "a near-miss is not a proposal: d dismisses it" : "only a proposal can be accepted", "warn");
+      else (setStatus(null), setPrompt({ kind: "accept", id: it.id }));
+    } else if (input === "d") {
+      if (!it) flash("nothing selected", "warn");
+      else if (it.kind === "dismissed" || it.kind === "stale") flash(`${it.id} is already dismissed (reason in aicek.yml; remove the entry there to undo)`, "warn");
+      else if (it.id === "") flash("a rejected draft has no id and cannot be dismissed", "warn");
+      else (setStatus(null), setPrompt({ kind: "dismiss", id: it.id, text: "" }));
+    } else if (input === "D") {
+      if (!rd?.canDraft) flash(rd?.draftHint ?? "reconfig is not available in this session", "warn");
+      else (setStatus(null), setPrompt({ kind: "draft", text: "" }));
+    } else return false;
+    return true;
+  };
+
   useInput((input, key) => {
     if (finished.current) return;
     const ctrlC = key.ctrl && input === "c";
@@ -150,6 +228,37 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       return;
     }
     if (!vm || !outcome) return;
+    if (rules.mining) {
+      if (ctrlC) flash("reconfig is running: wait for it to finish", "warn");
+      return;
+    }
+    if (prompt && rd) {
+      if (ctrlC || key.escape) {
+        setPrompt(null);
+        flash(prompt.kind === "accept" ? "not accepted" : prompt.kind === "dismiss" ? "dismissal cancelled" : "draft cancelled", "muted");
+      } else if (prompt.kind === "accept") {
+        if (input === "n") {
+          setPrompt(null);
+          flash("not accepted", "muted");
+        } else if (input === "y") {
+          setPrompt(null);
+          runRules(`accepting ${prompt.id}`, (run) => rd.accept(prompt.id, run));
+        }
+      } else if (key.return) {
+        const text = prompt.text.trim();
+        if (text === "") return flash(prompt.kind === "dismiss" ? "a reason is required: type it, Esc cancels" : "type the rule in prose, Esc cancels", "warn");
+        setPrompt(null);
+        if (prompt.kind === "dismiss") runRules(`dismissing ${prompt.id}`, (run) => rd.dismiss(prompt.id, text, run));
+        else runRules("drafting with the LLM (network)", (run) => rd.draft(text, run));
+      } else if (key.backspace || key.delete) {
+        setStatus(null);
+        setPrompt({ ...prompt, text: prompt.text.slice(0, -1) });
+      } else if (input && !key.ctrl && !key.meta && !key.tab) {
+        setStatus(null);
+        setPrompt({ ...prompt, text: prompt.text + input.replace(/[\u0000-\u001f\u007f-\u009f]/g, "") });
+      }
+      return;
+    }
     if (ctrlC || (mode === "list" && input === "q")) return finish(verdictCode(outcome));
     if (mode === "help") {
       setMode("list");
@@ -186,13 +295,15 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     }
 
     // mode === "list"
+    if (input === "R") return mine();
+    if (tab === "Rules" && rulesKey(input, key)) return;
     const count = vm.findings.length;
     const onFindings = tab === "Findings";
     const f = onFindings ? vm.findings[selected] : undefined;
     if (key.tab) {
       const i = TABS.indexOf(tab);
       setTab(TABS[(i + (key.shift ? TABS.length - 1 : 1)) % TABS.length]!);
-    } else if (input >= "1" && input <= "4") setTab(TABS[Number(input) - 1]!);
+    } else if (input >= "1" && input <= "5") setTab(TABS[Number(input) - 1]!);
     else if (key.downArrow || input === "j") setSelected((s) => Math.min(count - 1, s + 1));
     else if (key.upArrow || input === "k") setSelected((s) => Math.max(0, s - 1));
     else if ((key.return || key.rightArrow || input === "l") && onFindings && f) {
@@ -221,16 +332,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
 
   // ----- running -----
   if (phase === "running" || !vm || !outcome) {
-    const frame = SPINNER[tick % SPINNER.length]!;
-    const secs = Math.floor(tick / 10);
+    const frame = SPINNER[Math.floor(tick / 2) % SPINNER.length]!;
+    const secs = Math.floor(tick / 20);
     const lines: Line[] = [
       ...startHeader({ columns, rows }, opts.version ?? "", opts.target, secs),
       [],
-      ...STAGE_ORDER.map((s): Line => {
-        const st = stages[s];
-        const mark: Span = st === "done" ? { text: GLYPHS.ok, tone: "ok" } : st === "running" ? { text: frame, tone: "code" } : muted(GLYPHS.minor);
-        return [{ text: "  " }, mark, { text: " " }, st ? { text: STAGE_LABEL[s].padEnd(9), bold: st === "running" } : muted(STAGE_LABEL[s].padEnd(9)), ...(st === "running" && detail[s] ? [muted(detail[s]!)] : [])];
-      }),
+      ...progressLines(stages, frame, width),
       [],
       [muted(cancelling ? "cancelling: stopping child processes and removing temp files (press again to leave at once)" : "Esc / q / Ctrl-C cancels")],
     ];
@@ -240,7 +347,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   // ----- ready / busy -----
   const parts = headerParts(vm);
   const tabLine: Line = TABS.flatMap((t, i): Span[] => {
-    const n = tabCount(vm, t);
+    const n = tabCount(vm, t, rules.model);
     const label = n === undefined ? t : `${t} ${n}`;
     return [...(i > 0 ? [muted("  ")] : []), t === tab ? { text: `[${label}]`, bold: true, tone: "accent" as const } : muted(` ${label} `)];
   });
@@ -253,7 +360,8 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   } else if (mode === "preview" && preview) {
     const b = previewBody(preview.n, preview.rule, preview.preview, width);
     body = { lines: b.lines, focus: preview.scroll + 1 };
-  } else body = tabBody(vm, tab, selected, expanded, width);
+  } else if (tab === "Rules") body = rulesBody(rules, rulesSel, rulesOpen, width, SPINNER[Math.floor(tick / 2) % SPINNER.length]!, rd?.canDraft === true);
+  else body = tabBody(vm, tab, selected, expanded, width);
   const win = windowLines(body.lines, bodyHeight, body.focus);
   const more = body.lines.length > win.shown.length ? `  ${win.first + 1}-${win.first + win.shown.length}/${body.lines.length}` : "";
 
@@ -266,7 +374,11 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
           : "n / Esc back"
         : mode === "help"
           ? "any key to close"
-          : "↑↓ move  Enter expand  Tab panel  p preview fix  o open  r rerun  c copy  ? help  q quit";
+          : prompt
+            ? prompt.kind === "accept" ? "y accept   n / Esc cancel" : "Enter submit   Esc cancel"
+            : tab === "Rules"
+              ? "↑↓ move  Enter expand  a accept  d dismiss  D draft  R mine again  Tab panel  ? help  q quit"
+              : "↑↓ move  Enter expand  Tab panel  p preview fix  o open  r rerun  R rules  c copy  ? help  q quit";
 
   return (
     <Box flexDirection="column" width={columns}>
@@ -277,8 +389,10 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       <Text> </Text>
       {phase === "busy" ? (
         <Text {...(opts.color ? { color: "cyan" } : {})}>
-          {SPINNER[tick % SPINNER.length]} {busyLabel}
+          {SPINNER[Math.floor(tick / 2) % SPINNER.length]} {busyLabel}
         </Text>
+      ) : prompt ? (
+        <LineView line={promptLine(prompt, status?.tone === "warn" ? status.text : undefined)} color={opts.color} />
       ) : status ? (
         <LineView line={[{ text: status.text, ...(status.tone !== "muted" ? { tone: status.tone } : { tone: "muted" as const }) }]} color={opts.color} />
       ) : (
@@ -287,4 +401,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       <LineView line={[muted(hints)]} color={opts.color} />
     </Box>
   );
+}
+
+/** The one-line prompt under the Rules panel. */
+function promptLine(p: Prompt, warn?: string): Line {
+  if (p.kind === "accept") return [{ text: `Accept ${sanitize(p.id)} into aicek.yml? `, bold: true }, { text: "y/n", tone: "code" }, muted("  (a human approves it afterwards: GATE-001)")];
+  const w: Span[] = warn ? [{ text: `  ${warn}`, tone: "warn" }] : [];
+  if (p.kind === "dismiss") return [{ text: `Dismiss ${sanitize(p.id)}, reason: `, bold: true }, { text: p.text }, { text: "▏", tone: "code" }, ...w];
+  return [{ text: "Draft a rule (LLM, network), describe it: ", bold: true }, { text: p.text }, { text: "▏", tone: "code" }, ...w];
 }
