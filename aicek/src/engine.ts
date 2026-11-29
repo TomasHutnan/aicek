@@ -255,6 +255,8 @@ export interface VerifyOptions {
   tests?: boolean;
   /** Snapshot cache; default `$TMPDIR/aicek`. */
   cacheRoot?: string;
+  /** false: facts are extracted fresh, the cache is neither read nor written (the `--verify` second run). Default true. */
+  factsCache?: boolean;
   /** Override registry and stages (tests). Missing keys fall back to DEFAULT_STAGES. */
   stages?: Partial<Stages>;
 }
@@ -521,10 +523,11 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
 
   // 4. Facts.
   mark("facts", "start");
+  const factsMode = opts.factsCache === false ? "off" : "use";
   const factsRoot = opts.cacheRoot ?? defaultCacheRoot();
-  const headFacts = extractFactsCached(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }, factsRoot);
+  const headFacts = extractFactsCached(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }, factsRoot, factsMode);
   const baseFacts = input.base
-    ? extractFactsCached(input.base.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base.ref, treeHash: input.base.treeHash }, factsRoot)
+    ? extractFactsCached(input.base.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base.ref, treeHash: input.base.treeHash }, factsRoot, factsMode)
     : emptyFacts();
 
   mark("facts", "done");
@@ -709,7 +712,7 @@ export async function verify(opts: VerifyOptions & { selfCheck?: boolean; format
   const first = await buildReport(opts);
   let selfCheck: [string, string] | undefined;
   if (opts.selfCheck) {
-    const second = await buildReport(opts);
+    const second = await buildReport({ ...opts, factsCache: false });
     selfCheck = [first.reportSha, second.reportSha];
     if (second.reportSha !== first.reportSha) {
       throw new ToolError(`--verify: report hash differs between two runs (${first.reportSha} vs ${second.reportSha}); verify is not deterministic here`);

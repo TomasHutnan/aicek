@@ -11,7 +11,8 @@
  * File = `<sha256 of body>\n<body>`, body = JSON of `{ key, facts }`. A read verifies the hash, the key
  * and the shape; anything else (corrupt, truncated, foreign, unreadable) is a miss and is rebuilt.
  * Writes go to a temp file and are renamed into place, so a reader never sees half an entry.
- * A failing cache (read-only disk, no space) never fails verify: the facts are simply not stored.
+ * `mode: "off"` neither reads nor writes (the `--verify` second run uses it, so the self-check compares a cached
+ * run with a fresh extraction). A failing cache (read-only disk, no space) never fails verify: the facts are simply not stored.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -120,7 +121,8 @@ function writeEntry(path: string, key: string, facts: Facts): void {
 }
 
 /** `extractFacts` through the cache. Same result as `extractFacts(dir, files, meta)`, only faster on a hit. */
-export function extractFactsCached(dir: string, files: string[], meta: SnapshotMeta, cacheRoot: string): Facts {
+export function extractFactsCached(dir: string, files: string[], meta: SnapshotMeta, cacheRoot: string, mode: "use" | "off" = "use"): Facts {
+  if (mode === "off") return extractFacts(dir, files, meta);
   const key = /^[0-9a-f]{40,64}$/.test(meta.treeHash) ? factsCacheKey(dir, files) : null;
   if (key === null) return extractFacts(dir, files, meta);
   const path = entryPath(cacheRoot, meta.treeHash, key);
