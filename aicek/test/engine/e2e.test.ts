@@ -37,7 +37,7 @@ describe.each(BRANCHES)("verify main..%s", (branch) => {
     const a = readReport(demo);
     assertMatchesGolden(withoutPendingNotes(a.report), path);
     expect(checkConsistency(a.report, { failOn: "blocker", columns: { canDispatch: ["portal", "api", "batch"] } })).toEqual([]);
-    expect(first.stdout).toContain(`report:   .aicek/report.json  sha256 `);
+    expect(first.stdout).toMatch(/^REPORT \.aicek\/report\.json sha256=[0-9a-f]{4}/m);   // plain mode (piped)
 
     // Byte-identical across separate processes, and the cached snapshots stay as they were.
     const before = snapshotDigest(demo);
@@ -78,7 +78,7 @@ describe("verify flags", () => {
   it("--format text without sarif writes report.json only; --fail-on high is accepted", () => {
     const r = runCli(demo, ["--no-color", "verify", "main..patch-a", "--format", "text", "--fail-on", "high"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toMatch(/^aicek verify [0-9a-f]{40}\.\.[0-9a-f]{40}/);
+    expect(r.stdout).toMatch(/^PASS score=4 .*range=[0-9a-f]{7}\.\.[0-9a-f]{7} /);
   }, TIMEOUT);
 
   it("errors are one line and exit 2", () => {
@@ -119,7 +119,7 @@ describe("verify flags", () => {
   it("--no-tests: coverage not measured, probe skipped, static blockers still fail patch-b", () => {
     const r = runCli(demo, ["--no-color", "verify", "main..patch-b", "--no-tests"]);
     expect(r.code).toBe(1);
-    expect(r.stdout).toContain("score 36  (base 0, +36) \u00b7 coverage not measured");
+    expect(r.stdout).toMatch(/^FAIL score=36 base=0 delta=\+36 .*coverage=not-measured/);
     const { report } = readReport(demo);
     expect(report.score).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
     expect(report.probes).toEqual([]);
