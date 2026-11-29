@@ -285,7 +285,7 @@ export function buildViewModel(report: Report, opts: Partial<ViewOptions> = {}):
     probes: report.probes.map(probeVM),
     notChecked: o.notChecked ? report.notChecked.map((nc) => ({ site: san(nc.site), reason: rich(nc.reason) })) : [],
     scoreBreakdown: scoreBreakdown(report, reportPath),
-    report: { path: reportPath, ...(o.reportSha ? { sha: short(o.reportSha, hn) } : {}), decision: san(short(report.decisionHash, hn)) },
+    report: { path: reportPath, ...(o.reportSha ? { sha: short(o.reportSha, hn) } : {}), decision: san(report.decisionHash) },
     next: flag ? [{ command: `aicek patch ${flag}`, label: NEXT_LABEL[flag] }, { command: "aicek patch -n1", label: "fix #1" }] : [],
   };
 }

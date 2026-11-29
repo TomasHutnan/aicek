@@ -1,7 +1,7 @@
 <!-- aicek-report -->
 ## ✅ PASS · aicek change-risk score 4
 
-**Score** base 0 → head 4 (+4) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c2`
+**Score** base 0 → head 4 (+4) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0`
 
 **Findings** 0 blocker · 0 high · 0 medium · 0 low
 

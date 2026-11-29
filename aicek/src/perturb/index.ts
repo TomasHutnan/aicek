@@ -178,7 +178,7 @@ export function renderPerturb(res: PerturbResult, opts: { mode?: "pretty" | "pla
     const sameReport = r.reportHash === first?.reportHash;
     const mark = !r.effective ? "✗ variant changed nothing" : exact ? (sameReport && sameDecision ? "✓ same report, same decision" : `✗ ${sameReport ? "" : "report differs"}${sameDecision ? "" : " decision differs"}`.trimEnd())
       : sameDecision ? `✓ same decision${sameReport ? "" : ", report differs"}` : "✗ decision differs";
-    return [String(r.run), r.variant, r.verdict, String(r.score), short(r.reportHash), short(r.decisionHash), mark];
+    return [String(r.run), r.variant, r.verdict, String(r.score), short(r.reportHash), r.decisionHash, mark];
   });
   const head = ["run", "variant", "verdict", "score", "report", "decision", "vs run 1"];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));

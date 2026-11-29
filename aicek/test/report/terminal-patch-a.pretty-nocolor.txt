@@ -7,4 +7,4 @@ Score 4 (+4 from 0)  Σ CRAP × (1 + copy) × sites
 │ apiDispatch    2 = CRAP 2   src/api.ts:5
 └ batchDispatch  2 = CRAP 2   src/batch.ts:5
 
-report  .aicek/report.json · sha256 0180… · decision 918b…
+report  .aicek/report.json · sha256 0180… · decision 918beafd3309475743152c4f57b9d8d6675427bda1e5d6d924982ed8266701b5

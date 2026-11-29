@@ -30,5 +30,5 @@ Score 10 (+10 from 0)  Σ CRAP × (1 + copy) × sites
 │ apiDispatch    8 = CRAP 2 × 2 (copies canDispatch) × 2 sites   src/api.ts:4
 └ batchDispatch  2 = CRAP 2   src/batch.ts:5
 
-report  .aicek/report.json · sha256 0180… · decision fbfa…
+report  .aicek/report.json · sha256 0180… · decision fbfaac134428b27b9a8c9667e5683b384ee05452404deda7a92ed9b5089d6e7d
 next    aicek patch -B fix all blockers   aicek patch -n1 fix #1

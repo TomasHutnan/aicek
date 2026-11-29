@@ -51,7 +51,7 @@ export function renderPlain(vm: VerifyViewModel): string {
   for (const t of b.rows) out.push(`  term: ${t.name} ${t.loc} crap=${t.crap} dup=${t.dup}${t.copies !== undefined ? ` copies=${t.copies}` : ""} sites=${t.sites} risk=${t.risk}`);
   if (b.plain) out.push(`  terms_without_copies: ${b.plain.count} risk=${b.plain.risk}`);
   if (b.more > 0) out.push(`  ... +${b.more} more terms in ${b.reportPath}`);
-  out.push(`REPORT ${vm.report.path}${vm.report.sha ? ` sha256=${vm.report.sha}...` : ""} decision=${vm.report.decision}...`);
+  out.push(`REPORT ${vm.report.path}${vm.report.sha ? ` sha256=${vm.report.sha}...` : ""} decision=${vm.report.decision}`);
   if (vm.next.length > 0) out.push(`NEXT ${vm.next.map((n) => n.command).join(" | ")}`);
   return out.join("\n") + "\n";
 }

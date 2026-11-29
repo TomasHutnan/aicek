@@ -1,7 +1,7 @@
 <!-- aicek-report -->
 ## ❌ FAIL · aicek change-risk score 36
 
-**Score** base 0 → head 36 (+36) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c2`
+**Score** base 0 → head 36 (+36) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0c251f0`
 
 **Findings** 2 blocker · 0 high · 0 medium · 0 low
 
