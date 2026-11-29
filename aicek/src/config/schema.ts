@@ -128,6 +128,25 @@ const ciSchema = z
   })
   .prefault({});
 
+/** Advisory dismissals for `aicek reconfig`; verify never reads them (config-format.md#reconfig). */
+const reconfigSchema = z.strictObject({
+  dismissed: z
+    .array(
+      z.strictObject({
+        id: z.string().regex(/^[a-z][a-z-]*:\S+$/, "must be a proposal id such as `policy:<name>` or `near-miss:<hex>`"),
+        reason: z.string().trim().min(1, "reason must not be empty"),
+      }),
+    )
+    .default([])
+    .superRefine((items, ctx) => {
+      const seen = new Set<string>();
+      items.forEach((d, i) => {
+        if (seen.has(d.id)) ctx.addIssue({ code: "custom", path: [i, "id"], message: `duplicate dismissal ${d.id}` });
+        seen.add(d.id);
+      });
+    }),
+});
+
 export const configSchema = z.strictObject({
   version: z.literal(1),
   requires: z.string().regex(/^aicek \d+\.\d+\.\d+$/, "must be `aicek X.Y.Z`"),
@@ -142,6 +161,7 @@ export const configSchema = z.strictObject({
   gate: gateSchema,
   output: outputSchema,
   ci: ciSchema,
+  reconfig: reconfigSchema.optional(),
 });
 
 /** The validated config with all defaults applied. */

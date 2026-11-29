@@ -13,7 +13,9 @@ import picomatch from "picomatch";
 import { stringify } from "yaml";
 import { ts } from "ts-morph";
 import type { AicekConfig } from "../config/schema.js";
-import { equivalent, negate } from "../facts/index.js";
+import { ATOM_CAP, atomsOf, canonicalize, equivalent, evaluate, negate } from "../facts/index.js";
+import type { CondNode } from "../types.js";
+import { canonicalJson, sha256Hex } from "../report/canonical.js";
 import type { ConditionFact, Facts, FunctionFact } from "../types.js";
 import { byteCompare } from "../util/sort.js";
 import { EVIDENCE_CAP, type EvidenceItem, type NotProposed, type Proposal } from "./types.js";
@@ -79,8 +81,37 @@ export function mine(input: MineInput): MineResult {
   mineLayers(input, inSource, taken, out);
   mineNaming(facts, inSource, taken, out);
   out.proposals.sort(proposalOrder);
+  shortenNearMissIds(out.notProposed);
   out.notProposed.sort((a, b) => byteCompare(a.site, b.site) || byteCompare(a.reason, b.reason));
   return out;
+}
+
+const NEAR_MISS = "near-miss:";
+export const NEAR_MISS_HEX_MIN = 12;
+
+/**
+ * sha256 (hex) of the canonical form of a condition group: its sorted atoms plus its truth table, the smaller of
+ * the table and its complement, so either polarity of a copy gives the same group. No paths, lines or formatting.
+ */
+export function groupHash(n: CondNode): string {
+  const atoms = atomsOf(n);
+  if (atoms.length > ATOM_CAP) return sha256Hex(`ATOMS\n${atoms.join("\n")}\nTREE\n${[canonicalJson(canonicalize(n)), canonicalJson(negate(n))].sort(byteCompare)[0]}`);
+  const env = new Map<string, boolean>();
+  let table = "";
+  for (let row = 0; row < 1 << atoms.length; row++) {
+    atoms.forEach((a, i) => env.set(a, ((row >> i) & 1) === 1));
+    table += evaluate(n, env) ? "1" : "0";
+  }
+  const flipped = [...table].map((b) => (b === "1" ? "0" : "1")).join("");
+  return sha256Hex(`ATOMS\n${atoms.join("\n")}\nTABLE\n${[table, flipped].sort(byteCompare)[0]}`);
+}
+
+/** Near-miss ids carry the full hash until here; shortest unique prefix, at least NEAR_MISS_HEX_MIN hex. */
+function shortenNearMissIds(items: NotProposed[]): void {
+  const full = [...new Set(items.filter((n) => n.id?.startsWith(NEAR_MISS)).map((n) => n.id!.slice(NEAR_MISS.length)))];
+  let len = NEAR_MISS_HEX_MIN;
+  while (len < 64 && new Set(full.map((h) => h.slice(0, len))).size !== full.length) len++;
+  for (const n of items) if (n.id?.startsWith(NEAR_MISS)) n.id = `${NEAR_MISS}${n.id.slice(NEAR_MISS.length, NEAR_MISS.length + len)}`;
 }
 
 function unique(name: string, taken: Set<string>): string {
@@ -146,7 +177,7 @@ function minePolicies(facts: Facts, config: AicekConfig, inSource: (f: string) =
         return returns.length === 1 && fn.complexity === 1 + ops;
       });
     if (candidates.length === 0) {
-      out.notProposed.push({ site, reason: `${cl.members.length} equivalent conditions in ${fns.length} functions, but none is the sole return of a small exported function` });
+      out.notProposed.push({ id: `${NEAR_MISS}${groupHash(cl.rep.normalized!)}`, site, reason: `${cl.members.length} equivalent conditions in ${fns.length} functions, but none is the sole return of a small exported function` });
       continue;
     }
     candidates.sort(
