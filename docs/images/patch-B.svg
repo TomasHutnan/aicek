@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="676" height="312" viewBox="0 0 676 312" role="img" aria-label="aicek patch -B on patch-b">
+<rect width="676" height="312" rx="10" fill="#14161b"/><rect width="676" height="32" rx="10" fill="#22252d"/><rect y="20" width="676" height="12" fill="#22252d"/>
+<circle cx="18" cy="16" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="16" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="16" r="6" fill="#27c93f"/>
+<text x="338.0" y="21" text-anchor="middle" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#8b92a0">aicek patch -B on patch-b</text>
+<text x="22" y="58" font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" xml:space="preserve"><tspan fill="#7fd18b">$</tspan><tspan fill="#d6d9df"> npm run aicek -- patch -B</tspan></text>
+<rect x="22.0" y="71" width="50.6" height="20" fill="#7fd18b"/>
+<text x="30.4" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#2b2f38" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PASS</text>
+<text x="81.0" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">score 4</text>
+<text x="148.4" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="109.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">(-32 from 36)</text>
+<text x="266.5" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">·</text>
+<text x="283.3" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="75.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2 applied</text>
+<text x="367.6" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="202.3" lengthAdjust="spacingAndGlyphs" xml:space="preserve">· 0 skipped · 0 rejected</text>
+<text x="22.0" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✓ #1</text>
+<text x="64.2" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CHG-002</text>
+<text x="131.6" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="337.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">src/api.ts:5 (apiDispatch) · fp bec51525</text>
+<text x="22.0" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="67.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">└ commit</text>
+<text x="114.7" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">20ec7a0</text>
+<text x="182.2" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="455.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">aicek patch: fix #1 CHG-002 src/api.ts:5 (fp bec51525)</text>
+<text x="22.0" y="186" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✓ #2</text>
+<text x="64.2" y="186" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CHG-002</text>
+<text x="131.6" y="186" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="370.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">src/batch.ts:5 (batchDispatch) · fp 742604a0</text>
+<text x="22.0" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="67.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">└ commit</text>
+<text x="114.7" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">d2ed36f</text>
+<text x="182.2" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="472.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve">aicek patch: fix #2 CHG-002 src/batch.ts:5 (fp 742604a0)</text>
+<text x="22.0" y="246" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="42.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve">rerun</text>
+<text x="89.4" y="246" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PASS</text>
+<text x="140.0" y="246" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="345.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">score 4 · 0 of 2 selected findings remain</text>
+<text x="22.0" y="266" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="244.5" lengthAdjust="spacingAndGlyphs" xml:space="preserve">log     .aicek/patch-log.json</text>
+<text x="22.0" y="286" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">next</text>
+<text x="89.4" y="286" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="118.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">git log -p -n2</text>
+<text x="215.9" y="286" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="151.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">review the commits</text>
+</svg>

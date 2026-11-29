@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="802" height="292" viewBox="0 0 802 292" role="img" aria-label="aicek verify main..patch-a">
+<rect width="802" height="292" rx="10" fill="#14161b"/><rect width="802" height="32" rx="10" fill="#22252d"/><rect y="20" width="802" height="12" fill="#22252d"/>
+<circle cx="18" cy="16" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="16" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="16" r="6" fill="#27c93f"/>
+<text x="401.0" y="21" text-anchor="middle" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif" font-size="12" fill="#8b92a0">aicek verify main..patch-a</text>
+<text x="22" y="58" font-family="DejaVu Sans Mono,Menlo,Consolas,monospace" font-size="14" xml:space="preserve"><tspan fill="#7fd18b">$</tspan><tspan fill="#d6d9df"> npm run aicek -- verify main..patch-a</tspan></text>
+<rect x="22.0" y="71" width="50.6" height="20" fill="#7fd18b"/>
+<text x="30.4" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#2b2f38" font-weight="700" textLength="33.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PASS</text>
+<text x="81.0" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="59.0" lengthAdjust="spacingAndGlyphs" xml:space="preserve">score 4</text>
+<text x="148.4" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#f0616d" textLength="92.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">(+4 from 0)</text>
+<text x="249.6" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">·</text>
+<text x="266.5" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="92.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">no findings</text>
+<text x="384.5" y="86" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="396.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ba62d7e..cde481c · aicek.yml@599b · aicek 0.2.2</text>
+<text x="22.0" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="42.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Probe</text>
+<text x="72.6" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="92.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">canDispatch</text>
+<text x="173.7" y="126" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="421.5" lengthAdjust="spacingAndGlyphs" xml:space="preserve">one edit at src/orders/policy.ts:3 · 1 site needed</text>
+<text x="22.0" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">└</text>
+<text x="38.9" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✓</text>
+<text x="55.7" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="50.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">portal</text>
+<text x="131.6" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✓</text>
+<text x="148.4" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="25.3" lengthAdjust="spacingAndGlyphs" xml:space="preserve">api</text>
+<text x="199.0" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">✓</text>
+<text x="215.9" y="146" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#7fd18b" textLength="42.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve">batch</text>
+<text x="22.0" y="186" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="42.1" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Score</text>
+<text x="72.6" y="186" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4</text>
+<text x="89.4" y="186" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="337.2" lengthAdjust="spacingAndGlyphs" xml:space="preserve">(+4 from 0)  Σ CRAP × (1 + copy) × sites</text>
+<text x="22.0" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">│</text>
+<text x="38.9" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="92.7" lengthAdjust="spacingAndGlyphs" xml:space="preserve">apiDispatch</text>
+<text x="165.3" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2</text>
+<text x="182.2" y="206" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="193.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">= CRAP 2   src/api.ts:5</text>
+<text x="22.0" y="226" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">└</text>
+<text x="38.9" y="226" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#56d4dd" textLength="109.6" lengthAdjust="spacingAndGlyphs" xml:space="preserve">batchDispatch</text>
+<text x="165.3" y="226" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" font-weight="700" textLength="8.4" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2</text>
+<text x="182.2" y="226" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="210.8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">= CRAP 2   src/batch.ts:5</text>
+<text x="22.0" y="266" font-family="JetBrains Mono,DejaVu Sans Mono,Menlo,Consolas,Liberation Mono,monospace" font-size="14" fill="#d6d9df" textLength="488.9" lengthAdjust="spacingAndGlyphs" xml:space="preserve">report  .aicek/report.json · sha256 2acb… · decision 5011…</text>
+</svg>

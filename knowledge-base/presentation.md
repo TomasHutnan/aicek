@@ -95,7 +95,7 @@ Claims only from [research.md](research.md) and [tools.md](tools.md). SonarQube'
 | Fix | None | Some AI CodeFix (LLM) | Suggestions | None | Deterministic edits first (`patch`), agent only for the rest |
 
 - SonarQube is our baseline, not our pitch: pass/fail PR gate, clean-as-you-code, CPD, complexity, custom plugin rules ([research.md](research.md#sonarqube)). What we add: duplication by meaning below CPD thresholds, awareness of the existing solution, edit sites per entry point, the probe.
-- "Isn't this still static analysis?" Mostly, yes, and we say so. The owner rejected generic static analysis (pitch table in [section 8](#8-pitch-lines-moved-from-roadmapmd)). The product is the owner's enforceable hygiene config; AST analysis is the engine.
+- "Isn't this still static analysis?" See [section 8](#8-pitch-points).
 - Mutation testing (Stryker) is planned, not built, so it is a gap we name, not a comparison we win ([rules.md](rules.md#planned-not-implemented)).
 - Closest commercial match is LLM review with custom rules, "non-deterministic by design"; the paper OpenCodeReview, with "determinism" in its title, does not measure run-to-run consistency of its reviewer ([research.md](research.md#existing-tools)).
 
@@ -162,17 +162,7 @@ Every value is from the repo. Demo branch results are pinned by goldens and chec
 
 ### Determinism: measured
 - **Mechanisms:** no LLM, network or clock; sorted paths; findings merged and sorted before numbering; fingerprints without line numbers; exact version pins, lockfile and image digest; `LC_ALL=C`, `TZ=UTC`; tests with `--pool=forks --maxWorkers=1 --no-file-parallelism`; facts cached per whole snapshot ([determinism.md](determinism.md#mechanisms)).
-- **Evidence, `aicek perturb main..patch-b --runs 3 --no-tests --plain`, run on a fresh demo repo for these notes:**
-
-  | run | variant | verdict | score | report hash | decision hash |
-  | :--- | :--- | :--- | :--- | :--- | :--- |
-  | 1-3 | exact rerun | FAIL | 36 | f0cc6e6c9524 (all three) | 02c24209b560 |
-  | 4 | reformatted | FAIL | 36 | 19ca0e283909 | 02c24209b560 |
-  | 5 | rebased onto a newer base | FAIL | 36 | 8a3f31ef7db4 | 02c24209b560 |
-  | 6 | files and functions reordered | FAIL | 36 | 8fdaa27c08b7 | 02c24209b560 |
-  | 7 | local variables renamed | FAIL | 36 | 1fb7e201c15a | 02c24209b560 |
-
-  The report hash must differ on variants (lines and SHAs move); the decision hash (verdict, score, rule + severity + fingerprint multiset) must not. The three summary lines print `yes`. The earlier measured run is in [determinism.md](determinism.md#proving-it-in-the-demo).
+- **Evidence:** `aicek perturb main..patch-b --runs 3` gives one report hash for the three exact reruns and one decision hash (`02c24209b560`) on all seven runs; the report hash differs on variants (lines and SHAs move), the decision hash (verdict, score, rule + severity + fingerprint multiset) must not. Measured run and limits: [determinism.md](determinism.md#proving-it-in-the-demo); a captured run is `docs/images/perturb.svg`.
 - **Reports are goldens:** the expected `report.json` for all 7 demo branches is compared field by field in the suite; aicek also gates its own repo with a root `aicek.yml`.
 
 ### Speed on a real repo
@@ -195,7 +185,7 @@ Every value is from the repo. Demo branch results are pinned by goldens and chec
 12. **What does the owner have to write?** A policy (function, handlers that must use it, optionally the next requirement and its tests), layer and naming rules in ast-grep or dependency-cruiser. `reconfig` proposes the first draft from the repo.
 13. **A big diff?** Diff mode checks changed files and their importers. Facts are cached per snapshot; Hono numbers above. TODO: no measurement on a large diff.
 14. **What if the owner's policy has no tests per entry point?** The probe needs requirement tests per entry point. If they don't load or an entry point already passes, the probe is invalid, `probes` stays empty and the reason goes to `notChecked`; the static findings still stand.
-15. **Isn't this just static analysis?** Mostly, and we say so. The owner rejected generic static analysis; ours checks the owner's rules for this project, on the diff, with rule IDs and evidence, and some rules run code.
+15. **Isn't this just static analysis?** Mostly, and we say so; see [section 8](#8-pitch-points).
 
 ## 7. Limits we state openly
 
@@ -212,12 +202,8 @@ From [rules.md](rules.md#what-these-methods-can-and-cant-see), [probe.md](probe.
 - **Languages and perturb:** TypeScript only; `perturb` transforms only the TS files the range changes, and its variants are re-committed trees.
 - **Patches are hand-written;** we can regenerate them with saved prompts if the organizers ask ([challenge.md](challenge.md#open-questions-and-how-we-answered-them)).
 
-## 8. Pitch lines (moved from roadmap.md)
+## 8. Pitch points
 
-### Demo script, original outline
-The step-by-step version is [section 2](#2-live-demo-script-5-7-minutes). The original outline, for reference: problem; PR A in CI (score 4, table all PASS); PR B in CI (score 36, annotations, owner's table, evidence); determinism with `perturb`; `patch -B` on B (score 36 to 4); `edit-config` held by GATE-001; extensibility (add one ast-grep rule live); limits; more cases (`tests-weakened`, `guard-bypass`, `architecture-drift`).
-
-### Pitch points
 - **"Isn't this still static analysis?"** Mostly, and we say so. The owner rejected *generic* static analysis.
 
   | Generic static analysis | aicek |
