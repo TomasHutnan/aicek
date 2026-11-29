@@ -1,3 +1,7 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main, parseCli, parseRange } from "../src/cli.js";
 
@@ -76,7 +80,17 @@ describe("exit codes", () => {
   it("usage errors and unimplemented commands exit 2", async () => {
     expect(await main(["verify", "a...b"])).toBe(2);
     expect(await main(["bogus"])).toBe(2);
-    expect(await main(["verify"])).toBe(2);
+    // A repo without aicek.yml: independent of the checkout this test runs in (the repo root has its own config).
+    const cwd = process.cwd();
+    const tmp = mkdtempSync(join(tmpdir(), "aicek-cli-"));
+    try {
+      execFileSync("git", ["init", "-q"], { cwd: tmp });
+      process.chdir(tmp);
+      expect(await main(["verify"])).toBe(2);
+    } finally {
+      process.chdir(cwd);
+      rmSync(tmp, { recursive: true, force: true });
+    }
     expect(await main(["-V"])).toBe(0);
   });
 });

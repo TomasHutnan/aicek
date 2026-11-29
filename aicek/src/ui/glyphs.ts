@@ -6,6 +6,7 @@ export const GLYPHS = {
   ok: "✓",
   bar: "│",
   end: "└",
+  pointer: "›",
 } as const;
 
 /** aicek's own text uses the pretty glyphs; plain mode maps them with `asciify`. */

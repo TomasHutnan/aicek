@@ -15,6 +15,7 @@ Every output is configurable in `aicek.yml` (`output:` and `ci:`, [config-format
 | `aicek perturb <from>..<to> --runs 10` | Yes | Reproducibility demo: reruns verify 10× plus reformatted, rebased, file-reordered and local-rename variants. One line per run with two hashes: the **report hash** (must match across the 10 exact reruns) and the **decision hash** (must match on every line, variants included). See [determinism.md](determinism.md#two-hashes) |
 
 **`perturb` behaviour (implemented in `aicek/src/perturb/`).** Resolves `<from>..<to>` to the merge base and head in the user's repo (read only). Each variant is its own throw-away git repo in the OS temp dir, built from `git archive` of the merge base and head with a transform applied to both sides to the TS files the range touches (`pt-base`, then `pt-head` on top; `node_modules` linked afterwards, never committed). Every run is a fresh child process `node cli.js --json verify pt-base..pt-head`, and the report hash is the sha256 of its stdout (the bytes of `report.json`). Order: `--runs N` rows `exact rerun` (identical repo), then one row each: `reformatted` (ts-morph `formatText`, 4-space indent, braces on their own line: lines shift), `rebased onto a newer base` (an unrelated file added to both sides, later commit date: new SHAs), `files and functions reordered` (unrelated non-code files that sort first in every top-level directory, plus reversed top-level function declarations in the changed files), `local variables renamed` (every parameter and local variable inside a function gets a fresh name `<name>_r`, `_r2`, … that no identifier in the file uses; constructor parameter properties are skipped). The last column is ✓/✗ against run 1: exact rows must match report and decision hash, variant rows the decision hash (report hash may differ). Prints the table, writes `.aicek/perturb.json` (canonical: `command`, `runs[{run, variant, verdict, score, reportHash, decisionHash, inputHead, effective}]`, `exactReportsMatch`, `allDecisionsMatch`, `variantsEffective`; full hashes, `inputHead` = the variant's head SHA, to show the inputs differ). `--json` prints the same JSON. Exit 0 when `exactReportsMatch && allDecisionsMatch && variantsEffective`, 1 when not, 2 on error. Runtime on the demo: about 50 s for `--runs 3`, about 12 s per run (the CHG-003 probe dominates). Needs the built CLI (`dist/cli.js`).
+| `aicek ui [<from>..<to> \| at <commit>]` (also `aicek` alone, or `aicek -i [verify …]`) | Yes (it runs `verify`; `p`/`y` run the deterministic part of `patch`) | Interactive terminal session: live progress, findings list, evidence, fix preview. TTY only; see [`ui`](#ui-interactive-mode) |
 | `aicek patch [selection]` | No (the agents) | Agents fix findings, then `verify` reruns on the result |
 | `aicek reconfig` | Proposal step yes | `aicek reconfig [at <commit>] [--draft "<prose>"] [--draft-experiment <policy> "<next requirement>"] [--accept <id>... \| --accept-all]`: mines proposals into `.aicek/reconfig/` (`proposals.json`, `proposed-aicek.yml`, `rules/`); `--accept` writes chosen ones into `aicek.yml`; `--draft` uses the LLM, validated deterministically; `--draft-experiment` drafts a policy's `experiment` (requirement + `.req.ts` tests, checked by running them: fail on head, pass once the requirement is injected). `--dismiss <id>... --reason "<text>"` records proposals / near-misses (`near-miss:<hex>`) as dismissed in `aicek.yml` (`reconfig.dismissed`) so later runs stop showing them; `--show-dismissed` lists them with their reasons. Exit 1 on a rejected draft or unknown id, 2 on `--dismiss` without `--reason` or with the same id in `--accept` ([reconfig.md](reconfig.md#dismissing)) |
 
@@ -36,7 +37,39 @@ Prints the config as the tool sees it: schema defaults applied, keys sorted, no 
 - `--github-output`: appends `key=value` lines to the file named by `$GITHUB_OUTPUT` (exit 2 when unset): `pr_comment`, `sarif_upload`, `annotations`, `formats` (comma list, as configured) and `verify_formats` (`formats` plus `md` when `pr_comment` is not `never`, plus `sarif` when `sarif_upload` is true). Values come from enums and booleans, so they cannot inject lines. A workflow branches on them with `steps.<id>.outputs.*`.
 
 ### Exit codes
-`0` PASS · `1` FAIL (a blocker, or the score limit exceeded) · `2` tool or config error.
+`0` PASS · `1` FAIL (a blocker, or the score limit exceeded) · `2` tool or config error · `130` (`ui` only) cancelled by the user while verify was running.
+
+## `ui` (interactive mode)
+A session for people, built on the same view model as the terminal output ([Terminal output](#terminal-output)): `report` → `buildViewModel` → `Span[]` lines → Ink components that only paint them. No second formatter, same theme and glyph tables, same `file:line` and fingerprints as `verify`.
+
+**Entry.** `aicek ui [<from>..<to> | at <commit>]` (no target: the working tree), `aicek` with no arguments when stdin and stdout are TTYs, and the global `-i` / `--interactive` (`aicek -i`, `aicek -i verify main..HEAD`). It **never starts without a TTY**: `aicek ui` in a pipe or CI prints `aicek: ui needs an interactive terminal …` to stderr and exits 2; bare `aicek` in a pipe prints usage as before. `ui` accepts `--no-probe` and `--no-tests` like `verify`. NO_COLOR, TERM=dumb and `--no-color` switch colour off (the layout, pointer `›` and `[active tab]` brackets carry the meaning without it).
+
+**Not part of the gate.** `verify`, `patch`, `perturb`, CI and the Docker `aicek verify` never load React or Ink: `cli.ts` reaches `src/tui/` only through `await import()` (dependency-cruiser rules `verify-path-no-tui`, `tui-lazy-import-only`, `tui-no-llm-modules`). `src/tui/` gets verify, preview and apply as injected callbacks and imports neither the engine nor `patch/`.
+
+**Screens.**
+1. *Progress* while verify runs: the engine's stages (snapshot, coverage, facts, rules + the rule id, probe, witness, score, report) with a spinner and elapsed seconds (UI-side clock only). `Esc`, `q` or `Ctrl-C` cancels (a second press leaves at once). Exit code **130**.
+2. *Session*: header (verdict badge, score, counts, range, config hash, version as in the pretty header), a tab line, the panel, a status line and key hints. The panel is windowed to the terminal height and re-laid out on resize (width = min(columns, 100), lines wrapped by `wrapSpans`).
+   Panels: **Findings** (one severity-coloured row per finding; Enter expands msg / why / input / proof / cost / fix, the same rows as the pretty view), **Probe** (the owner's table), **Not checked**, **Score** (score, base, delta, counts, formula, report hash, next commands).
+
+**Keys.**
+| Key | Action |
+| :--- | :--- |
+| `↑` `↓` / `k` `j` | move the selection |
+| `Enter` / `→` / `l`; `←` / `h` | expand (Enter toggles) / collapse the selected finding |
+| `Tab`, `Shift-Tab`, `1`–`4` | switch panel |
+| `p` | preview the deterministic fix of the selected finding as a diff (computed from its `edits`, nothing is written). A finding without `edits`, a GATE/TST finding, a protected file or a stale position shows the reason instead |
+| `y` / `n` (in a preview) | `y`: apply, commit and verify again (`patch -n<k> --agent none`, same safety rules: clean tree, current branch, protected files). `n` / `Esc`: cancel. **Nothing is applied without `y`**; no other key applies |
+| `o` | open `file:line` in `$VISUAL` / `$EDITOR` (`+line file`; `code`/`codium`/`cursor`: `--goto file:line`). Without an editor the status line shows the path |
+| `r` | rerun verify (progress screen again) |
+| `c` | queue the finding's plain-mode block (as `verify --plain` prints it); queued blocks are printed to stdout after the UI has closed, for copy and paste |
+| `?` | help |
+| `q` / `Ctrl-C` | quit with the verdict's exit code (0 PASS, 1 FAIL) |
+
+**Determinism.** The UI observes the engine, it does not change it. `VerifyOptions.onProgress` and `VerifyOptions.signal` carry stage events and cancellation only; no stage reads them back, so the same input gives a byte-identical `report.json` with and without the UI (tested). Progress events carry no timings.
+
+**Cancellation.** The signal is checked at every stage boundary and, through an `AsyncLocalStorage` scope in `util/exec.ts`, every child process started by the run (git, coverage, the repo's tests for the probe and witnesses, analysers) is killed with SIGTERM then SIGKILL after 2 s. Temp copies (coverage, probe, witness workspaces) are removed by their own `finally` blocks; a half-built snapshot is renamed into place only when complete, as before. A cancelled run writes nothing. **Limit:** the kill reaches the child aicek started; a grandchild that ignores its parent's death (a test runner's worker that traps SIGTERM) can outlive it briefly. `apply` (`y`) cannot be cancelled once started: it commits, then re-verifies, and `Ctrl-C` only says to wait.
+
+**Limits (v1).** Apply is the deterministic path only (`--agent none`); findings that need an agent print the `aicek patch -n<k> --agent claude` command to run. Panels other than Findings are read-only. No mouse, no search, no filtering.
 
 ## `patch`
 **Selection:**
@@ -66,7 +99,7 @@ Prints the config as the tool sees it: schema defaults applied, keys sorted, no 
 3. **CI reruns `./aicek verify base..head` and confirms**, uploads SARIF and comments on the PR. A PR that edits `aicek.yml` is held by GATE-001 until approved.
 
 ## Terminal output
-Implemented in `aicek/src/ui/`. Pipeline: `report.json` (Report) → `buildViewModel(report, opts)` → `VerifyViewModel` (pure; rich text as `Span[] = {text, tone?, bold?, repo?, tick?}`; no ANSI, no React) → `renderPretty` or `renderPlain`. Tone → colour lives in `theme.ts`, glyphs and their ASCII fallbacks in `glyphs.ts`, mode selection in `mode.ts`. An interactive Ink view may later consume the same view model; Ink is not a dependency now.
+Implemented in `aicek/src/ui/`. Pipeline: `report.json` (Report) → `buildViewModel(report, opts)` → `VerifyViewModel` (pure; rich text as `Span[] = {text, tone?, bold?, repo?, tick?}`; no ANSI, no React) → `renderPretty` or `renderPlain`. Tone → colour lives in `theme.ts`, glyphs and their ASCII fallbacks in `glyphs.ts`, mode selection in `mode.ts`. The interactive Ink view consumes the same view model ([`ui`](#ui-interactive-mode)).
 
 ### Modes
 - **pretty**: for people on a colour terminal. Glyphs, colour, prose wrapped at `min(columns || 100, 100)`.

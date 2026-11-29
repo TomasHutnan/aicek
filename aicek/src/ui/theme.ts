@@ -41,3 +41,25 @@ export function makePainter(color: boolean): Painter {
 import type { Severity } from "../types.js";
 
 export const SEVERITY_TONE: Record<Severity, Tone> = { blocker: "danger", high: "danger", medium: "warn", low: "info", info: "muted" };
+
+/** The same tone table as `makePainter`, as plain data for renderers that style through props (the Ink UI). */
+export interface ToneStyle {
+  color?: "red" | "yellow" | "green" | "blue" | "cyan" | "black";
+  background?: "red" | "green";
+  bold?: boolean;
+  dim?: boolean;
+  underline?: boolean;
+}
+
+export const TONE_STYLE: Record<Tone, ToneStyle> = {
+  danger: { color: "red" },
+  warn: { color: "yellow" },
+  ok: { color: "green" },
+  info: { color: "blue" },
+  code: { color: "cyan" },
+  path: { underline: true },
+  muted: { dim: true },
+  accent: { color: "cyan", bold: true },
+  badgeFail: { color: "black", background: "red", bold: true },
+  badgePass: { color: "black", background: "green", bold: true },
+};

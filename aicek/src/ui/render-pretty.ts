@@ -4,7 +4,7 @@ import { charWidth, displayWidth } from "./sanitize.js";
 import { makePainter, SEVERITY_TONE, type Span } from "./theme.js";
 import type { FindingVM, ProbeVM, RowLabel, ScoreBreakdownVM, TermVM, VerifyViewModel } from "./view-model.js";
 
-type Line = Span[];
+export type Line = Span[];
 
 const muted = (text: string): Span => ({ text, tone: "muted" });
 
@@ -65,7 +65,7 @@ export function wrapSpans(body: readonly Span[], avail: number): Line[] {
 }
 
 /** Gutter + optional label + wrapped body. `last` switches the first gutter glyph to └. */
-function gutterRows(rows: { label?: RowLabel | undefined; labelTone?: "ok" | undefined; spans: Span[] }[], width: number, labelWidth: number): Line[] {
+export function gutterRows(rows: { label?: RowLabel | undefined; labelTone?: "ok" | undefined; spans: Span[] }[], width: number, labelWidth: number): Line[] {
   const out: Line[] = [];
   rows.forEach((r, i) => {
     const isLast = i === rows.length - 1;
@@ -86,10 +86,11 @@ function gutterRows(rows: { label?: RowLabel | undefined; labelTone?: "ok" | und
 
 const GLYPH_BY_SEVERITY = { blocker: GLYPHS.fail, high: GLYPHS.fail, medium: GLYPHS.warn, low: GLYPHS.minor, info: GLYPHS.minor } as const;
 
-function findingBlock(f: FindingVM, width: number): Line[] {
+/** The first line of a finding: severity, rule, subject, location. Shared with the interactive list. */
+export function findingHead(f: FindingVM): Line {
   const tone = SEVERITY_TONE[f.severity];
   const bold = f.severity === "blocker";
-  const head: Line = [
+  return [
     { text: `${GLYPH_BY_SEVERITY[f.severity]} #${f.n} ${f.severity.toUpperCase()}`, tone, bold },
     { text: "  " },
     { text: f.rule, bold: true },
@@ -98,15 +99,23 @@ function findingBlock(f: FindingVM, width: number): Line[] {
     { text: `${f.file}:${f.line}`, tone: "path", repo: true },
     muted(`${f.symbol ? ` (${f.symbol})` : ""} · fp ${f.fp}`),
   ];
+}
+
+/** The evidence rows (msg, why, input, proof, cost, fix) behind the gutter. */
+export function findingBody(f: FindingVM, width: number): Line[] {
   const rows = f.rows.map((r) => ({
     label: r.label === "msg" ? undefined : r.label,
     ...(r.label === "proof" || r.label === "fix" ? { labelTone: "ok" as const } : {}),
     spans: r.spans,
   }));
-  return [head, ...gutterRows(rows, width, 5)];
+  return gutterRows(rows, width, 5);
 }
 
-function probeBlock(p: ProbeVM, width: number): Line[] {
+function findingBlock(f: FindingVM, width: number): Line[] {
+  return [findingHead(f), ...findingBody(f, width)];
+}
+
+export function probeBlock(p: ProbeVM, width: number): Line[] {
   const head: Line = [
     { text: "Probe", bold: true },
     { text: " " },
@@ -142,7 +151,7 @@ function termRow(t: TermVM, nameW: number, riskW: number): Span[] {
 }
 
 /** The "Score" block: header, then one row per scored function (gutter like findings). */
-function scoreBlock(vm: VerifyViewModel, width: number): Line[] {
+export function scoreBlock(vm: VerifyViewModel, width: number): Line[] {
   const b: ScoreBreakdownVM = vm.scoreBreakdown;
   const head: Line = [{ text: "Score", bold: true }, { text: " " }, { text: vm.score.head, bold: true }];
   if (vm.score.delta !== undefined) head.push({ text: " " }, muted(`(${vm.score.delta} from ${vm.score.base})`));
@@ -155,7 +164,8 @@ function scoreBlock(vm: VerifyViewModel, width: number): Line[] {
   return rows.length === 0 ? [head] : [head, ...gutterRows(rows, width, 0)];
 }
 
-function header(vm: VerifyViewModel): Line {
+/** Verdict, score, counts (`main`) and where it was measured (`meta`). */
+export function headerParts(vm: VerifyViewModel): { main: Line; meta: Line } {
   const line: Line = [
     { text: ` ${vm.verdict} `, tone: vm.verdict === "FAIL" ? "badgeFail" : "badgePass" },
     { text: " " },
@@ -172,8 +182,34 @@ function header(vm: VerifyViewModel): Line {
     line.push({ text: `${c.n} ${c.severity}`, tone: SEVERITY_TONE[c.severity], bold: c.severity === "blocker" });
   });
   if (vm.coverageNotMeasured) line.push(muted(" · "), { text: "coverage not measured", tone: "warn" });
-  line.push({ text: "   " }, muted(`${vm.range} · ${vm.config} · aicek ${vm.version}`));
-  return line;
+  return { main: line, meta: [muted(`${vm.range} · ${vm.config} · aicek ${vm.version}`)] };
+}
+
+function header(vm: VerifyViewModel): Line {
+  const { main, meta } = headerParts(vm);
+  return [...main, { text: "   " }, ...meta];
+}
+
+export function notCheckedBlock(vm: VerifyViewModel, width: number): Line[] {
+  return [
+    [{ text: `! Not checked (${vm.notChecked.length})`, tone: "warn" }],
+    ...gutterRows(vm.notChecked.map((n) => ({ spans: [...n.reason, { text: "  " }, { ...muted(n.site), repo: true }] })), width, 0),
+  ];
+}
+
+/** score formula, report location and the next commands. */
+export function footerLines(vm: VerifyViewModel): Line[] {
+  const lines: Line[] = [];
+  lines.push([muted(`report  ${vm.report.path}${vm.report.sha ? ` · sha256 ${vm.report.sha}…` : ""} · decision ${vm.report.decision}…`)]);
+  if (vm.next.length > 0) {
+    const next: Line = [{ text: "next    ", bold: true }];
+    vm.next.forEach((n, i) => {
+      if (i > 0) next.push({ text: "   " });
+      next.push({ text: n.command, tone: "code" }, { text: " " }, muted(n.label));
+    });
+    lines.push(next);
+  }
+  return lines;
 }
 
 export function renderPrettyLines(vm: VerifyViewModel, width: number): Line[] {
@@ -184,20 +220,9 @@ export function renderPrettyLines(vm: VerifyViewModel, width: number): Line[] {
     lines.push([muted(`… +${vm.omitted.count} more (${by}) in ${vm.omitted.reportPath}`)], []);
   }
   for (const p of vm.probes) lines.push(...probeBlock(p, width), []);
-  if (vm.notChecked.length > 0) {
-    lines.push([{ text: `! Not checked (${vm.notChecked.length})`, tone: "warn" }]);
-    lines.push(...gutterRows(vm.notChecked.map((n) => ({ spans: [...n.reason, { text: "  " }, { ...muted(n.site), repo: true }] })), width, 0), []);
-  }
+  if (vm.notChecked.length > 0) lines.push(...notCheckedBlock(vm, width), []);
   lines.push(...scoreBlock(vm, width), []);
-  lines.push([muted(`report  ${vm.report.path}${vm.report.sha ? ` · sha256 ${vm.report.sha}…` : ""} · decision ${vm.report.decision}…`)]);
-  if (vm.next.length > 0) {
-    const next: Line = [{ text: "next    ", bold: true }];
-    vm.next.forEach((n, i) => {
-      if (i > 0) next.push({ text: "   " });
-      next.push({ text: n.command, tone: "code" }, { text: " " }, muted(n.label));
-    });
-    lines.push(next);
-  }
+  lines.push(...footerLines(vm));
   return lines;
 }
 

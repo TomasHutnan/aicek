@@ -1,0 +1,64 @@
+/**
+ * What the interactive view needs from the rest of aicek. cli.ts builds these from the engine and the patch
+ * module and passes them in, so src/tui/ imports neither (dependency-cruiser: tui-no-llm-modules).
+ */
+import type { Report } from "../types.js";
+
+/** Stage names as the engine reports them (engine.ts STAGES). */
+export type StageName = "snapshot" | "coverage" | "facts" | "rules" | "probe" | "witness" | "score" | "write";
+export interface Progress {
+  stage: StageName;
+  status: "start" | "done";
+  detail?: string;
+}
+
+export interface Outcome {
+  report: Report;
+  /** sha256 of the written report.json. */
+  reportSha: string;
+  /** Repo-relative path of the written report.json (display only). */
+  reportPath: string;
+}
+
+export interface DiffLine {
+  kind: "hunk" | "ctx" | "add" | "del";
+  text: string;
+}
+export interface Preview {
+  /** edits: a deterministic fix exists; none: nothing to apply (see `reason`). */
+  method: "edits" | "none";
+  files: { file: string; diff: DiffLine[] }[];
+  reason?: string;
+}
+
+export interface UiDeps {
+  /** One verify run. Rejects with a CancelledError (name "CancelledError") when `signal` aborts. */
+  verify(run: { signal: AbortSignal; onProgress: (p: Progress) => void }): Promise<Outcome>;
+  /** The diff `aicek patch -n<n>` would commit. Changes nothing. */
+  preview(report: Report, n: number): Preview;
+  /** `aicek patch -n<n> --agent none`: edits, commit, verify again. Returns the new outcome on success. */
+  apply(n: number): Promise<{ ok: boolean; message: string; outcome?: Outcome }>;
+  /** Opens file:line in $VISUAL/$EDITOR (blocking) and returns a status message; without an editor it just names the path. */
+  openEditor(file: string, line: number): { message: string; spawned: boolean };
+}
+
+export interface UiOptions {
+  deps: UiDeps;
+  /** false with NO_COLOR, TERM=dumb or --no-color. */
+  color: boolean;
+  /** Free-form label of what is being checked, for the progress screen ("main..patch-b"). */
+  target: string;
+  stdin?: NodeJS.ReadStream;
+  stdout?: NodeJS.WriteStream;
+  /** Fixed terminal size for tests; otherwise stdout.columns/rows. */
+  size?: { columns: number; rows: number };
+}
+
+export interface UiResult {
+  /** 0 PASS, 1 FAIL (the verdict at quit), 130 cancelled, 2 verify failed. */
+  exitCode: 0 | 1 | 2 | 130;
+  /** Plain-mode blocks queued with `c`, printed to stdout after the UI is gone. */
+  printAfter: string;
+  /** Message for stderr, when verify failed. */
+  error?: string;
+}

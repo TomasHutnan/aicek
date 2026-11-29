@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { basename, delimiter, join, resolve } from "node:path";
 import { execa } from "execa";
-import { ConfigError, ToolError } from "../errors.js";
+import { CancelledError, ConfigError, ToolError } from "../errors.js";
 
 /** The fixed environment every child process gets (determinism.md#mechanisms). */
 export const FIXED_ENV: Readonly<Record<string, string>> = {
@@ -11,6 +12,18 @@ export const FIXED_ENV: Readonly<Record<string, string>> = {
   FORCE_COLOR: "0",
   CI: "1",
 };
+
+/**
+ * The AbortSignal of the verify run in progress, if any (interactive mode). Every child process started inside
+ * `cancelScope` is killed when it aborts, without threading a signal through each stage. It only ever stops work;
+ * it never changes what a finished run returns.
+ */
+const cancelStore = new AsyncLocalStorage<AbortSignal>();
+
+/** Run `fn` so that every `run()` call inside it (however deep, however async) honours `signal`. */
+export function cancelScope<T>(signal: AbortSignal | undefined, fn: () => T): T {
+  return signal ? cancelStore.run(signal, fn) : fn();
+}
 
 export interface RunOptions {
   cwd: string;
@@ -43,6 +56,8 @@ export async function run(command: string, args: readonly string[], opts: RunOpt
   if (isForbiddenCommand(command)) throw new ToolError(`refusing to run ${command}: verify must not fetch packages`);
   const bins = [opts.cwd, ...(opts.binRoots ?? [])].map((r) => join(resolve(r), "node_modules", ".bin"));
   const path = [...bins, process.env.PATH ?? ""].join(delimiter);
+  const signal = cancelStore.getStore();
+  if (signal?.aborted) throw new CancelledError();
   try {
     const r = await execa(command, [...args], {
       cwd: opts.cwd,
@@ -52,14 +67,17 @@ export async function run(command: string, args: readonly string[], opts: RunOpt
       stripFinalNewline: false,
       ...(opts.input !== undefined ? { input: opts.input } : {}),
       ...(opts.timeoutMs !== undefined ? { timeout: opts.timeoutMs } : {}),
+      ...(signal ? { cancelSignal: signal, forceKillAfterDelay: 2000 } : {}),
     });
+    if (signal?.aborted) throw new CancelledError();
     if (r.failed && r.exitCode === undefined) {
       if (r.timedOut) throw new ToolError(`${command} timed out after ${(opts.timeoutMs ?? 0) / 1000} s`, { timedOut: true });
       throw new ToolError(`${command} failed to start: ${r.shortMessage}`);
     }
     return { exitCode: r.exitCode ?? 1, stdout: String(r.stdout), stderr: String(r.stderr) };
   } catch (e) {
-    if (e instanceof ToolError) throw e;
+    if (e instanceof ToolError || e instanceof CancelledError) throw e;
+    if (signal?.aborted) throw new CancelledError();
     throw new ToolError(`${command} failed to start: ${(e as Error).message}`);
   }
 }

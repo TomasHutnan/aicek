@@ -1,7 +1,7 @@
 /** Plain mode: ASCII (aicek's own text), stable prefixes, one logical field per line, never wrapped, no escape codes. */
 import { asciify } from "./glyphs.js";
 import type { Span } from "./theme.js";
-import type { VerifyViewModel } from "./view-model.js";
+import type { FindingVM, VerifyViewModel } from "./view-model.js";
 
 export function plainText(spans: readonly Span[]): string {
   return spans
@@ -10,6 +10,13 @@ export function plainText(spans: readonly Span[]): string {
       return s.tick ? `\`${t}\`` : t;
     })
     .join("");
+}
+
+/** One finding as the plain block (header line plus labelled rows, no trailing blank line). */
+export function plainFinding(f: FindingVM): string[] {
+  const out = [`#${f.n} ${f.severity.toUpperCase()} ${f.rule}${f.subject ? ` ${f.subject}` : ""} ${f.file}:${f.line}${f.symbol ? ` (${f.symbol})` : ""} fp=${f.fp}`];
+  for (const r of f.rows) out.push(`  ${r.label}: ${plainText(r.spans)}`);
+  return out;
 }
 
 export function renderPlain(vm: VerifyViewModel): string {
@@ -22,9 +29,7 @@ export function renderPlain(vm: VerifyViewModel): string {
   out.push(head.join(" "), "");
 
   for (const f of vm.findings) {
-    out.push(`#${f.n} ${f.severity.toUpperCase()} ${f.rule}${f.subject ? ` ${f.subject}` : ""} ${f.file}:${f.line}${f.symbol ? ` (${f.symbol})` : ""} fp=${f.fp}`);
-    for (const r of f.rows) out.push(`  ${r.label}: ${plainText(r.spans)}`);
-    out.push("");
+    out.push(...plainFinding(f), "");
   }
   if (vm.omitted) {
     const by = vm.omitted.counts.map((c) => `${c.n} ${c.severity}`).join(", ");
