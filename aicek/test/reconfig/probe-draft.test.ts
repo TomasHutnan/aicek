@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../../src/config/load.js";
-import { parsesAsExpression } from "../../src/reconfig/probe.js";
+import { parsesAsExpression } from "../../src/reconfig/probe-draft.js";
 import { reconfig, type LlmClient } from "../../src/reconfig/index.js";
 import { cleanupTemps, commit, gitc, initRepo, tempDir } from "../source/helpers.js";
 
