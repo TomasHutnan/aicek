@@ -1,5 +1,5 @@
 {
-  "name": "aicek",
+  "name": "ai-cek",
   "version": "0.2.1",
   "description": "Deterministic quality gate for AI-written code",
   "type": "module",
@@ -7,6 +7,11 @@
   "bin": {
     "aicek": "bin/aicek"
   },
+  "files": [
+    "bin",
+    "dist",
+    "!dist/**/*.map"
+  ],
   "engines": {
     "node": ">=22"
   },
