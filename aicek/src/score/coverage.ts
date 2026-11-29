@@ -31,6 +31,7 @@ import { trustedCacheDir } from "../util/cache-dir.js";
 import { isForbiddenCommand, run, splitCommand } from "../util/exec.js";
 import { coverageCacheEntry, readCoverageEntry, writeCoverageEntry } from "./coverage-cache.js";
 import { lcovHash, parseLcov, type LcovData } from "./lcov.js";
+import { reportDetail } from "../util/progress.js";
 
 export type CoverageSide = "base" | "head";
 
@@ -83,7 +84,10 @@ export async function runCoverage(
   const entry = opts.cache ? await coverageCacheEntry(cacheRoot, snapshot.treeHash, snapshot.dir, cov) : null;
   if (entry) {
     const hit = await readCoverageEntry(entry);
-    if (hit) return hit;
+    if (hit) {
+      reportDetail({ detail: "cached" });
+      return hit;
+    }
   }
   const result = await runUncached(snapshot, cmd, args, lcovRel, side, cacheRoot, opts.timeoutMs);
   if (entry) await writeCoverageEntry(entry, result);
@@ -108,6 +112,7 @@ async function runUncached(
 
     let exitCode: number;
     try {
+      reportDetail({ detail: [cmd, ...args].join(" ") });
       exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: timeoutMs ?? DEFAULT_TIMEOUT_MS })).exitCode;
     } catch (e) {
       if (e instanceof ToolError) return missing([`coverage command did not run to completion (failed to start or timed out): ${cmd}`]);

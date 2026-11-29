@@ -45,14 +45,15 @@ Interactive mode, built on the same view model as the terminal output (`report` 
 
 - **Entry:** `aicek ui [target]`, bare `aicek` with TTYs, or `-i`. It never starts without a TTY: in a pipe or CI `aicek ui` prints an error and exits 2. Accepts `--no-probe`, `--no-tests`.
 - **Not part of the gate:** `cli.ts` reaches `src/tui/` only through `await import()` (architecture rules), so `verify`, `patch`, `perturb` and CI never load React. `tui/` gets verify, preview and apply as injected callbacks.
-- **Progress screen:** the engine's stages (snapshot, coverage, facts, rules, probe, witness, score, write) with a spinner. `Esc`, `q` or `Ctrl-C` cancels: child processes are killed, temp copies removed, nothing written, exit 130.
-- **Session screen:** header (verdict, score, counts), tabs **Findings** (Enter expands message, why, input, proof, cost, fix), **Probe** (the owner's table), **Not checked**, **Score**.
+- **Progress screen:** one row per engine stage (snapshot, coverage, facts, rules, probe, witness, score, write). A running stage shows a spinner, a thin bar with `i/n` when the loop knows its total, and the current detail cut to the width (`facts  ━━━━──── 12/40 head src/api.ts`; `cached` on a facts-cache hit); a finished stage shows a check and its count (`facts  412 files`). Coverage shows the test command only. Events: [architecture.md](architecture.md#progress-events-interactive-mode-only). `Esc`, `q` or `Ctrl-C` cancels: child processes are killed, temp copies removed, nothing written, exit 130.
+- **Session screen:** header (verdict, score, counts), tabs **Findings** (Enter expands message, why, input, proof, cost, fix), **Probe** (the owner's table), **Not checked**, **Score**, **Rules** (see Rules tab below).
 
 | Key | Action |
 | :--- | :--- |
 | `↑` `↓` / `k` `j` | move the selection |
 | `Enter` / `→` / `l`, `←` / `h` | expand / collapse the finding |
-| `Tab`, `Shift-Tab`, `1`–`4` | switch panel |
+| `Tab`, `Shift-Tab`, `1`–`5` | switch panel |
+| `R`; `a` / `d` / `D` (on Rules) | mine proposals; accept (y/n) / dismiss (asks for a reason) / draft from prose |
 | `p` | preview the deterministic fix as a diff (from the finding's `edits`; nothing written). Findings without `edits`, GATE/TST findings, protected files and stale positions show the reason |
 | `y` / `n` (in a preview) | `y`: apply, commit and verify again (`patch -n<k> --agent none`, same safety rules). **Nothing is applied without `y`** |
 | `o` | open `file:line` in `$VISUAL` / `$EDITOR` |
@@ -60,8 +61,10 @@ Interactive mode, built on the same view model as the terminal output (`report` 
 | `c` | queue the finding's plain block; queued blocks print to stdout after the UI closes |
 | `?`, `q` / `Ctrl-C` | help; quit with the verdict's exit code |
 
+**Rules tab.** `R` (or Enter on an empty panel) runs `reconfig` mining on the working tree (or `at <commit>`): deterministic, no LLM, writes only `.aicek/reconfig/`. It lists proposals, near-misses (`near-miss:<hex>`), rejected drafts, dismissed and stale ids ([reconfig.md](reconfig.md)); Enter shows the evidence and the config entry. On the selected item: `a` asks y/n, then writes `aicek.yml` and the rule files like `--accept` (GATE-001 will hold the change); `d` asks for the required reason, then records the dismissal; `D` takes one line of prose and calls `reconfig --draft` (**LLM, network**, only when `LLM_API_KEY` is set). Each is a thin call to the same `reconfig()` as the command, injected from `cli.ts`; the list is mined again afterwards.
+
 **Determinism:** the UI observes the engine (`VerifyOptions.onProgress`, `signal`); no stage reads them back, so `report.json` is byte-identical with and without it (tested).
-**Limits (v1):** apply is the deterministic path only; findings that need an agent print the `aicek patch -n<k> --agent claude` command. No mouse, search or filtering. The kill reaches the child aicek started; a grandchild that traps SIGTERM can outlive it briefly.
+**Limits (v1):** apply is the deterministic path only; findings that need an agent print the `aicek patch -n<k> --agent claude` command. Mining, accepting and drafting can't be cancelled once started; `--draft-experiment` is not in the panel. No mouse, search or filtering. The kill reaches the child aicek started; a grandchild that traps SIGTERM can outlive it briefly.
 
 ## `patch`
 **Selection:** `-a` (default, every finding); `-B` / `-H` / `-M` / `-L` = that severity or higher (lowest threshold wins; upper case keeps `-h` for help); `-nX` = finding number X from the last `verify` (numbers repeat between runs; the fingerprint never changes); `--max-iter N` repeats fix → verify (default one pass); `--agent none|claude|opencode` for findings **without** `edits` (default `none` if every selected finding has edits, else `claude`); `--dry-run` prints tasks and edits, changes nothing.

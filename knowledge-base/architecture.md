@@ -210,6 +210,18 @@ interface Report {
 ```
 The report records the tree hash (so `patch -nX` can refuse a stale report) and every tool version that ran.
 
+### Progress events (interactive mode only)
+Observation, never input: `VerifyOptions.onProgress` / `signal` (`engine.ts`), loop-point detail via `util/progress.ts`. No stage reads anything back and no event carries a clock value, so the report is byte-identical with and without the hooks (tested on the demo).
+```ts
+interface ProgressEvent {
+  stage: "snapshot" | "coverage" | "facts" | "rules" | "probe" | "witness" | "score" | "write";
+  status: "start" | "update" | "done";   // update: a loop point inside the running stage
+  detail?: string;                        // repo-derived text (the UI sanitises it); on `done` the stage's count ("412 files")
+  current?: number; total?: number;       // i of n, when the loop knows n
+}
+```
+Loop points: facts (`head <file>` per parsed file; a facts-cache hit reports `cached`), rules (rule id, plus nested per-file or analyser work), coverage (the test command only), probe (sanity run, one per site, the confirm run), witness (one per file); snapshot, score and write report on `done` only. The TUI throttles repaints (20 a second), not the engine.
+
 ## Dependencies
 Exact versions, no `^`; the lockfile is committed; install with `npm ci`; `"type": "module"` (execa is ESM-only). Node 24 in the image (`engines` `>=22`). Versions are those in `aicek/package.json`.
 

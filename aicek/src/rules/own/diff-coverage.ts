@@ -10,6 +10,7 @@ import { z } from "zod";
 import { fingerprintAll } from "../../report/assemble.js";
 import type { Evidence, Finding, FunctionFact, RuleContext, RuleKind } from "../../types.js";
 import { byteCompare } from "../../util/sort.js";
+import { reportDetail } from "../../util/progress.js";
 
 export const DIFF_COVERAGE_RULE = "TST-005";
 
@@ -41,7 +42,9 @@ export const diffCoverage: RuleKind<DiffCoverageConfig> = {
     const isExcluded = ctx.config.exclude.length > 0 ? picomatch(ctx.config.exclude, { dot: true }) : () => false;
 
     const out: { file: string; line: number; symbol: string; message: string; evidence: Evidence[]; normCode: string }[] = [];
+    let diffNo = 0;
     for (const c of ctx.diff) {
+      reportDetail({ detail: `diff coverage of ${c.path}`, current: ++diffNo, total: ctx.diff.length });
       if (c.status === "deleted" || !c.addedLines || !isSource(c.path) || isTest(c.path) || isExcluded(c.path)) continue;
       const lcov = ctx.coverage.files.get(c.path);
       if (!lcov) continue;

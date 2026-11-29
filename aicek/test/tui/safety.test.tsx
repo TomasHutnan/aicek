@@ -78,16 +78,16 @@ describe("repo text is sanitised before it reaches the screen", () => {
     const report = loadGolden(new URL("../golden/patch-b.report.json", import.meta.url));
     const out: Outcome = { report, reportSha: "0".repeat(64), reportPath: ".aicek/report.json" };
     const deps: UiDeps = {
-      verify: async ({ onProgress }) => { onProgress({ stage: "rules", status: "start", detail: `D${ESC}` }); await tick(60); return out; },
+      verify: async ({ onProgress }) => { onProgress({ stage: "rules", status: "start", detail: `D${ESC}` }); await tick(200); return out; },
       preview: () => ({ method: "none", files: [] }),
       apply: async () => ({ ok: false, message: `fail${ESC}` }),
       openEditor: () => ({ message: `ed${ESC}`, spawned: false }),
     };
     const t = render(<App opts={{ deps, color: false, target: "x", size: { columns: 100, rows: 40 } }} onDone={() => undefined} />);
-    await tick(20);
+    await tick(90);   // events reach the screen through the 50 ms throttle
     expect(t.lastFrame()).not.toContain("\x1b");
     expect(t.lastFrame()).toContain("D\\x1b[31mRED");
-    await tick(100);
+    await tick(250);
     t.stdin.write("o");
     await tick();
     expect(t.lastFrame()).toContain("ed\\x1b[31mRED");

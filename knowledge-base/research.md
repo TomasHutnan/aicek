@@ -6,8 +6,8 @@ Researched 2026-11-28. What other tools and papers do, and what we take from the
 | Tool | Approach | Relevance |
 | :--- | :--- | :--- |
 | Semgrep | Deterministic YAML pattern rules; its AI only helps *write* rules [3] | Model for "LLM at authoring time, not review time" |
-| ast-grep, import-linter, dependency-cruiser, ArchUnit *(details unverified)* | Pattern and architecture rules (allowed imports, layers) | We use ast-grep and dependency-cruiser as rule engines |
-| Danger *(unverified)* | PR hygiene rules in code | Process hygiene, not our scope |
+| ast-grep, import-linter, dependency-cruiser, ArchUnit *(not researched; named only)* | Pattern and architecture rules (allowed imports, layers) | We use ast-grep and dependency-cruiser as rule engines |
+| Danger *(not researched; named only)* | PR hygiene rules in code | Process hygiene, not our scope |
 | Qodo, CodeRabbit, Greptile, Copilot review | LLM review with custom rules or guidelines [4] | Closest commercial match, but non-deterministic by design |
 | OpenCodeReview (arXiv 2608.09290, Aug 2026) [5] | Rule-guided dispatch (deterministic) around an LLM reviewer: SEM-F1 25.1 % vs. 11.6 % for Claude Code with 5-15× fewer tokens; recall lower (20.0 % vs. 28.9 %) | Even the paper with "determinism" in its title doesn't measure run-to-run consistency of the reviewer (the authors list it as a threat to validity). Supports our design without an LLM |
 
@@ -17,7 +17,6 @@ Researched 2026-11-28. What other tools and papers do, and what we take from the
 | PR-Miner (Li & Zhou, 2005) [7] | Frequent-itemset mining of implicit rules; 16 of the top 60 reported violations were confirmed Linux bugs | Mining the project's own rules; the owner accepts them (`reconfig`) |
 | NATURALIZE (Allamanis et al., 2014) [8] | Learns naming/formatting conventions; suggests only on consensus | Naming conventions in `reconfig` |
 | Getafix (Facebook, 2019) [9] | Mines fix patterns into lint rules and autofixes | Idea only: rules from fix history |
-| Reflexion models (Murphy et al., 1995) *(general knowledge)* | Intended vs. actual architecture: convergences, divergences, absences | Wording for architecture drift findings |
 | CRAP (Savoia & Evans, 2007) [10] | Change-risk metric: complexity vs. coverage | The base of our score ([score.md](score.md)) |
 
 ## SonarQube
@@ -26,7 +25,7 @@ Researched 2026-11-28. What other tools and papers do, and what we take from the
 - **Why A and B probably look the same to it:** CPD needs a block of roughly 10 lines / 100 tokens, and `o.ready && !o.hold` is a few tokens; AI copies are rarely textual (`!o.hold && o.ready`, `o.isReady() && !o.onHold`); no generic rule knows that `canDispatch` already exists; nothing counts edit sites.
 
 ## Rules from examples: prior art
-We found no tool that derives layout, dependency and call-obligation rules by role from one hand-written reference feature. That is stated as "we found none", not "none exists". Not built yet ([reconfig.md](reconfig.md#not-built-ideas)).
+We found no tool that derives layout, dependency and call-obligation rules by role from one hand-written reference feature. That is stated as "we found none", not "none exists". Not built yet ([reconfig.md](reconfig.md#not-built)).
 
 | Tool / work | What it generates | Gap |
 | :--- | :--- | :--- |

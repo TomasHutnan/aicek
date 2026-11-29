@@ -27,6 +27,20 @@ export function plainRerun(r: { verdict: string; score: number; remaining: numbe
   return `verify  ${r.verdict}  score ${r.score}  ${r.remaining} selected finding(s) remain\n`;
 }
 
+/** One status-line sentence for the interactive mode, straight from the structured view (no parsing of printed text). */
+export function patchSummary(v: PatchView): string {
+  if (v.nothingSelected) return "no findings selected";
+  const parts: string[] = [];
+  for (const e of v.entries) {
+    const at = sanitize(`#${e.n} ${e.rule} ${e.file}:${e.line}`);
+    if (e.action === "fixed") parts.push(`fixed ${at}${e.commit ? ` (${e.commit.slice(0, 7)})` : ""}`);
+    else if (e.action === "skip" || e.action === "reject") parts.push(`${e.action} ${at}: ${why(e)}`);
+  }
+  const last = v.reruns[v.reruns.length - 1];
+  if (last) parts.push(`verify ${last.verdict} score ${last.score}, ${last.remaining} remaining`);
+  return parts.join("; ") || "nothing changed";
+}
+
 /** The whole plain output of a run (what the streamed lines add up to). */
 export function plainPatch(v: PatchView): string {
   if (v.nothingSelected) return "aicek patch: no findings selected\n";
