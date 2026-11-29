@@ -228,7 +228,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
       const note = (e: Pick<PatchEntry, "action"> & Partial<PatchEntry>): void => {
         const entry: PatchEntry = {
           iter, n: number, rule: finding.rule, file: finding.file, line: finding.line, fp: short(finding.fingerprint),
-          ...(finding.symbol ? { symbol: finding.symbol } : {}), ...e,
+          ...(finding.symbol ? { symbol: finding.symbol.slice(finding.symbol.indexOf("#") + 1) } : {}), ...e,
         };
         view.entries.push(entry);
         const text = entry.quiet ? "" : plainEntry(entry);

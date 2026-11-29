@@ -1,0 +1,6 @@
+edits   #1 CHG-002 src/api.ts:5 (fp 235dabcd)
+   src/api.ts:5:7-5:22 -> "!canDispatch(o)"
+task    #2 DUP-002 src/b.ts:3 (fp 0badf00d) -> claude
+   | Fix finding #2.
+   | Do not touch tests.
+dry run: nothing changed

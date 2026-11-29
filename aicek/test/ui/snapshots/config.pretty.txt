@@ -1,0 +1,82 @@
+[1mResolved config[22m[2m · aicek.yml[22m
+
+[2mbuiltins[22m[2m:[22m
+  [2mdiff_coverage[22m[2m:[22m low
+  [2mempty_tests[22m[2m:[22m medium
+  [2mgate_integrity[22m[2m:[22m blocker
+  [2mprotected[22m[2m:[22m
+    - Dockerfile
+    - .github/workflows/**
+  [2mtest_tampering[22m[2m:[22m blocker
+[2mci[22m[2m:[22m
+  [2mannotations[22m[2m:[22m [2mfalse[22m
+  [2mpr_comment[22m[2m:[22m always
+  [2msarif_upload[22m[2m:[22m [32mtrue[39m
+[2mconventions[22m[2m:[22m
+  [2mlayers[22m[2m:[22m
+    [2mrule[22m[2m:[22m .dependency-cruiser.cjs
+    [2mseverity[22m[2m:[22m blocker
+    [2muses[22m[2m:[22m dependency-cruiser
+  [2mno-raw-sql[22m[2m:[22m
+    [2mrule[22m[2m:[22m rules/no-raw-sql.yml
+    [2mseverity[22m[2m:[22m high
+    [2muses[22m[2m:[22m ast-grep
+[2mexclude[22m[2m:[22m
+  - src/legacy/**
+[2mgate[22m[2m:[22m
+  [2mfail_on[22m[2m:[22m blocker
+  [2monly_new[22m[2m:[22m [32mtrue[39m
+[2mlanguage[22m[2m:[22m typescript
+[2mmetrics[22m[2m:[22m
+  [2mcoverage[22m[2m:[22m
+    [2mcommand[22m[2m:[22m vitest run --coverage --coverage.reporter=lcov
+    [2mlcov[22m[2m:[22m coverage/lcov.info
+  [2mcrap[22m[2m:[22m
+    [2mmax[22m[2m:[22m 30
+    [2mseverity[22m[2m:[22m medium
+  [2mscore[22m[2m:[22m
+    [2mformula[22m[2m:[22m crap_dup_sites
+    [2mmax_increase[22m[2m:[22m null
+    [2mw_entropy[22m[2m:[22m 0
+[2moutput[22m[2m:[22m
+  [2mdir[22m[2m:[22m .aicek/
+  [2mformats[22m[2m:[22m
+    - text
+    - json
+    - sarif
+  [2mmarkdown[22m[2m:[22m
+    [2mmax_evidence_blocks[22m[2m:[22m 10
+    [2mmax_findings[22m[2m:[22m 50
+    [2mnot_checked[22m[2m:[22m [32mtrue[39m
+    [2mowner_table[22m[2m:[22m [32mtrue[39m
+  [2msarif[22m[2m:[22m
+    [2mmin_severity[22m[2m:[22m info
+  [2mterminal[22m[2m:[22m
+    [2mcolor[22m[2m:[22m auto
+    [2mevidence[22m[2m:[22m [32mtrue[39m
+    [2mfix[22m[2m:[22m [32mtrue[39m
+    [2mnot_checked[22m[2m:[22m [32mtrue[39m
+  [2mwitness[22m[2m:[22m [32mtrue[39m
+[2mpolicies[22m[2m:[22m
+  [2mcanDispatch[22m[2m:[22m
+    [2mexperiment[22m[2m:[22m
+      [2mrequirement[22m[2m:[22m $subject.shippingLabel != null
+      [2mtests[22m[2m:[22m tests/requirements/label.req.ts
+    [2mfile[22m[2m:[22m src/orders/policy.ts
+    [2mused_by[22m[2m:[22m
+      [2mapi[22m[2m:[22m src/api.ts#apiDispatch
+      [2mbatch[22m[2m:[22m src/batch.ts#batchDispatch
+      [2mportal[22m[2m:[22m src/portal.ts#portalDispatch
+  [2mcanRefund[22m[2m:[22m
+    [2mfile[22m[2m:[22m src/payments/policy.ts
+    [2mseverity[22m[2m:[22m
+      [2mDUP-001[22m[2m:[22m blocker
+    [2mused_by[22m[2m:[22m
+      - src/payments/**/*.ts#*Refund
+[2mrequires[22m[2m:[22m aicek 0.2.1
+[2msource[22m[2m:[22m
+  - src/**/*.ts
+[2mtests[22m[2m:[22m
+  - src/**/*.spec.ts
+  - tests/**/*.spec.ts
+[2mversion[22m[2m:[22m 1

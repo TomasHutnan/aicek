@@ -66,7 +66,7 @@ const trunc = (s: string, n: number): string => (s.length > n ? `${s.slice(0, Ma
 /** Body lines of one finding, without gutters; diff lines are never re-wrapped (indentation matters). */
 function entryRows(e: PatchEntry, width: number): Line[] {
   const rows: Line[] = [];
-  const lab = (text: string, tone: Tone): Span => ({ text: text.padEnd(9), tone });
+  const lab = (text: string, tone: Tone): Span => ({ text: text.padEnd(8) + " ", tone });
   const wrapped = (l: Span, body: Span[]): void => {
     const w = wrapSpans(body, Math.max(20, width - 2 - 9));
     w.forEach((line, i) => rows.push([i === 0 ? l : { text: " ".repeat(9) }, ...line]));
