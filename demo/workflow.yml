@@ -22,7 +22,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - run: npm ci                       # network here, never inside verify
+      # Network here, never inside verify. npm sometimes skips an optional native package (npm/cli#4828),
+      # which leaves vitest unable to start; aicek would then report less evidence (no coverage, no witness).
+      # Check that vitest's bundler loads and reinstall up to 3 times.
+      - name: npm ci (checked)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci && node -e 'import("rolldown")' >/dev/null 2>&1; then exit 0; fi
+            echo "::warning::npm ci attempt $attempt left a broken install; reinstalling"
+            rm -rf ./node_modules
+          done
+          echo "::error::npm ci failed 3 times"; exit 1
       - env:                              # untrusted values go through env, never into the script text
           BASE_REF: ${{ github.base_ref }}
           APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') }}
