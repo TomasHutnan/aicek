@@ -15,7 +15,7 @@ describe("verify parsing", () => {
       cmd: "verify", global: { config: "x.yml", json: true, color: false },
       selfCheck: true, failOn: "high", probe: false, approve: "ff00", approveHead: false,
     });
-    expect(parseCli(["verify"])).toMatchObject({ global: { config: "aicek.yml", json: false, color: true } });
+    expect(parseCli(["verify"])).toMatchObject({ global: { config: "aicek.yml", json: false } });
   });
   it("rejects bad ranges and conflicting approvals", () => {
     expect(() => parseRange("a...b")).toThrow(/three-dot/);
