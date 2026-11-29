@@ -64,6 +64,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARBALL: ${{ runner.temp }}/${{ steps.meta.outputs.tarball }}
         run: |
+          # The tarball must come from the commit the tag points at (a moved tag or a stale run uploads nothing).
+          tag_sha=$(git rev-parse "refs/tags/$GITHUB_REF_NAME^{commit}")
+          if [ "$tag_sha" != "$GITHUB_SHA" ]; then
+            echo "::error::tag $GITHUB_REF_NAME points at $tag_sha, this run built $GITHUB_SHA"; exit 1
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$TARBALL" --clobber
           else

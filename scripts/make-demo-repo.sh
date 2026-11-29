@@ -68,7 +68,7 @@ fi
   while IFS= read -r line; do
     if [[ "$line" =~ ^\<\!--\ row:([A-Za-z-]+)\ --\>(.*)$ ]]; then
       name="${BASH_REMATCH[1]}"
-      [[ -f "$demo/patches/$name.diff" ]] && printf '%s\n' "${BASH_REMATCH[2]}"
+      if [[ -f "$demo/patches/$name.diff" ]]; then printf '%s\n' "${BASH_REMATCH[2]}"; fi
     else
       printf '%s\n' "$line"
     fi
