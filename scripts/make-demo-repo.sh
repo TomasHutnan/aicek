@@ -10,7 +10,7 @@
 #   architecture-drift  main + demo/patches/architecture-drift.diff (portal reads the store, console.log, complex)
 # Rerun it to reset the demo before a rehearsal. Local only: it never pushes.
 #
-# The generated repo depends on aicek (package ai-cek) as a devDependency, so `npm ci && npx aicek verify ...`
+# The generated repo depends on aicek (package ai-cek) as a devDependency, so `npm ci && npm run aicek -- verify ...`
 # works after cloning. Default: the GitHub release tarball of the version in aicek/package.json (it must exist,
 # so run this after the v<version> release). Before a release exists, test with a local tarball:
 #   (cd aicek && npm run build && npm pack --pack-destination /tmp/x)
@@ -56,7 +56,7 @@ const fs = require("fs");
 const [file, spec] = process.argv.slice(1);
 const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
 pkg.devDependencies = Object.fromEntries(Object.entries({ ...pkg.devDependencies, "ai-cek": spec }).sort(([a], [b]) => (a < b ? -1 : 1)));
-pkg.scripts = { ...pkg.scripts, gate: "aicek verify", "gate:ui": "aicek ui" };
+pkg.scripts = { ...pkg.scripts, aicek: "aicek", gate: "aicek verify", "gate:ui": "aicek ui" };
 fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
 ' "$target/package.json" "$spec"
 if [[ $skip_lock -eq 0 ]]; then

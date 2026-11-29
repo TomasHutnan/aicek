@@ -45,7 +45,7 @@ Every check is deterministic: AST and truth-table analysis, test runs on a snaps
 | SARIF 2.1.0 | Inline annotations in GitHub code scanning | `report.sarif`, uploaded by the workflow |
 | GitHub Actions + the ai-cek GitHub App | CI gate, sticky PR comment, approval-label reset | Image pinned by digest; the app's key never meets PR code |
 | Docker (GHCR) | The pinned runtime for CI | `ghcr.io/tomashutnan/aicek@sha256:…` |
-| npm tarball on GitHub Releases | `npm ci` + `npx aicek` locally | Package `ai-cek`, command `aicek` |
+| npm tarball on GitHub Releases | `npm ci` + `npm run aicek` locally | Package `ai-cek`, command `aicek` |
 
 ## Where LLMs are used (never in the verdict)
 
