@@ -249,6 +249,34 @@ const LOCAL_DECLS = new Set<SyntaxKind>([
   SyntaxKind.FunctionDeclaration, SyntaxKind.ClassDeclaration,
 ]);
 
+/** Every identifier text inside a declaration name (binding patterns included) or a binding element's property name. */
+function addNameTexts(name: ts.Node | undefined, out: Set<string>): void {
+  if (!name) return;
+  if (ts.isIdentifier(name)) out.add(name.text);
+  ts.forEachChild(name, (c) => addNameTexts(c, out));
+}
+
+/**
+ * Texts that a local declaration inside `fn` (fn itself included) can be referred to by. An identifier whose text is
+ * not in this set cannot resolve to a symbol declared in `fn`, so `bodyHash` skips the type checker for it.
+ * Deliberately a superset (every declaration of a LOCAL_DECLS kind below fn, whether or not the range test later
+ * accepts it): a larger set only costs time. A binding element contributes both its name and its property name,
+ * because `x.a` can resolve to the element `{ a: b }`.
+ */
+function localNameTexts(fn: ts.Node): Set<string> {
+  const out = new Set<string>();
+  const visit = (n: ts.Node): void => {
+    if (LOCAL_DECLS.has(n.kind)) {
+      const d = n as ts.NamedDeclaration;
+      addNameTexts(d.name, out);
+      if (n.kind === SyntaxKind.BindingElement) addNameTexts((n as ts.BindingElement).propertyName, out);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(fn);
+  return out;
+}
+
 /** sha256 over parameters + body, with local identifiers renamed by first occurrence. */
 export function bodyHash(fn: Node): string {
   const checker = fn.getProject().getTypeChecker().compilerObject;
@@ -256,7 +284,9 @@ export function bodyHash(fn: Node): string {
   const start = fn.getStart();
   const end = fn.getEnd();
   const names = new Map<ts.Symbol, string>();
+  const localTexts = localNameTexts(fn.compilerNode);
   const rename = (id: ts.Identifier): string | undefined => {
+    if (!localTexts.has(id.text)) return undefined;
     const sym = checker.getSymbolAtLocation(id);
     if (!sym) return undefined;
     const known = names.get(sym);
