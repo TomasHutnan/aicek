@@ -5,10 +5,10 @@ import { ResultService } from "../src/services/ResultService.js";
 import { makeOrder } from "./fixtures.js";
 
 describe("services", () => {
-  it("DispatchService dispatches a ready order and rejects one on hold", () => {
+  it("DispatchService dispatches a ready order and rejects one that is not ready", () => {
     const s = new DispatchService();
     expect(s.run(makeOrder({ id: "svc-1" })).status).toBe("dispatched");
-    expect(s.run(makeOrder({ id: "svc-2", hold: true })).status).toBe("rejected");
+    expect(s.run(makeOrder({ id: "svc-2", ready: false })).status).toBe("rejected");
   });
   it("OrderQueryService finds a dispatched order and its label", () => {
     new DispatchService().run(makeOrder({ id: "svc-3" }));
