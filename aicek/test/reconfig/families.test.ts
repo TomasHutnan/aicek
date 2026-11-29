@@ -9,8 +9,10 @@ import { cleanupTemps, commit, gitc, initRepo, tempDir, write } from "../source/
 
 afterAll(cleanupTemps);
 
+const VERSION = (JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string }).version;
+
 const CONFIG = `version: 1
-requires: aicek 0.2.1
+requires: aicek ${VERSION}
 language: typescript
 source: ["src/**/*.ts"]
 tests: ["src/**/*.test.ts"]
