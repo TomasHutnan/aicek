@@ -268,7 +268,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
           : "↑↓ move  Enter expand  Tab panel  p preview fix  o open  r rerun  c copy  ? help  q quit";
 
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" width={columns}>
       <LineView line={parts.main} color={opts.color} />
       <LineView line={parts.meta} color={opts.color} />
       <LineView line={[...tabLine, muted(more)]} color={opts.color} />

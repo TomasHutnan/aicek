@@ -272,6 +272,8 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
     program.parse([...argv], { from: "user" });
   } catch (e) {
     if (e instanceof CommanderError && (e.code === "commander.helpDisplayed" || e.code === "commander.help")) {
+      // `aicek -i` has no subcommand, which commander answers with the help.
+      if (e.code === "commander.help" && program.opts<{ interactive: boolean }>().interactive) return { cmd: "ui", global: global(), target: { mode: "tree" }, probe: true, tests: true };
       return { cmd: "help", output: out };
     }
     if (e instanceof CommanderError && e.code === "commander.version") return { cmd: "version", output: out };
