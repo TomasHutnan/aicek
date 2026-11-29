@@ -100,6 +100,8 @@ export type ParsedCommand =
       dryRun: boolean;
     }
   | { cmd: "reconfig"; global: GlobalOptions; target: VerifyTarget; accept: string[]; acceptAll: boolean; dismiss: string[]; reason?: string; showDismissed: boolean; drafts: string[]; experimentDrafts: { policy: string; prose: string }[] }
+  | { cmd: "skills-install"; global: GlobalOptions; dir: string; agents: string; force: boolean }
+  | { cmd: "skills-list"; global: GlobalOptions }
   | { cmd: "help"; output: string }
   | { cmd: "version"; output: string };
 
@@ -292,6 +294,23 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
       if (de.length % 2 !== 0) throw new InvalidArgumentError('usage: aicek reconfig --draft-experiment <policy> "<prose of the next requirement>"');
       const experimentDrafts = Array.from({ length: de.length / 2 }, (_, i) => ({ policy: de[2 * i]!, prose: de[2 * i + 1]! }));
       result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, dismiss: o.dismiss, ...(o.reason !== undefined ? { reason: o.reason } : {}), showDismissed: o.showDismissed, drafts: o.draft, experimentDrafts };
+    });
+
+  const skills = program.command("skills").description("install the agent skills that teach coding agents to use aicek");
+  skills
+    .command("install")
+    .description("copy the aicek skills into <dir>/.agents/skills and link them for the chosen agents")
+    .option("--dir <repo>", "target repository (default: the current directory)", ".")
+    .option("--agents <list>", "comma-separated agents to link for: claude, codex, opencode", "claude,codex,opencode")
+    .option("--force", "overwrite files and links that differ", false)
+    .action((o: { dir: string; agents: string; force: boolean }) => {
+      result = { cmd: "skills-install", global: global(), dir: o.dir, agents: o.agents, force: o.force };
+    });
+  skills
+    .command("list")
+    .description("print the bundled skills and what they are for")
+    .action(() => {
+      result = { cmd: "skills-list", global: global() };
     });
 
   try {
@@ -551,6 +570,20 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
   return res.exitCode;
 }
 
+/** `aicek skills install`: 0 when written or already in place, 1 when a conflict refused it, 2 on a bad argument. */
+async function runSkillsInstall(p: Extract<ParsedCommand, { cmd: "skills-install" }>): Promise<ExitCode> {
+  const { installSkills, parseAgents, renderInstall } = await import("./skills/index.js");
+  const res = installSkills({ dir: p.dir, agents: parseAgents(p.agents), force: p.force });
+  (res.ok ? process.stdout : process.stderr).write(renderInstall(res));
+  return res.ok ? EXIT.PASS : EXIT.FAIL;
+}
+
+async function runSkillsList(): Promise<ExitCode> {
+  const { listSkills, renderList } = await import("./skills/index.js");
+  process.stdout.write(renderList(listSkills()));
+  return EXIT.PASS;
+}
+
 /** Run the CLI; returns the exit code. */
 export async function main(argv: readonly string[]): Promise<ExitCode> {
   let parsed: ParsedCommand;
@@ -586,6 +619,10 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return await runReconfigCmd(parsed);
       case "patch":
         return await runPatchCmd(parsed);
+      case "skills-install":
+        return await runSkillsInstall(parsed);
+      case "skills-list":
+        return await runSkillsList();
       default:
         diag(`${(parsed as { cmd: string }).cmd}: not implemented`, g);
         return EXIT.ERROR;
