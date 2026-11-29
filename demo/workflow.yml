@@ -1,5 +1,5 @@
 # aicek gate for the aicek-demo repo. Installed as .github/workflows/aicek.yml by scripts/make-demo-repo.sh.
-# Image pinned by digest (v0.2.2). To update: push a new v* tag and copy the digest from the image run summary.
+# Image pinned by digest (v0.2.3). To update: push a new v* tag and copy the digest from the image run summary.
 #   GHCR owner: tomashutnan (GitHub user TomasHutnan; GHCR names are lowercase)
 # The image defaults to the non-root `node` user; the runner's workspace and _temp mounts are not
 # writable by it, so the job runs as root (git safe.directory '*' is set in the image).
@@ -23,7 +23,7 @@ jobs:
     if: ${{ github.event.action != 'edited' || github.event.changes.base != null }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tomashutnan/aicek@sha256:9316e0e227117354c752e67006b8b57ad877d1d61d1fd58b7741b8c7ac88ef26   # v0.2.2
+      image: ghcr.io/tomashutnan/aicek@sha256:cb54b755e56580f8d28e3b543a44e1156cdc86fbafa190d5d0efad6a3aa4c2c3   # v0.2.3
       options: --user root
     # The comment job decides from these; it never runs aicek or PR code.
     outputs:
