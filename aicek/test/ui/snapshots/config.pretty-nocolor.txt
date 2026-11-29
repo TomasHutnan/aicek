@@ -1,0 +1,82 @@
+Resolved config · aicek.yml
+
+builtins:
+  diff_coverage: low
+  empty_tests: medium
+  gate_integrity: blocker
+  protected:
+    - Dockerfile
+    - .github/workflows/**
+  test_tampering: blocker
+ci:
+  annotations: false
+  pr_comment: always
+  sarif_upload: true
+conventions:
+  layers:
+    rule: .dependency-cruiser.cjs
+    severity: blocker
+    uses: dependency-cruiser
+  no-raw-sql:
+    rule: rules/no-raw-sql.yml
+    severity: high
+    uses: ast-grep
+exclude:
+  - src/legacy/**
+gate:
+  fail_on: blocker
+  only_new: true
+language: typescript
+metrics:
+  coverage:
+    command: vitest run --coverage --coverage.reporter=lcov
+    lcov: coverage/lcov.info
+  crap:
+    max: 30
+    severity: medium
+  score:
+    formula: crap_dup_sites
+    max_increase: null
+    w_entropy: 0
+output:
+  dir: .aicek/
+  formats:
+    - text
+    - json
+    - sarif
+  markdown:
+    max_evidence_blocks: 10
+    max_findings: 50
+    not_checked: true
+    owner_table: true
+  sarif:
+    min_severity: info
+  terminal:
+    color: auto
+    evidence: true
+    fix: true
+    not_checked: true
+  witness: true
+policies:
+  canDispatch:
+    experiment:
+      requirement: $subject.shippingLabel != null
+      tests: tests/requirements/label.req.ts
+    file: src/orders/policy.ts
+    used_by:
+      api: src/api.ts#apiDispatch
+      batch: src/batch.ts#batchDispatch
+      portal: src/portal.ts#portalDispatch
+  canRefund:
+    file: src/payments/policy.ts
+    severity:
+      DUP-001: blocker
+    used_by:
+      - src/payments/**/*.ts#*Refund
+requires: aicek 0.2.1
+source:
+  - src/**/*.ts
+tests:
+  - src/**/*.spec.ts
+  - tests/**/*.spec.ts
+version: 1

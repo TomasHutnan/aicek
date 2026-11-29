@@ -1,0 +1,12 @@
+policy:canDispatch  3/4 (75 %)
+  orders are dispatched through canDispatch
+  src/orders/policy.ts:3  defines it
+  src/portal.ts:8
+convention:no-raw-sql  drafted by LLM
+  orders are dispatched through canDispatch
+not proposed: src/legacy.ts:14: 1 of 5 sites differ  [near-miss:cd34]
+1 dismissed (aicek.yml -> reconfig.dismissed)
+stale dismissal: policy:gone (no longer found; remove it from aicek.yml)
+dismissed near-miss:ab12: intended
+dismissed policy:gone (stale): old
+written: .aicek/reconfig/proposals.json, proposed-aicek.yml, rules/

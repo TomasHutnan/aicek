@@ -1,0 +1,16 @@
+ DRY RUN  2 would be fixed · 0 skipped · nothing changed
+
+› #1 CHG-002 src/api.ts:5 (apiDispatch) · fp 235dabcd
+│ diff     src/api.ts
+│ @@ -3,5 +3,5 @@
+│   export function apiDispatch(o: Order) {
+│ -   if (!o.ready || o.hold) return reject(o);
+│ +   if (!canDispatch(o)) return reject(o);
+└     return dispatch(o);
+
+› #2 DUP-002 src/b.ts:3 · fp 0badf00d
+│ agent    claude would get this prompt
+│ Fix finding #2.
+└ Do not touch tests.
+
+next    aicek patch -B apply these fixes

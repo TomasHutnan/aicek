@@ -1,0 +1,17 @@
+ PASS  score 4 (-32 from 36) · 2 applied · 1 skipped · 1 rejected
+
+✓ #1 CHG-002 src/api.ts:5 (apiDispatch) · fp 235dabcd
+└ commit   4caa379 aicek patch: fix #1 CHG-002 src/api.ts:5 (fp x)
+
+✓ #2 CHG-002 src/batch.ts:5 (batchDispatch) · fp 9f01c2de
+└ commit   b81d0e9 aicek patch: fix #2 CHG-002 src/batch.ts:5 (fp x)
+
+! #3 GATE-001 aicek.yml:1 · fp 00aa11bb
+└ skipped  needs an owner decision (config and tests are protected)
+
+× #4 DUP-002 src/x.ts:9 · fp 11223344
+└ rejected agent touched protected file(s): tests/a.test.ts
+
+rerun   PASS  score 4 · 0 of 4 selected findings remain
+log     .aicek/patch-log.json
+next    git log -p -n2 review the commits

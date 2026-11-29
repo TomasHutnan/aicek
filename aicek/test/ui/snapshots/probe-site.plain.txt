@@ -1,0 +1,3 @@
+src/orders/policy.ts:3  tighten  && o.label
+portal PASS, api FAIL, batch PASS
+  FAIL api: rejects an order without a label (expected rejected, actual dispatched)

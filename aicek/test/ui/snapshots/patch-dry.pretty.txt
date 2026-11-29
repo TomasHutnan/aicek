@@ -1,0 +1,16 @@
+[1m[36m DRY RUN [39m[22m [32m2 would be fixed[39m[2m · [22m[2m0 skipped[22m[2m · nothing changed[22m
+
+[36m› #1[39m [1mCHG-002[22m [4msrc/api.ts:5[24m[2m (apiDispatch) · fp 235dabcd[22m
+[2m│[22m [2mdiff     [22m[4msrc/api.ts[24m
+[2m│[22m [2m@@ -3,5 +3,5 @@[22m
+[2m│[22m   export function apiDispatch(o: Order) {
+[2m│[22m [31m-   if (!o.ready || o.hold) return reject(o);[39m
+[2m│[22m [32m+   if (!canDispatch(o)) return reject(o);[39m
+[2m└[22m     return dispatch(o);
+
+[36m› #2[39m [1mDUP-002[22m [4msrc/b.ts:3[24m[2m · fp 0badf00d[22m
+[2m│[22m [2magent    [22m[36mclaude[39m [2mwould[22m [2mget[22m [2mthis[22m [2mprompt[22m
+[2m│[22m [2mFix finding #2.[22m
+[2m└[22m [2mDo not touch tests.[22m
+
+[1mnext    [22m[36maicek patch -B[39m [2mapply these fixes[22m

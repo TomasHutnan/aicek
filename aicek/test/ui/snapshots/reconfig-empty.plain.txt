@@ -1,0 +1,2 @@
+no proposals
+written: .aicek/reconfig/proposals.json, proposed-aicek.yml, rules/
