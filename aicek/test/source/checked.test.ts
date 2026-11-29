@@ -5,7 +5,7 @@ import type { ImportFact } from "../../src/types.js";
 
 const config = configSchema.parse({
   version: 1,
-  requires: "aicek 0.2.1",
+  requires: "aicek 0.2.2",
   language: "typescript",
   source: ["src/**/*.ts"],
   tests: ["tests/**/*.spec.ts"],

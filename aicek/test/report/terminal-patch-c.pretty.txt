@@ -1,4 +1,4 @@
-[1m[30m[41m FAIL [49m[39m[22m [1mscore 10[22m [31m(+10 from 0)[39m[2m · [22m[1m[31m2 blocker[39m[22m   [2mb5b2e0b..5550d3a · aicek.yml@cd15 · aicek 0.2.1[22m
+[1m[30m[41m FAIL [49m[39m[22m [1mscore 10[22m [31m(+10 from 0)[39m[2m · [22m[1m[31m2 blocker[39m[22m   [2mb5b2e0b..5550d3a · aicek.yml@cd15 · aicek 0.2.2[22m
 
 [1m[31m× #1 BLOCKER[39m[22m  [1mCHG-002[22m [36mcanDispatch[39m  [4msrc/api.ts:4[24m[2m (apiDispatch) · fp da2b[22m
 [2m│[22m handler does not use the shared canDispatch

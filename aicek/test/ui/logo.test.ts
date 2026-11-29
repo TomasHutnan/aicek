@@ -17,16 +17,16 @@ describe("logo", () => {
 
   it("shows on a 46x24 terminal with the version under it, in the accent tone", () => {
     expect(logoFits({ columns: 46, rows: 24 })).toBe(true);
-    const lines = startHeader({ columns: 100, rows: 30 }, "0.2.1", "the working tree", 3);
+    const lines = startHeader({ columns: 100, rows: 30 }, "0.2.2", "the working tree", 3);
     expect(lines.slice(0, 9).map((l) => l[0]!.text)).toEqual([...LOGO_LINES]);
     expect(lines[0]![0]!.tone).toBe("accent");
-    expect(lines[9]!.map((s) => s.text).join("")).toBe("aicek 0.2.1 · deterministic quality gate");
+    expect(lines[9]!.map((s) => s.text).join("")).toBe("aicek 0.2.2 · deterministic quality gate");
   });
 
   it("falls back to a one-line title when the terminal is narrower than 46 columns or shorter than 24 rows", () => {
     for (const size of [{ columns: 45, rows: 40 }, { columns: 120, rows: 23 }]) {
       expect(logoFits(size)).toBe(false);
-      const lines = startHeader(size, "0.2.1", "the working tree", 0);
+      const lines = startHeader(size, "0.2.2", "the working tree", 0);
       expect(lines).toHaveLength(1);
       expect(lines[0]!.map((s) => s.text).join("")).toMatch(/^aicek {2}checking the working tree/);
     }

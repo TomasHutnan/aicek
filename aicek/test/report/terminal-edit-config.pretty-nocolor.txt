@@ -1,4 +1,4 @@
- FAIL  score 0 (0 from 0) · 1 blocker   4a64d12..2ebb8eb · aicek.yml@0bb4 · aicek 0.2.1
+ FAIL  score 0 (0 from 0) · 1 blocker   4a64d12..2ebb8eb · aicek.yml@0bb4 · aicek 0.2.2
 
 × #1 BLOCKER  GATE-001  aicek.yml:11 · fp a024
 │ PR changes the gate's config; held until approved
