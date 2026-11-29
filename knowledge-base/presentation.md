@@ -77,7 +77,7 @@ Draft notes for the submission. One home for the talk: slides, demo script, comp
 ### Fallback
 - **CI slow or network down:** run everything locally in the cloned demo repo with `npm run aicek -- verify main..patch-a` and `main..patch-b`; the output is the same bytes as CI (same pinned versions). `--format md` prints the PR-comment Markdown to stdout.
 - **Local run slow (test runs for coverage and the probe):** add `--no-tests`: no coverage and no probe, the header says `coverage not measured`. The static findings and the score on the demo stay the same only for structure; show the probe table from a recorded run instead.
-- **Everything down:** play the recorded terminal session; the exact bytes for every demo branch are in `aicek/test/report/terminal-<name>.{pretty,plain}.txt`, and the reports in `aicek/test/golden/`.
+- **Everything down:** play the recorded terminal session; the exact terminal bytes for `patch-a`, `patch-b`, `patch-c` and `edit-config` are in `aicek/test/report/terminal-<name>.{pretty,plain}.txt`, and the reports for all 7 branches in `aicek/test/golden/`. TODO: record the session before the talk.
 - **Rehearsal reset:** `scripts/make-demo-repo.sh <dir>` rebuilds the demo repo; `git switch main && git branch -D scratch` resets step 7.
 
 ## 3. How we differ
