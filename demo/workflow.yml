@@ -50,7 +50,9 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           ANNOTATIONS: ${{ steps.cfg.outputs.annotations }}
           VERIFY_FORMATS: ${{ steps.cfg.outputs.verify_formats }}
-          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') }}
+          # The label approves only what a human reviewed: a new push (synchronize) or a reopen ignores it,
+          # and the reset-approval job removes it, so the next approval covers exactly the new head.
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') && github.event.action != 'synchronize' && github.event.action != 'reopened' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -113,3 +115,30 @@ jobs:
             const mine = comments.find((c) => c.body && c.body.includes(marker) && c.user && c.user.login === 'ai-cek[bot]');
             if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
             else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  # A push after approval must be reviewed again: drop the aicek-approved label on new commits or a reopen.
+  # Runs no PR code (no checkout); the app token lives only here. Fork PRs get no secrets, so this job is
+  # skipped for them, but their gate run above already ignores the label on synchronize / reopened.
+  reset-approval:
+    if: ${{ (github.event.action == 'synchronize' || github.event.action == 'reopened') && contains(github.event.pull_request.labels.*.name, 'aicek-approved') && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.AICEK_APP_ID }}
+          private-key: ${{ secrets.AICEK_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            try {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'aicek-approved' });
+            } catch (e) {
+              if (e.status !== 404) throw e;   // already removed
+            }
+            core.notice('New commits after approval: aicek-approved removed; review the new head and label it again.');
