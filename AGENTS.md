@@ -48,7 +48,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | File | Holds |
 | :--- | :--- |
 | [challenge.md](knowledge-base/challenge.md) | The brief, judging, everything the organizers said, open questions with our answers |
-| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), status of what is shipped, demo script, pitch, dropped ideas |
+| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), status of what is shipped, dropped ideas |
 | [architecture.md](knowledge-base/architecture.md) | Diagram, verify data flow, modules, TypeScript contracts, dependencies with versions, Docker and demo-repo delivery |
 | [cli.md](knowledge-base/cli.md) | Commands, flags, exit codes, `ui`, `patch`, skills, terminal output, output files |
 | [config-format.md](knowledge-base/config-format.md) | The `aicek.yml` format and field reference |
@@ -58,6 +58,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | [determinism.md](knowledge-base/determinism.md) | Why no LLM in the verdict, determinism mechanisms, how we prove it |
 | [reconfig.md](knowledge-base/reconfig.md) | Proposing rules: mining, dismissing, drafting from prose |
 | [tools.md](knowledge-base/tools.md) | One-page overview: what aicek detects, which tool does each check and why, where LLMs are used |
+| [presentation.md](knowledge-base/presentation.md) | The talk: slides and speaker notes, live demo script, how we differ, options rejected, evidence, judge Q&A, stated limits |
 | [research.md](knowledge-base/research.md) | Prior art (tools, papers, SonarQube) and sources |
 | [sources/](knowledge-base/sources/) | Raw external material, unedited |
 
