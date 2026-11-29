@@ -268,7 +268,7 @@ export function checkConsistency(r: Report, opts: ConsistencyOptions): string[] 
     const where = `probe ${p.policy}`;
     const cols = opts.columns[p.policy];
     if (!cols) {
-      out.push(`${where}: no such policy with an experiment`);
+      out.push(`${where}: no such policy with a probe`);
       continue;
     }
     if (JSON.stringify(p.columns) !== JSON.stringify(cols)) out.push(`${where}: columns ${p.columns} != used_by order ${cols}`);

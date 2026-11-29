@@ -33,7 +33,7 @@ node -e 'const r=require("./.aicek/report.json");for(const n of r.notChecked)con
 | CHG-002 | A `used_by` handler does not delegate to its policy, or calls it and ignores the verdict | Call the policy and let it guard the work |
 | DUP-001 | A copy of a policy's condition outside every handler | Replace by a call to the policy |
 | DUP-002 | A drifted copy: overlaps the policy but disagrees (`input` is the counterexample, `proof` a test that was run) | Replace by a call to the policy; do not patch the copy |
-| CHG-003 | The change experiment reached fewer entry points than expected and no static finding explains it | `aicek probe --site <file:line>`, route that entry point through the policy |
+| CHG-003 | The probe reached fewer entry points than expected and no static finding explains it | `aicek probe --site <file:line>`, route that entry point through the policy |
 | CHG-005 / COV-001 | Function over the CRAP limit / no coverage data | Simplify or add real tests |
 | TST-001 | Assertion removed or loosened, `skip`/`only`/`todo` added | Restore the test; a human decides otherwise |
 | TST-005 / TST-006 | Changed lines no test runs / a test without assertion | Add or fix the test |
@@ -47,7 +47,7 @@ node -e 'const r=require("./.aicek/report.json");for(const n of r.notChecked)con
 - `--json` prints the report bytes to stdout instead of the terminal view. `--max-findings <n>` limits the printed findings; the report keeps all.
 
 ## `probe`
-`aicek probe --site src/orders/policy.ts:3` replays one injection of the experiment (the policy's `requirement` applied at that site) and reruns the requirement tests: it prints the rewritten condition and PASS/FAIL per entry point with the failing test. Use it to see why an entry point is not covered. It changes nothing in your tree.
+`aicek probe --site src/orders/policy.ts:3` replays one injection of the probe (the policy's `requirement` applied at that site) and reruns the requirement tests: it prints the rewritten condition and PASS/FAIL per entry point with the failing test. Use it to see why an entry point is not covered. It changes nothing in your tree.
 
 ## `patch` safety (why it may refuse)
 Works on the current branch only, never pushes, needs a clean tree, refuses a stale report (HEAD's tree differs from `input.treeHash`; run `verify` again), skips `GATE-001` and `TST-001`, one commit per fix (`aicek patch: fix #N <rule> <file:line> (fp <8 hex>)`), writes `.aicek/patch-log.json`. `--agent none` applies only `edits`; findings without edits are listed as not fixed, and you fix them by hand.

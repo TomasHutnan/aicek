@@ -229,7 +229,7 @@ function renderMarkdownUncapped(r: Report, opts: MarkdownOptions): string {
     lines.push("Not checked: 0", "");
   }
 
-  lines.push(r.score.coverage === "measured" ? "**Coverage** measured" : "**Coverage** not measured (every function counts as 100 % covered; the change experiment is skipped)", "");
+  lines.push(r.score.coverage === "measured" ? "**Coverage** measured" : "**Coverage** not measured (every function counts as 100 % covered; the probe is skipped)", "");
   lines.push("---", `<sub>aicek ${escapeMd(r.tool.version)} · config ${code(`${r.config.path}@${r.config.hash.slice(0, 4)}`)} · rerun: ${code(rerunCommand(r))}</sub>`);
   return lines.join("\n") + "\n";
 }

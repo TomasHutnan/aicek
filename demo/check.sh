@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the demo: base and all patches (A, B, C and the three aicek-only cases) are green, and the requirement tests
-# fail on "rejects without a label" for every entry point (as the experiment needs).
+# fail on "rejects without a label" for every entry point (as the probe needs).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"

@@ -1,5 +1,5 @@
 /**
- * The change experiment (CHG-003), probe.md. Public API:
+ * The probe (CHG-003), probe.md. Public API:
  * - `runProbe`: sanity run, one injection per decision site, matrix, minimal set, confirm step.
  * - `replaySite`: one site's edit and test run, for `aicek probe --site`.
  *
@@ -49,7 +49,7 @@ export interface ProbeOutput {
 interface Ctx {
   name: string;
   policy: PolicyConfig;
-  experiment: NonNullable<PolicyConfig["experiment"]>;
+  probe: NonNullable<PolicyConfig["probe"]>;
   symbol: string;
   columns: string[];
   handlers: { label: string; file: string; symbol: string }[];
@@ -82,12 +82,12 @@ function handlersOf(policy: PolicyConfig, facts: Facts): Ctx["handlers"] {
 
 function context(input: Pick<ProbeInput, "policyName" | "config" | "headFacts">): Ctx | null {
   const policy = input.config.policies[input.policyName];
-  if (!policy?.experiment) return null;
+  if (!policy?.probe) return null;
   const handlers = handlersOf(policy, input.headFacts);
   return {
     name: input.policyName,
     policy,
-    experiment: policy.experiment,
+    probe: policy.probe,
     symbol: policySymbol(input.policyName, policy),
     columns: handlers.map((h) => h.label),
     handlers,
@@ -105,7 +105,7 @@ function prepareSites(ctx: Ctx, input: ProbeInput): { prepared: { p: PreparedSit
   const prepared: { p: PreparedSite; files: Map<string, string> }[] = [];
   const notChecked: NotChecked[] = [];
   for (const site of sites) {
-    const a = injector.analyse(site, ctx.experiment.requirement, site.file === ctx.policy.file ? ctx.symbol : null);
+    const a = injector.analyse(site, ctx.probe.requirement, site.file === ctx.policy.file ? ctx.symbol : null);
     let key = a.key;
     if (keys.has(key)) key = `${site.file}:${site.line}:${site.column}`;
     keys.add(key);
@@ -140,28 +140,28 @@ async function testsExist(snapshot: Snapshot, tests: string): Promise<boolean> {
   return st?.isFile() ?? false;
 }
 
-/** Sanity run on the unmodified head: notChecked entries when the experiment is invalid. */
+/** Sanity run on the unmodified head: notChecked entries when the probe is invalid. */
 function sanityProblems(ctx: Ctx, sanity: TestRun): NotChecked[] {
-  const tests = ctx.experiment.tests;
-  if (sanity.status === "load-error") return [nc(ctx, tests, "requirement tests failed to load; experiment not run")];
-  if (sanity.status === "error") return [nc(ctx, tests, `${sanity.reason}; experiment not run`)];
+  const tests = ctx.probe.tests;
+  if (sanity.status === "load-error") return [nc(ctx, tests, "requirement tests failed to load; probe not run")];
+  if (sanity.status === "error") return [nc(ctx, tests, `${sanity.reason}; probe not run`)];
   const out: NotChecked[] = [];
   for (const c of ctx.columns) {
-    if (sanity.testsPerColumn[c] === 0) out.push(nc(ctx, tests, `no requirement tests for ${c} (one top-level describe per used_by label); experiment not run`));
-    else if (sanity.results[c] === "PASS") out.push(nc(ctx, tests, `requirement tests already pass for ${c} on unmodified code; experiment invalid`));
+    if (sanity.testsPerColumn[c] === 0) out.push(nc(ctx, tests, `no requirement tests for ${c} (one top-level describe per used_by label); probe not run`));
+    else if (sanity.results[c] === "PASS") out.push(nc(ctx, tests, `requirement tests already pass for ${c} on unmodified code; probe invalid`));
   }
   return out;
 }
 
-/** The change experiment for one policy (probe.md#algorithm). */
+/** The probe for one policy (probe.md#algorithm). */
 export async function runProbe(input: ProbeInput): Promise<ProbeOutput> {
   const ctx = context(input);
   if (!ctx) return { probe: null, notChecked: [] };
-  const tests = ctx.experiment.tests;
+  const tests = ctx.probe.tests;
   const opts = { tests, columns: ctx.columns, ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}) };
-  if (ctx.columns.length === 0) return { probe: null, notChecked: [nc(ctx, ctx.policy.file, "no used_by handlers; experiment not run")] };
+  if (ctx.columns.length === 0) return { probe: null, notChecked: [nc(ctx, ctx.policy.file, "no used_by handlers; probe not run")] };
   if (!(await testsExist(input.headSnapshot, tests))) {
-    return { probe: null, notChecked: [nc(ctx, tests, "requirement tests not found; experiment not run")] };
+    return { probe: null, notChecked: [nc(ctx, tests, "requirement tests not found; probe not run")] };
   }
 
   const ws = await Workspace.open(input.headSnapshot, input.cacheRoot);
@@ -174,7 +174,7 @@ export async function runProbe(input: ProbeInput): Promise<ProbeOutput> {
 
     // 1–4. Subject, direction, rewrite, in-memory diagnostics.
     const { prepared, notChecked } = prepareSites(ctx, input);
-    if (input.sites.length === 0) notChecked.push(nc(ctx, ctx.policy.file, "no decision sites; experiment not run"));
+    if (input.sites.length === 0) notChecked.push(nc(ctx, ctx.policy.file, "no decision sites; probe not run"));
 
     // 5. One isolated run per site.
     const rows: { p: PreparedSite; files: Map<string, string>; results: Record<string, ProbeOutcome>; failures: ProbeFailure[] }[] = [];
@@ -192,7 +192,7 @@ export async function runProbe(input: ProbeInput): Promise<ProbeOutput> {
     const canonical = canonicalSite(rows.map((r) => candidateOf(ctx, r.p)), ctx.columns);
     const oneEdit = rows.find((r) => r.p.key === canonical);
     if (!oneEdit) {
-      if (rows.length > 0 || prepared.length > 0) notChecked.push(nc(ctx, ctx.policy.file, "no checkable site in the policy or a used_by handler; experiment not run"));
+      if (rows.length > 0 || prepared.length > 0) notChecked.push(nc(ctx, ctx.policy.file, "no checkable site in the policy or a used_by handler; probe not run"));
       return { probe: null, notChecked: sortNotChecked(notChecked) };
     }
     const matrix: ProbeSiteRow[] = rows.map((r) => ({ site: r.p.key, direction: r.p.direction, injected: r.p.injected, results: r.results }));
@@ -239,11 +239,11 @@ async function confirmSet(
     const r = await runInCopy(dir, opts);
     const passed = r.status === "ran" && ctx.columns.every((c) => r.results[c] === "PASS");
     const out: ProbeConfirm = { sites, passed };
-    const command = ctx.experiment.regression;
+    const command = ctx.probe.regression;
     if (command) {
       const [cmd, ...args] = splitCommand(command);
-      if (cmd === undefined) throw new ConfigError(`policies.${ctx.name}.experiment.regression is empty`);
-      if (isForbiddenCommand(cmd)) throw new ConfigError(`policies.${ctx.name}.experiment.regression must not use ${cmd}: verify must not fetch packages`);
+      if (cmd === undefined) throw new ConfigError(`policies.${ctx.name}.probe.regression is empty`);
+      if (isForbiddenCommand(cmd)) throw new ConfigError(`policies.${ctx.name}.probe.regression must not use ${cmd}: verify must not fetch packages`);
       let exitCode: number;
       try {
         exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: opts.timeoutMs ?? 10 * 60 * 1000 })).exitCode;
@@ -280,7 +280,7 @@ export async function replaySite(input: ReplayInput): Promise<ReplayOutput> {
   if (!s) return { row: null, failures: [], notChecked: sortNotChecked(notChecked) };
   const ws = await Workspace.open(input.headSnapshot, input.cacheRoot);
   try {
-    const opts = { tests: ctx.experiment.tests, columns: ctx.columns, ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}) };
+    const opts = { tests: ctx.probe.tests, columns: ctx.columns, ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {}) };
     const r = await runRequirementTests(ws, "site-1", s.files, opts);
     if (r.status !== "ran") return { row: null, failures: [], notChecked: [nc(ctx, s.p.key, r.reason)] };
     const results = orderedResults(r.results, ctx.columns);
@@ -294,7 +294,7 @@ export async function replaySite(input: ReplayInput): Promise<ReplayOutput> {
   }
 }
 
-/** The owner's-table columns runProbe would use (used_by labels, config order); empty without an experiment. */
+/** The owner's-table columns runProbe would use (used_by labels, config order); empty without a probe. */
 export function probeColumns(input: Pick<ProbeInput, "policyName" | "config" | "headFacts">): string[] {
   return context(input)?.columns ?? [];
 }

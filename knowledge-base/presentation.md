@@ -93,7 +93,7 @@ Claims only from [research.md](research.md) and [tools.md](tools.md). SonarQube'
 | Runs code to check a claim | Tests only | No | No | Yes | Probe and witness tests, in a throw-away copy |
 | Fix | None | Some AI CodeFix (LLM) | Suggestions | None | Deterministic edits first (`patch`), agent only for the rest |
 
-- SonarQube is our baseline, not our pitch: pass/fail PR gate, clean-as-you-code, CPD, complexity, custom plugin rules ([research.md](research.md#sonarqube)). What we add: duplication by meaning below CPD thresholds, awareness of the existing solution, edit sites per entry point, the change experiment.
+- SonarQube is our baseline, not our pitch: pass/fail PR gate, clean-as-you-code, CPD, complexity, custom plugin rules ([research.md](research.md#sonarqube)). What we add: duplication by meaning below CPD thresholds, awareness of the existing solution, edit sites per entry point, the probe.
 - "Isn't this still static analysis?" Mostly, yes, and we say so. The owner rejected generic static analysis (pitch table in [section 8](#8-pitch-lines-moved-from-roadmapmd)). The product is the owner's enforceable hygiene config; AST analysis is the engine.
 - Mutation testing (Stryker) is planned, not built, so it is a gap we name, not a comparison we win ([rules.md](rules.md#planned-not-implemented)).
 - Closest commercial match is LLM review with custom rules, "non-deterministic by design"; the paper OpenCodeReview, with "determinism" in its title, does not measure run-to-run consistency of its reviewer ([research.md](research.md#existing-tools)).
@@ -193,7 +193,7 @@ Every value is from the repo. Demo branch results are pinned by goldens and chec
 11. **Does it replace code review?** No, it takes over the mechanical part: consistent policy enforcement. Whether a requirement was understood, a name is meaningful, or an abstraction is right is out of scope, and the report says so ([research.md](research.md#what-human-review-delivers)).
 12. **What does the owner have to write?** A policy (function, handlers that must use it, optionally the next requirement and its tests), layer and naming rules in ast-grep or dependency-cruiser. `reconfig` proposes the first draft from the repo.
 13. **A big diff?** Diff mode checks changed files and their importers. Facts are cached per snapshot; Hono numbers above. TODO: no measurement on a large diff.
-14. **What if the owner's policy has no tests per entry point?** The probe needs requirement tests per entry point. If they don't load or an entry point already passes, the experiment is invalid, `probes` stays empty and the reason goes to `notChecked`; the static findings still stand.
+14. **What if the owner's policy has no tests per entry point?** The probe needs requirement tests per entry point. If they don't load or an entry point already passes, the probe is invalid, `probes` stays empty and the reason goes to `notChecked`; the static findings still stand.
 15. **Isn't this just static analysis?** Mostly, and we say so. The owner rejected generic static analysis; ours checks the owner's rules for this project, on the diff, with rule IDs and evidence, and some rules run code.
 
 ## 7. Limits we state openly
@@ -226,8 +226,8 @@ The step-by-step version is [section 2](#2-live-demo-script-5-7-minutes). The or
   | Rules written by hand | Rules also proposed from the repo itself; the owner accepts them |
   | No architecture intent | The owner's policies and layers checked against the actual code |
 
-  Some rules also run code (the change experiment). Line: "AST analysis is the engine, not the product. The product is the owner's enforceable hygiene config."
+  Some rules also run code (the probe). Line: "AST analysis is the engine, not the product. The product is the owner's enforceable hygiene config."
 - **Your own agent or ours:** the skills (`aicek skills install`) teach Claude Code, Codex, OpenCode the loop verify, fix the cause, rerun; `patch --agent` is the built-in option. The gate stays deterministic whichever agent writes the code.
-- **On top of SonarQube** ([research.md](research.md#sonarqube)): duplication by meaning below CPD thresholds; awareness of the existing solution; edit sites per entry point; the change experiment.
+- **On top of SonarQube** ([research.md](research.md#sonarqube)): duplication by meaning below CPD thresholds; awareness of the existing solution; edit sites per entry point; the probe.
 - **A non-deterministic generator, a deterministic evaluator** (AlphaEvolve, GenProg): the AI proposes, the gate decides, and it polices its own fixer.
 - Vocabulary judges know: *architecture fitness functions*, *harness engineering*.

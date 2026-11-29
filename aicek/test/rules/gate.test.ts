@@ -53,7 +53,7 @@ describe("GATE-001 config diff", () => {
     const head = BASE.replace("severity: low", "severity: info")
       .replace("test_tampering: blocker", "test_tampering: false")
       .replace("fail_on: blocker", "fail_on: high")
-      .replace("    experiment:", "    severity: { CHG-002: low }\n    experiment:")
+      .replace("    probe:", "    severity: { CHG-002: low }\n    probe:")
       .replace('protected: [".github/workflows/**"]', "protected: []");
     const [f] = await gateIntegrity.check(ctx(BASE, head, [modified("aicek.yml")]));
     const msgs = f!.evidence.map((e) => e.message);
@@ -132,7 +132,7 @@ describe("GATE-001 protected set", () => {
     );
     expect(findings.map((f) => f.evidence[0]!.message)).toEqual([
       '.github/workflows/ci.yml deleted; protected: matches builtins.protected ".github/workflows/**"',
-      "tests/requirements/other.req.ts renamed from tests/requirements/label.req.ts; protected: referenced by policies.canDispatch.experiment.tests",
+      "tests/requirements/other.req.ts renamed from tests/requirements/label.req.ts; protected: referenced by policies.canDispatch.probe.tests",
     ]);
   });
 

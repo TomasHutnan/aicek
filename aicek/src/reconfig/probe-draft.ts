@@ -1,5 +1,5 @@
 /**
- * Drafting a policy's `experiment` block from the prose of the next requirement (reconfig.md#drafting-an-experiment).
+ * Drafting a policy's `probe` block from the prose of the next requirement (reconfig.md#drafting-a-probe).
  * The model returns {requirement, testFile}; nothing it says is trusted: the requirement must parse and type-check at
  * the policy site, the test file must be a safe new `.req.ts`, and the tests must fail on the unmodified snapshot and
  * pass for the delegating entry points once the requirement is injected (probe.md step 0). Only then is it proposed.
@@ -23,16 +23,16 @@ import { applyProposals } from "./render.js";
 import { capEvidence } from "./mine.js";
 import type { Proposal } from "./types.js";
 
-const experimentDraftSchema = z.strictObject({
+const probeDraftSchema = z.strictObject({
   requirement: z.string(),
   testFile: z.strictObject({ path: z.string(), content: z.string() }),
   explanation: z.string(),
 });
-type ExperimentDraft = z.output<typeof experimentDraftSchema>;
+type ProbeDraft = z.output<typeof probeDraftSchema>;
 
-export const EXPERIMENT_JSON_SCHEMA = z.toJSONSchema(experimentDraftSchema) as Record<string, unknown>;
+export const PROBE_JSON_SCHEMA = z.toJSONSchema(probeDraftSchema) as Record<string, unknown>;
 
-export const EXPERIMENT_SYSTEM_PROMPT = `You write the change experiment of one aicek policy: the NEXT requirement of the project, as a boolean expression plus requirement tests. Answer with JSON only.
+export const PROBE_SYSTEM_PROMPT = `You write the probe of one aicek policy: the NEXT requirement of the project, as a boolean expression plus requirement tests. Answer with JSON only.
 - requirement: ONE TypeScript boolean expression over the policy's subject. The literal text $subject stands for the subject expression the policy body reads its fields from. It must be true exactly when the new requirement is met, e.g. "$subject.shippingLabel != null". Use only fields that exist in the given types; no function calls with side effects, no statements, no semicolons.
 - testFile.path: a NEW repo-relative path ending in .req.ts (e.g. tests/requirements/<topic>.req.ts). It must NOT match the project's normal test globs and must not already exist.
 - testFile.content: a vitest file with EXACTLY ONE top-level describe per used_by label (the describe title is the label, exactly as given), covering every label. Each describe has at least one test that a handler satisfies only once the requirement is enforced (an input that violates the requirement must be rejected) and one that shows a compliant input is still accepted. The tests must FAIL on the current code, because the requirement is not implemented yet, and must PASS once the requirement is added to the policy. Import the handlers with relative paths computed from the test file's own directory, and reuse the fixture helper if one is given. Do not use skip, only or todo.
@@ -172,17 +172,17 @@ export function testPathProblem(path: string, ctx: Pick<DraftContext, "loaded" |
   }
 }
 
-export interface ExperimentContext extends DraftContext {
+export interface ProbeContext extends DraftContext {
   snapshot: Parameters<typeof Workspace.open>[0];
   cacheRoot?: string;
   timeoutMs?: number;
 }
 
-export async function draftExperiment(policy: string, prose: string, ctx: ExperimentContext, client: LlmClient): Promise<DraftResult> {
+export async function draftProbe(policy: string, prose: string, ctx: ProbeContext, client: LlmClient): Promise<DraftResult> {
   const reject = (reason: string): DraftResult => ({ ok: false, reason });
   const pc = ctx.loaded.config.policies[policy];
   if (!pc) return reject(`policy ${policy} does not exist in the config`);
-  if (pc.experiment) return reject(`policy ${policy} already has an experiment`);
+  if (pc.probe) return reject(`policy ${policy} already has a probe`);
   const ps = policySitesIn(ctx.loaded.config, ctx.facts, policy);
   if (ps.handlers.length === 0) return reject(`policy ${policy} has no resolvable used_by handlers`);
   if (!ps.body || !ps.canonicalSite) return reject(`policy ${policy} has no single-return body to inject a requirement into`);
@@ -190,19 +190,19 @@ export async function draftExperiment(policy: string, prose: string, ctx: Experi
   const subject = policySite.cond.subject;
   if (subject === null) return reject(`policy ${policy}: the policy condition has no subject`);
 
-  const text = await client.complete({ system: EXPERIMENT_SYSTEM_PROMPT, user: userPrompt(policy, prose, ps, subject, ctx), schemaName: "aicek_experiment", schema: EXPERIMENT_JSON_SCHEMA });
-  let draft: ExperimentDraft;
+  const text = await client.complete({ system: PROBE_SYSTEM_PROMPT, user: userPrompt(policy, prose, ps, subject, ctx), schemaName: "aicek_probe", schema: PROBE_JSON_SCHEMA });
+  let draft: ProbeDraft;
   try {
-    const parsed = experimentDraftSchema.safeParse(JSON.parse(text));
-    if (!parsed.success) return reject(`answer does not match the experiment schema: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    const parsed = probeDraftSchema.safeParse(JSON.parse(text));
+    if (!parsed.success) return reject(`answer does not match the probe schema: ${parsed.error.issues[0]?.message ?? "invalid"}`);
     draft = parsed.data;
   } catch {
     return reject("answer was not JSON");
   }
-  return validateExperiment(policy, prose, draft, ps, ctx, client.model);
+  return validateProbe(policy, prose, draft, ps, ctx, client.model);
 }
 
-async function validateExperiment(policy: string, prose: string, d: ExperimentDraft, ps: PolicySites, ctx: ExperimentContext, model: string): Promise<DraftResult> {
+async function validateProbe(policy: string, prose: string, d: ProbeDraft, ps: PolicySites, ctx: ProbeContext, model: string): Promise<DraftResult> {
   const reject = (reason: string): DraftResult => ({ ok: false, reason });
   const requirement = d.requirement.trim();
 
@@ -249,11 +249,11 @@ async function validateExperiment(policy: string, prose: string, d: ExperimentDr
 
   const entry = { requirement, tests: path };
   const proposal: Proposal = {
-    id: `experiment:${policy}`, kind: "experiment", source: "drafted", name: policy, confidence: 1,
+    id: `probe:${policy}`, kind: "probe", source: "drafted", name: policy, confidence: 1,
     support: delegating.length, opportunities: columns.length,
     evidence: capEvidence(ps.handlers.map((h) => ({ loc: `${h.fn.file}:${h.fn.loc.line}`, note: `${h.label}: ${h.ref} (${delegating.includes(h.label) ? "passes" : "fails"} with the requirement at the policy)` }))),
-    summary: `drafted: experiment for ${policy}: ${requirement} (tests: ${path}; fail on current code for ${columns.join(", ")}; pass for ${delegating.join(", ")} once the policy enforces it)`,
-    entry, yaml: stringify({ [policy]: { experiment: entry } }), ruleFiles: [], testFile: { path, content },
+    summary: `drafted: probe for ${policy}: ${requirement} (tests: ${path}; fail on current code for ${columns.join(", ")}; pass for ${delegating.join(", ")} once the policy enforces it)`,
+    entry, yaml: stringify({ [policy]: { probe: entry } }), ruleFiles: [], testFile: { path, content },
     draft: { prose, model, hits: null, explanation: d.explanation, notCovered: null },
   };
   try {

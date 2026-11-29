@@ -1,5 +1,5 @@
 // Requirement tests for the next change: every order needs a shipping label.
-// They fail on current code by design; aicek's change experiment (CHG-003) runs them.
+// They fail on current code by design; aicek's probe (CHG-003) runs them.
 // One top-level describe per used_by label in aicek.yml.
 import { describe, expect, it } from "vitest";
 import { portalDispatch } from "../../src/portal.js";

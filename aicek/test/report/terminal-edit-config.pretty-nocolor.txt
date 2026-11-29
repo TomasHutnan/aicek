@@ -9,7 +9,7 @@
 
 ! Not checked (2)
 │ canDispatch: used_by handler not found  src/api.ts#apiDispatch
-└ CHG-003 canDispatch: requirement tests failed to load; experiment not run
+└ CHG-003 canDispatch: requirement tests failed to load; probe not run
   tests/requirements/label.req.ts
 
 Score 0 (0 from 0)  Σ CRAP × (1 + copy) × sites

@@ -1,5 +1,5 @@
 /**
- * Integration: the change experiment on the real demo (demo/base + patches), against the golden
+ * Integration: the probe on the real demo (demo/base + patches), against the golden
  * `probes` / `notChecked`. The site lists are passed by hand (the static step lists them in verify).
  */
 import { createHash } from "node:crypto";

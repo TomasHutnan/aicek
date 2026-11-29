@@ -7,6 +7,6 @@ index 7913e00..3448997 100644
        portal: src/portal.ts#portalDispatch
        api:    src/api.ts#apiDispatch
 -      batch:  src/batch.ts#batchDispatch
-     experiment:
+     probe:
        requirement: "$subject.shippingLabel != null"
        tests: tests/requirements/label.req.ts

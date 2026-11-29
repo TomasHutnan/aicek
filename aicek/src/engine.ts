@@ -149,7 +149,7 @@ export const POLICY_STAGE: PolicyStage | null = { dupSites: dupSitesWithDrift, d
 const CHG_003 = "CHG-003";
 
 /**
- * The change experiment per policy with an `experiment` (probe.md). CHG-003 findings only for an entry
+ * The probe per policy with a `probe` (probe.md). CHG-003 findings only for an entry
  * point the canonical one-edit doesn't reach that no CHG-002 / DUP-001 finding of the policy explains.
  */
 export const PROBE_STAGE: ProbeStage | null = async (input) => {
@@ -159,7 +159,7 @@ export const PROBE_STAGE: ProbeStage | null = async (input) => {
   const deps: Record<string, string> = {};
   for (const name of Object.keys(input.config.policies)) {
     const policy = input.config.policies[name]!;
-    if (!policy.experiment) continue;
+    if (!policy.probe) continue;
     const ps = policySitesIn(input.config, input.head, name);
     const sites: ProbeSite[] = ps.sites.map((s) => ({
       file: s.cond.loc.file,
@@ -446,7 +446,7 @@ export async function replayProbe(opts: { repoRoot: string; target: InputSpec; c
   const facts = extractFactsCached(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }, opts.cacheRoot ?? defaultCacheRoot());
   const notChecked: NotChecked[] = [];
   for (const name of Object.keys(config.policies)) {
-    if (!config.policies[name]!.experiment) continue;
+    if (!config.policies[name]!.probe) continue;
     const ps = policySitesIn(config, facts, name);
     const sites: ProbeSite[] = ps.sites.map((s) => ({
       file: s.cond.loc.file, line: s.cond.loc.line, column: s.cond.loc.column, conditionId: s.cond.id,
@@ -456,7 +456,7 @@ export async function replayProbe(opts: { repoRoot: string; target: InputSpec; c
     const out = await replaySite({ policyName: name, config, headSnapshot: input.head, headFacts: facts, sites, site: opts.site, ...cacheOpt });
     return { ...out, policy: name };
   }
-  notChecked.push({ site: opts.site, reason: "not a decision site of any policy with an experiment" });
+  notChecked.push({ site: opts.site, reason: "not a decision site of any policy with a probe" });
   return { row: null, failures: [], notChecked, policy: null };
 }
 
@@ -633,14 +633,14 @@ async function buildReportScoped(opts: VerifyOptions, live: { stage: Stage }): P
   // 7. Probe (CHG-003), after the static rules so it can tell which FAILs they explain.
   let probes: ProbeResult[] = [];
   let staticFindings = findings;
-  const experiments = Object.keys(config.policies).filter((n) => config.policies[n]!.experiment);
-  if (experiments.length > 0) {
+  const probeNames = Object.keys(config.policies).filter((n) => config.policies[n]!.probe);
+  if (probeNames.length > 0) {
     if (opts.tests === false) {
-      for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: "CHG-003 skipped (--no-tests)" });
+      for (const n of probeNames) notChecked.push({ site: `policies.${n}.probe`, reason: "CHG-003 skipped (--no-tests)" });
     } else if (opts.probe === false) {
-      for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: "CHG-003 skipped (--no-probe)" });
+      for (const n of probeNames) notChecked.push({ site: `policies.${n}.probe`, reason: "CHG-003 skipped (--no-probe)" });
     } else if (!stages.probe) {
-      for (const n of experiments) notChecked.push({ site: `policies.${n}.experiment`, reason: `CHG-003 ${PENDING_REASON}` });
+      for (const n of probeNames) notChecked.push({ site: `policies.${n}.probe`, reason: `CHG-003 ${PENDING_REASON}` });
     } else {
       mark("probe", "start");
       const out = await stages.probe({

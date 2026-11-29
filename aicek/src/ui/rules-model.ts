@@ -3,7 +3,7 @@
  * Types only, so the TUI can use them without importing reconfig/ (dependency-cruiser: tui-no-llm-modules).
  */
 export interface RuleItem {
-  /** `policy:<name>`, `convention:<key>`, `experiment:<policy>`, `near-miss:<hex>`; empty for a rejected draft (not actionable). */
+  /** `policy:<name>`, `convention:<key>`, `probe:<policy>`, `near-miss:<hex>`; empty for a rejected draft (not actionable). */
   id: string;
   kind: "proposal" | "near-miss" | "dismissed" | "stale" | "rejected";
   /** 0..1, proposals only. */

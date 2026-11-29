@@ -72,7 +72,7 @@ describe("verify flags", () => {
     expect(r.code).toBe(0);
     const { text, report } = readReport(demo);
     expect(r.stdout).toBe(text);
-    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-probe)" });
+    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.probe", reason: "CHG-003 skipped (--no-probe)" });
   }, TIMEOUT);
 
   it("--format text without sarif writes report.json only; --fail-on high is accepted", () => {
@@ -123,7 +123,7 @@ describe("verify flags", () => {
     const { report } = readReport(demo);
     expect({ ...report.score, terms: undefined }).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
     expect(report.probes).toEqual([]);
-    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-tests)" });
+    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.probe", reason: "CHG-003 skipped (--no-tests)" });
     expect(report.findings.filter((f) => f.rule === "COV-001")).toEqual([]);
     expect(report.findings.some((f) => f.rule === "CHG-002" && f.severity === "blocker")).toBe(true);
     expect(report.coverage.head.lcovHash).toBeNull();

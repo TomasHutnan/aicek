@@ -1,6 +1,6 @@
 ---
 name: aicek-rules
-description: Use when asked to add, change, review or debug rules in aicek.yml (policies, conventions with ast-grep or dependency-cruiser, builtins, metrics, gate, output, ci), to write a requirement experiment, or to run `aicek reconfig` to mine or draft rule proposals. Covers writing the config, validating it with a failing and a passing branch, and the human approval that every config change needs.
+description: Use when asked to add, change, review or debug rules in aicek.yml (policies, conventions with ast-grep or dependency-cruiser, builtins, metrics, gate, output, ci), to write a requirement probe, or to run `aicek reconfig` to mine or draft rule proposals. Covers writing the config, validating it with a failing and a passing branch, and the human approval that every config change needs.
 ---
 
 # Authoring aicek rules
@@ -9,7 +9,7 @@ description: Use when asked to add, change, review or debug rules in aicek.yml (
 
 ## Procedure
 1. Get proposals instead of guessing: `aicek reconfig` (deterministic, no LLM). It writes `.aicek/reconfig/proposals.json`, `proposed-aicek.yml` and `rules/`. Read the hit counts and examples. `aicek reconfig --show-dismissed` lists what was muted.
-2. From prose (README, ADRs, the human's words): `aicek reconfig --draft "<rule in prose>"`, or for a policy's experiment `aicek reconfig --draft-experiment canDispatch "every order needs a shipping label"`. These use the LLM and need `LLM_API_KEY` and `LLM_BASE_URL`; the draft is checked deterministically and rejected drafts are listed with a reason. Never trust a draft you have not validated (step 4).
+2. From prose (README, ADRs, the human's words): `aicek reconfig --draft "<rule in prose>"`, or for a policy's probe `aicek reconfig --draft-probe canDispatch "every order needs a shipping label"`. These use the LLM and need `LLM_API_KEY` and `LLM_BASE_URL`; the draft is checked deterministically and rejected drafts are listed with a reason. Never trust a draft you have not validated (step 4).
 3. Accept what the human wants: `aicek reconfig --accept policy:canDispatch convention:layer-a-no-b` (ids from `proposals.json`). Refuse noise: `aicek reconfig --dismiss near-miss:3f9a1c0b7d2e --reason "sort comparators, not a business rule"` (writes `reconfig.dismissed` into `aicek.yml`; a reason is required). Or write the entry by hand with the schema below.
 4. Validate (never skip):
    - `aicek config` prints the resolved config; exit 2 means invalid (message has the line).
@@ -32,7 +32,7 @@ policies:
       portal: src/portal.ts#portalDispatch
       api:    src/api.ts#apiDispatch
     hint: "rejected orders must go through reject() for the audit log"
-    experiment:                 # optional: the next requirement, confirmed by running tests
+    probe:                 # optional: the next requirement, confirmed by running tests
       requirement: "$subject.shippingLabel != null"
       tests: tests/requirements/label.req.ts   # one top-level describe() per used_by label
 conventions:
@@ -50,7 +50,7 @@ Every object is strict: an unknown key is exit 2 with its line.
 - dependency-cruiser: a config with `forbidden` rules; `from.path` / `to.path` are regexes on repo-root-relative paths (`^src/orders/`). It is JS executed at the repo's trust level.
 - A missing or invalid rule file is a `notChecked` entry, not an error: after adding a rule check `aicek verify --plain` prints no `NOT_CHECKED` line naming it.
 
-## Experiment (policy)
+## Probe (policy)
 `requirement` is a boolean TypeScript expression containing `$subject`; `tests` hold the new requirement and must FAIL on current code (accept with the new input, reject without), so they use the `.req.ts` suffix and a vitest config that includes them (`vitest.req.config.ts`). Run them by hand to see the failure: `./node_modules/.bin/vitest run --config vitest.req.config.ts`. If a handler has no test, CHG-003 reports `notChecked` instead of a table.
 
 ## Do not

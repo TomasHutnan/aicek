@@ -57,10 +57,10 @@ output:
   witness: true
 policies:
   canDispatch:
-    experiment:
+    file: src/orders/policy.ts
+    probe:
       requirement: $subject.shippingLabel != null
       tests: tests/requirements/label.req.ts
-    file: src/orders/policy.ts
     used_by:
       api: src/api.ts#apiDispatch
       batch: src/batch.ts#batchDispatch

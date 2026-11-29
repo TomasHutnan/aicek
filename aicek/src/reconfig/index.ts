@@ -12,7 +12,7 @@ import { extractFacts } from "../facts/index.js";
 import { writeCanonical } from "../report/canonical.js";
 import { readSnapshotFile, resolveInput, type InputSpec } from "../source/index.js";
 import { draftRule, type LlmClient } from "./draft.js";
-import { draftExperiment } from "./experiment.js";
+import { draftProbe } from "./probe-draft.js";
 import { mine } from "./mine.js";
 import { byteCompare } from "../util/sort.js";
 import { applyDismissals, applyProposals } from "./render.js";
@@ -35,9 +35,9 @@ export interface ReconfigOptions {
   /** Prose rules to draft; needs `client`. */
   drafts?: readonly string[];
   client?: LlmClient;
-  /** Experiment drafts: policy name + prose of the next requirement; needs `client`. */
-  experimentDrafts?: readonly { policy: string; prose: string }[];
-  /** Per-run time limit of the requirement tests in an experiment draft. */
+  /** Probe drafts: policy name + prose of the next requirement; needs `client`. */
+  probeDrafts?: readonly { policy: string; prose: string }[];
+  /** Per-run time limit of the requirement tests in a probe draft. */
   timeoutMs?: number;
   /** Proposal ids to write into aicek.yml. */
   accept?: readonly string[];
@@ -84,7 +84,7 @@ export async function reconfig(opts: ReconfigOptions): Promise<ReconfigResult> {
   const outDir = join(opts.repoRoot, outRel, RECONFIG_DIR);
   for (const p of readPreviousDrafts(join(outDir, PROPOSALS_JSON))) {
     const taken =
-      p.kind === "policy" ? p.name in loaded.config.policies : p.kind === "experiment" ? loaded.config.policies[p.name] === undefined || loaded.config.policies[p.name]!.experiment !== undefined : p.name in loaded.config.conventions;
+      p.kind === "policy" ? p.name in loaded.config.policies : p.kind === "probe" ? loaded.config.policies[p.name] === undefined || loaded.config.policies[p.name]!.probe !== undefined : p.name in loaded.config.conventions;
     if (!taken && !proposals.some((q) => q.id === p.id)) proposals.push(p);
   }
   const rejectedDrafts: NotProposed[] = [];
@@ -95,11 +95,11 @@ export async function reconfig(opts: ReconfigOptions): Promise<ReconfigResult> {
     else if (proposals.some((q) => q.id === r.proposal.id)) rejectedDrafts.push({ site: `draft: ${prose}`, reason: `${r.proposal.id} is already proposed` });
     else proposals.push(r.proposal);
   }
-  for (const { policy, prose } of opts.experimentDrafts ?? []) {
-    const site = `draft-experiment: ${policy}: ${prose}`;
-    if (!opts.client) throw new ConfigError("--draft-experiment needs an LLM client");
+  for (const { policy, prose } of opts.probeDrafts ?? []) {
+    const site = `draft-probe: ${policy}: ${prose}`;
+    if (!opts.client) throw new ConfigError("--draft-probe needs an LLM client");
     const ectx = { facts, loaded, configText, dir: input.head.dir, snapshot: input.head, ...(opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {}), ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}) };
-    const r = await draftExperiment(policy, prose, ectx, opts.client);
+    const r = await draftProbe(policy, prose, ectx, opts.client);
     if (!r.ok) rejectedDrafts.push({ site, reason: r.reason });
     else {
       const at = proposals.findIndex((q) => q.id === r.proposal.id);
@@ -191,7 +191,7 @@ export function safeTestPath(p: string): string {
 function validRuleFiles(p: Proposal): boolean {
   try {
     p.ruleFiles.forEach((rf) => safeRulePath(rf.path));
-    if (p.kind === "experiment") safeTestPath(p.testFile?.path ?? "");
+    if (p.kind === "probe") safeTestPath(p.testFile?.path ?? "");
     else if (p.testFile !== undefined) return false;
     return true;
   } catch {

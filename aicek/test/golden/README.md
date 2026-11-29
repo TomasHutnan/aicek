@@ -74,7 +74,7 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
 - Score 0 → 0: no function is added or changed.
 - `probes: []` and two `notChecked` entries, sorted by site. **D9.**
   - `src/api.ts#apiDispatch`: the branch is based on main, which has no `src/api.ts`, so the handler can't be checked.
-  - `tests/requirements/label.req.ts`: on main this file imports `src/api.js`, which doesn't exist. vitest fails with `Cannot find module '../../src/api.js'` and reports no tests, so the experiment is invalid. A table of FAILs here would be a guess and would raise a false CHG-003.
+  - `tests/requirements/label.req.ts`: on main this file imports `src/api.js`, which doesn't exist. vitest fails with `Cannot find module '../../src/api.js'` and reports no tests, so the probe is invalid. A table of FAILs here would be a guess and would raise a false CHG-003.
 - Verdict FAIL. With `--approve-head` the same report would have `config.approved` set to the head config hash, the GATE-001 finding downgraded to `info` with message `approved` (same fingerprint, no `fix`, a note naming the approved hash) and verdict PASS. The finding stays in the report as the audit trail.
 
 **Cases added later (written from the engine's output, then read through)**

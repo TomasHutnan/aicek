@@ -8,7 +8,7 @@ FAIL score=0 base=0 delta=0 blocker=1 high=0 medium=0 low=0 info=0 range=4a64d12
 
 NOT_CHECKED 2
   - src/api.ts#apiDispatch canDispatch: used_by handler not found
-  - tests/requirements/label.req.ts CHG-003 canDispatch: requirement tests failed to load; experiment not run
+  - tests/requirements/label.req.ts CHG-003 canDispatch: requirement tests failed to load; probe not run
 
 SCORE 0 base=0 delta=0 formula=sum(CRAP*(1+dup)*sites)
 REPORT .aicek/report.json sha256=0180... decision=91d1...

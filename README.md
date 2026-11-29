@@ -45,7 +45,7 @@ Every branch passes its tests; aicek tells them apart.
 | `aicek verify [<base>..<head> \| at <commit>]` | Check a diff, a commit or the working tree; writes `.aicek/report.json` (`--format` adds `md`, `sarif`; `--plain` for a stable text view) |
 | `aicek ui [<base>..<head>]` | Interactive terminal session: live progress, findings, evidence, fix preview (TTY only) |
 | `aicek patch [-B\|-H\|-M\|-L\|-nX]` | Fix findings from the last `verify`: deterministic edits first, a coding agent only for the rest; then verify again |
-| `aicek probe --site <file:line>` | Replay one change experiment and rerun its tests |
+| `aicek probe --site <file:line>` | Replay one probe and rerun its tests |
 | `aicek perturb <base>..<head>` | Reproducibility demo: rerun verify on exact and harmless variants and compare the hashes |
 | `aicek reconfig` | Propose rules for `aicek.yml` by mining the repo or drafting from prose; every config change waits for a human |
 | `aicek config` | Print the resolved config |
@@ -105,5 +105,5 @@ Code layout, contracts and the Docker image: [knowledge-base/architecture.md](kn
 | :--- | :--- |
 | [challenge.md](knowledge-base/challenge.md), [roadmap.md](knowledge-base/roadmap.md) | The brief, demo setup, status |
 | [cli.md](knowledge-base/cli.md), [config-format.md](knowledge-base/config-format.md) | Commands and `aicek.yml` |
-| [rules.md](knowledge-base/rules.md), [probe.md](knowledge-base/probe.md), [score.md](knowledge-base/score.md) | Rules, the change experiment, the score |
+| [rules.md](knowledge-base/rules.md), [probe.md](knowledge-base/probe.md), [score.md](knowledge-base/score.md) | Rules, the probe, the score |
 | [determinism.md](knowledge-base/determinism.md), [reconfig.md](knowledge-base/reconfig.md), [research.md](knowledge-base/research.md) | Determinism, proposing rules, prior art |

@@ -48,7 +48,7 @@ describe("golden reports", () => {
       const { config } = loadConfig("aicek.yml", { content: yml });
       const columns = Object.fromEntries(
         Object.entries(config.policies)
-          .filter(([, p]) => p.experiment)
+          .filter(([, p]) => p.probe)
           .map(([k, p]) => [k, usedByEntries(p).map((e) => e.label ?? e.symbol)]),
       );
 
