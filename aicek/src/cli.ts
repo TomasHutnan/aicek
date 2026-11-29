@@ -31,7 +31,8 @@ import { sanitize } from "./ui/sanitize.js";
 import type { RulesDeps } from "./ui/rules-model.js";
 import { sha256Hex } from "./report/canonical.js";
 import { splitCommand } from "./util/exec.js";
-import { repoRootOf } from "./source/git.js";
+import { repoRootOf, resolveCommit } from "./source/git.js";
+import { diagnoseTarget } from "./source/refs.js";
 import { EXIT, type ExitCode, type Severity } from "./types.js";
 import { TOOL_VERSION } from "./version.js";
 
@@ -87,7 +88,7 @@ export type ParsedCommand =
       annotations?: boolean;          // --annotations / --no-annotations, overrides ci.annotations
       maxFindings?: number;           // --max-findings
     }
-  | { cmd: "ui"; global: GlobalOptions; target: VerifyTarget; probe: boolean; tests: boolean }
+  | { cmd: "ui"; global: GlobalOptions; target: VerifyTarget; pick?: boolean; probe: boolean; tests: boolean }
   | { cmd: "config"; global: GlobalOptions; json: boolean; githubOutput: boolean; from?: string }
   | { cmd: "probe"; global: GlobalOptions; site: { file: string; line: number }; target: VerifyTarget }
   | { cmd: "perturb"; global: GlobalOptions; base: string; head: string; runs: number; tests: boolean }
@@ -205,11 +206,20 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
   program
     .command("ui")
     .description("interactive session: live progress, findings, evidence, fix preview (TTY only)")
-    .argument("[target...]", "<base>..<head> | at <commit>")
+    .argument("[target...]", "<base>..<head> | at <commit> (none: choose in the session, key r)")
+    .option("--base <ref>", "open on this base (with --head; alone: head is HEAD); not with a positional target")
+    .option("--head <ref>", "open on this head (needs --base)")
     .option("--no-probe", "skip the probe (CHG-003)")
     .option("--no-tests", "do not run the repo's tests")
-    .action((target: string[], o: { probe: boolean; tests: boolean }) => {
-      result = { cmd: "ui", global: global(), target: parseVerifyTarget(target), probe: o.probe, tests: o.tests };
+    .action((target: string[], o: { probe: boolean; tests: boolean; base?: string; head?: string }) => {
+      if (o.base !== undefined || o.head !== undefined) {
+        if (target.length > 0) throw new InvalidArgumentError("--base/--head cannot be combined with a positional target (use one or the other)");
+        if (o.base === undefined) throw new InvalidArgumentError("--head needs --base");
+        if (o.base === "" || o.head === "") throw new InvalidArgumentError("--base and --head need a ref");
+        result = { cmd: "ui", global: global(), target: { mode: "diff", base: o.base, head: o.head ?? "HEAD" }, probe: o.probe, tests: o.tests };
+        return;
+      }
+      result = { cmd: "ui", global: global(), target: parseVerifyTarget(target), pick: target.length === 0, probe: o.probe, tests: o.tests };
     });
 
   program
@@ -319,7 +329,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
   } catch (e) {
     if (e instanceof CommanderError && (e.code === "commander.helpDisplayed" || e.code === "commander.help")) {
       // `aicek -i` has no subcommand, which commander answers with the help.
-      if (e.code === "commander.help" && program.opts<{ interactive: boolean }>().interactive) return { cmd: "ui", global: global(), target: { mode: "tree" }, probe: true, tests: true };
+      if (e.code === "commander.help" && program.opts<{ interactive: boolean }>().interactive) return { cmd: "ui", global: global(), target: { mode: "tree" }, pick: true, probe: true, tests: true };
       return { cmd: "help", output: out };
     }
     if (e instanceof CommanderError && e.code === "commander.version") return { cmd: "version", output: out };
@@ -327,7 +337,7 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
   }
   if (program.opts<{ interactive: boolean }>().interactive) {
     // `-i` alone opens the session on the working tree; `-i verify <target>` opens it on that target.
-    if (!result) return { cmd: "ui", global: global(), target: { mode: "tree" }, probe: true, tests: true };
+    if (!result) return { cmd: "ui", global: global(), target: { mode: "tree" }, pick: true, probe: true, tests: true };
     if (result.cmd === "verify") return { cmd: "ui", global: result.global, target: result.target, probe: result.probe, tests: result.tests };
     if (result.cmd !== "ui") throw new InvalidArgumentError("-i works with `aicek`, `aicek ui` and `aicek verify`");
   }
@@ -525,25 +535,54 @@ export function openInEditor(repoRoot: string, file: string, line: number): { me
  * to it as callbacks, so the TUI imports neither. Exits with the verdict at quit (0/1), 130 when cancelled.
  */
 async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode> {
-  if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
+  const tty = process.stdin.isTTY === true && process.stdout.isTTY === true;
+  const hasRefs = p.target.mode !== "tree";
+  // Refs given on the command line are resolved before anything is drawn. Without a terminal the error says
+  // "did you mean origin/x?" (exit 2); with one the picker opens on the typed range and the user confirms the fix.
+  let startProblem: { message: string; suggestion?: VerifyTarget } | undefined;
+  if (hasRefs && tty) {
+    startProblem = (await diagnoseTarget(await repoRootOf(process.cwd()), p.target)) ?? undefined;
+  } else if (hasRefs) {
+    const root = await repoRootOf(process.cwd());
+    if (p.target.mode === "diff") {
+      await resolveCommit(root, p.target.base);
+      await resolveCommit(root, p.target.head);
+    } else if (p.target.mode === "at") await resolveCommit(root, p.target.commit);
+  }
+  if (!tty) {
     diag("ui needs an interactive terminal (stdin and stdout must be TTYs); use `aicek verify` here", p.global);
     return EXIT.ERROR;
   }
   const repoRoot = await repoRootOf(process.cwd());
   const configPath = p.global.config;
+  let current: VerifyTarget = p.target;   // the range on screen; the Rules panel mines for it
+  /** Fixes edit the checked-out tree: when the range on screen ends elsewhere, say so instead of failing on a missing file. */
+  const notCheckedOut = (): string | null => {
+    const ref = current.mode === "diff" ? current.head : current.mode === "at" ? current.commit : null;
+    if (ref === null) return null;
+    const rev = (r: string): string => spawnSync("git", ["rev-parse", "--verify", "--quiet", "--end-of-options", `${r}^{commit}`], { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
+    return rev(ref) === rev("HEAD") ? null : `a fix edits the checked-out tree, which is not ${ref}: check that branch out first (git switch), then rerun`;
+  };
   const colorEnv = { flag: undefined, isTTY: true, env: process.env, color: p.global.color };
   const { runInteractive } = await import("./tui/index.js");
   const outcomeOf = (report: Awaited<ReturnType<typeof verify>>["report"], sha: string, rel: string) => ({ report, reportSha: sha, reportPath: posix.join(rel, REPORT_JSON) });
   const res = await runInteractive({
     color: useColor(selectMode(colorEnv), colorEnv),
     version: TOOL_VERSION,
-    target: p.target.mode === "diff" ? `${p.target.base}..${p.target.head}` : p.target.mode === "at" ? `at ${p.target.commit}` : "the working tree",
+    target: p.target.mode === "diff" ? `${p.target.base}..${p.target.head}` : p.target.mode === "at" ? `at ${p.target.commit}` : "working tree",
+    repoRoot,
+    startTarget: p.target,
+    pick: p.pick === true || startProblem !== undefined,
+    ...(startProblem ? { startProblem } : {}),
     deps: {
-      verify: async ({ signal, onProgress }) => {
-        const r = await verify({ repoRoot, target: p.target, configPath, probe: p.probe, tests: p.tests, signal, onProgress });
+      verify: async ({ signal, onProgress, target }) => {
+        current = target ?? p.target;
+        const r = await verify({ repoRoot, target: current, configPath, probe: p.probe, tests: p.tests, signal, onProgress });
         return outcomeOf(r.report, r.reportSha, r.outDirRel);
       },
       preview: (report, n) => {
+        const off = notCheckedOut();
+        if (off) return { method: "none", files: [], reason: off };
         try {
           return previewFix(repoRoot, configPath, report, n);
         } catch (e) {
@@ -551,8 +590,10 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
         }
       },
       apply: async (n) => {
+        const off = notCheckedOut();
+        if (off) return { ok: false, message: off };
         try {
-          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests });
+          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests, out: () => {}, onProgress: () => {} });
           const rel = outputDir(loadConfig(join(repoRoot, configPath)).config).replace(/\/+$/, "");
           const text = readFileSync(join(repoRoot, rel, REPORT_JSON), "utf8");
           return { ok: patched.view.entries.some((e) => e.action === "fixed"), message: patchSummary(patched.view), outcome: outcomeOf(JSON.parse(text), sha256Hex(text), rel) };
@@ -562,7 +603,7 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
         }
       },
       openEditor: (file, line) => openInEditor(repoRoot, file, line),
-      rules: await uiRulesDeps({ repoRoot, configPath, target: p.target.mode === "at" ? { mode: "at", commit: p.target.commit } : { mode: "tree" }, env: process.env }),
+      rules: await uiRulesDeps({ repoRoot, configPath, target: () => (current.mode === "at" ? { mode: "at", commit: current.commit } : { mode: "tree" }), env: process.env }),
     },
   });
   if (res.error) diag(res.error.split("\n")[0] ?? "", p.global);
@@ -574,11 +615,11 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
  * The Rules panel's `aicek reconfig`: mine, accept, dismiss, draft, each followed by a fresh mining so the list is
  * current. Loaded lazily (reconfig/ pulls in the LLM client); the TUI only sees these callbacks.
  */
-async function uiRulesDeps(o: { repoRoot: string; configPath: string; target: { mode: "tree" } | { mode: "at"; commit: string }; env: NodeJS.ProcessEnv }): Promise<RulesDeps> {
+async function uiRulesDeps(o: { repoRoot: string; configPath: string; target: () => { mode: "tree" } | { mode: "at"; commit: string }; env: NodeJS.ProcessEnv }): Promise<RulesDeps> {
   const { reconfig, perunClient, rulesModel } = await import("./reconfig/index.js");
   const { progressScope } = await import("./util/progress.js");
   type Run = { onProgress: (p: { detail?: string; current?: number; total?: number }) => void };
-  const base = { repoRoot: o.repoRoot, target: o.target, configPath: o.configPath };
+  const base = { repoRoot: o.repoRoot, get target() { return o.target(); }, configPath: o.configPath };
   const mining = <T,>(run: Run, fn: () => Promise<T>): Promise<T> => {
     run.onProgress({ detail: "reading the working tree" });
     return progressScope((d) => run.onProgress(d), fn);
@@ -590,7 +631,7 @@ async function uiRulesDeps(o: { repoRoot: string; configPath: string; target: { 
   const canDraft = Boolean(o.env.LLM_API_KEY);
   return {
     canDraft,
-    draftHint: "drafting needs LLM_API_KEY in the environment (it calls the PERUN LLM over the network; set it in .env and restart); mining and everything else work without it",
+    draftHint: "drafting is a network call and needs LLM_API_KEY (set it in .env, restart)",
     mine: async (run) => (await mine(run)).model,
     accept: async (id, run) => {
       const r = await mine(run, { accept: [id] });
@@ -640,7 +681,7 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
   }
   // Bare `aicek` in a terminal opens the session; piped, it prints the usage as before.
   if (parsed.cmd === "help" && argv.length === 0 && process.stdin.isTTY === true && process.stdout.isTTY === true) {
-    parsed = { cmd: "ui", global: { config: "aicek.yml", json: false, color: undefined }, target: { mode: "tree" }, probe: true, tests: true };
+    parsed = { cmd: "ui", global: { config: "aicek.yml", json: false, color: undefined }, target: { mode: "tree" }, pick: true, probe: true, tests: true };
   }
   const g = "global" in parsed ? parsed.global : argvGlobal(argv);
   try {

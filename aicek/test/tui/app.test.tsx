@@ -11,6 +11,15 @@ const tick = (ms = 30): Promise<void> => new Promise((r) => setTimeout(r, ms));
 // eslint-disable-next-line no-control-regex
 const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*m/g, "");
 
+/** Polls until `cond` holds (up to 3 s): the tests do not depend on fixed sleeps. */
+async function until(cond: () => boolean, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("timed out waiting for the condition");
+    await tick(10);
+  }
+}
+
 const KEY = { up: "\x1b[A", down: "\x1b[B", right: "\x1b[C", left: "\x1b[D", enter: "\r", tab: "\t", esc: "\x1b", ctrlC: "\x03" };
 
 const PREVIEW: Preview = { method: "edits", files: [{ file: "src/api.ts", diff: [{ kind: "hunk", text: "@@ -3,3 +3,3 @@" }, { kind: "del", text: "if (o.ready) {" }, { kind: "add", text: "if (canDispatch(o)) {" }] }] };
@@ -317,18 +326,28 @@ describe("progress and cancel (fake engine)", () => {
     expect(t.result()?.exitCode).toBe(130);
   });
 
-  it("a verify failure ends the session with exit 2 and the message", async () => {
-    const h = harness(golden("patch-b"), { verify: async () => { throw new Error("config file not found"); } });
-    const t = mount(h);
-    await tick();
+  it("a verify failure shows an error screen (r / u / q); q then ends with exit 2 and the message", async () => {
+    const verify = vi.fn(async (): Promise<Outcome> => { throw new Error("config file not found"); });
+    const t = mount(harness(golden("patch-b"), { verify }));
+    await until(() => t.lastFrame()!.includes("u retry"));
+    const f = t.lastFrame()!;
+    expect(f).toContain("× config file not found");
+    expect(f).toContain("u retry · q quit");
+    expect(f).not.toContain("snapshot");
+    expect(t.result()).toBeUndefined();
+    t.stdin.write("u");
+    await until(() => verify.mock.calls.length === 2);
+    await until(() => t.lastFrame()!.includes("u retry"));
+    t.stdin.write("q");
+    await until(() => t.result() !== undefined);
     expect(t.result()).toMatchObject({ exitCode: 2, error: "config file not found" });
   });
 
-  it("r reruns verify and shows progress again", async () => {
+  it("u reruns verify and shows progress again", async () => {
     const verify = vi.fn(async () => outcome(golden("patch-b")));
     const t = mount(harness(golden("patch-b"), { verify }));
     await tick();
-    t.stdin.write("r");
+    t.stdin.write("u");
     await tick(60);
     expect(verify).toHaveBeenCalledTimes(2);
     expect(t.lastFrame()).toContain("[Findings 2]");

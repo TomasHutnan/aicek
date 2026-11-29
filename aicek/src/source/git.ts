@@ -58,7 +58,12 @@ export async function resolveCommit(repoRoot: string, ref: string): Promise<stri
   if (ref.startsWith("-")) throw new ConfigError(`invalid ref: ${ref}`);
   const r = await gitRaw(repoRoot, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
   const sha = r.stdout.trim();
-  if (r.exitCode !== 0 || !sha) throw new ConfigError(`unknown git ref: ${ref}`);
+  if (r.exitCode !== 0 || !sha) {
+    // A fresh clone has only its default branch locally: point at the remote-tracking name instead of rewriting the ref.
+    const remote = ref.includes("/") ? "" : await gitRaw(repoRoot, ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/remotes/origin/${ref}^{commit}`]);
+    const hint = remote !== "" && remote.exitCode === 0 && remote.stdout.trim() ? ` (did you mean origin/${ref}?)` : "";
+    throw new ConfigError(`unknown git ref: ${ref}${hint}`);
+  }
   return sha;
 }
 

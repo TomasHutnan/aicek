@@ -38,9 +38,12 @@ export interface Preview {
   reason?: string;
 }
 
+/** What one run checks; the same shape as the CLI's VerifyTarget. The picker only chooses these arguments. */
+export type UiTarget = { mode: "tree" } | { mode: "at"; commit: string } | { mode: "diff"; base: string; head: string };
+
 export interface UiDeps {
-  /** One verify run. Rejects with a CancelledError (name "CancelledError") when `signal` aborts. */
-  verify(run: { signal: AbortSignal; onProgress: (p: Progress) => void }): Promise<Outcome>;
+  /** One verify run. Rejects with a CancelledError (name "CancelledError") when `signal` aborts. `target` absent: the one the session was started with. */
+  verify(run: { signal: AbortSignal; onProgress: (p: Progress) => void; target?: UiTarget }): Promise<Outcome>;
   /** The diff `aicek patch -n<n>` would commit. Changes nothing. */
   preview(report: Report, n: number): Preview;
   /** `aicek patch -n<n> --agent none`: edits, commit, verify again. Returns the new outcome on success. */
@@ -59,6 +62,14 @@ export interface UiOptions {
   version?: string;
   /** Free-form label of what is being checked, for the progress screen ("main..patch-b"). */
   target: string;
+  /** The repository, for the range picker (`r`). Absent: no picker. */
+  repoRoot?: string;
+  /** The range the session starts on (also what `target` labels). Absent: verify() is called without a target. */
+  startTarget?: UiTarget;
+  /** The start range did not resolve: the picker opens on it with this error and, when given, the corrected range for Enter. */
+  startProblem?: { message: string; suggestion?: UiTarget };
+  /** Open the range picker first instead of running (`aicek ui` with no target). Needs `repoRoot`. */
+  pick?: boolean;
   stdin?: NodeJS.ReadStream;
   stdout?: NodeJS.WriteStream;
   /** Fixed terminal size for tests; otherwise stdout.columns/rows. */
