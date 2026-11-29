@@ -13,6 +13,7 @@ import { policySitesIn } from "../rules/own/policy.js";
 import type { Evidence, Facts, Finding, NotChecked, Snapshot } from "../types.js";
 import { byteCompare } from "../util/sort.js";
 import { runRequirementTests, Workspace } from "./run.js";
+import { reportDetail } from "../util/progress.js";
 
 export interface WitnessFile {
   /** Repo-relative, `<output dir>/witness/<fp12>.test.ts`. */
@@ -74,6 +75,7 @@ export async function runWitnesses(input: WitnessStageInput): Promise<WitnessSta
   try {
     for (const [i, { finding, witness }] of targets.entries()) {
       const path = witnessPath(input.outDir, finding.fingerprint, nameLen);
+      reportDetail({ detail: path, current: i + 1, total: targets.length });
       const text = renderWitness(witness, path);
       const r = await runRequirementTests(ws, `witness-${i + 1}`, new Map([[path, text]]), {
         tests: path,

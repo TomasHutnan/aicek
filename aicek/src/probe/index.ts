@@ -17,6 +17,7 @@ import { byteCompare } from "../util/sort.js";
 import { compareSites, Injector, siteKey, type PreparedSite, type ProbeSite } from "./inject.js";
 import { canonicalSite, minimalCover, orderedResults, type CanonicalCandidate } from "./matrix.js";
 import { runInCopy, runRequirementTests, Workspace, type TestRun } from "./run.js";
+import { reportDetail } from "../util/progress.js";
 
 export type { ProbeSite } from "./inject.js";
 export { bindRequirement, detectDirection, injectedText, siteKey } from "./inject.js";
@@ -166,6 +167,7 @@ export async function runProbe(input: ProbeInput): Promise<ProbeOutput> {
   const ws = await Workspace.open(input.headSnapshot, input.cacheRoot);
   try {
     // 0. Sanity run.
+    reportDetail({ detail: `sanity run of ${tests}` });
     const sanity = await runRequirementTests(ws, "sanity", new Map(), opts);
     const invalid = sanityProblems(ctx, sanity);
     if (invalid.length > 0) return { probe: null, notChecked: sortNotChecked(invalid) };
@@ -177,6 +179,7 @@ export async function runProbe(input: ProbeInput): Promise<ProbeOutput> {
     // 5. One isolated run per site.
     const rows: { p: PreparedSite; files: Map<string, string>; results: Record<string, ProbeOutcome>; failures: ProbeFailure[] }[] = [];
     for (const [i, s] of prepared.entries()) {
+      reportDetail({ detail: `${s.p.key} (${tests})`, current: i + 1, total: prepared.length });
       const r = await runRequirementTests(ws, `site-${i + 1}`, s.files, opts);
       if (r.status !== "ran") {
         notChecked.push(nc(ctx, s.p.key, r.status === "load-error" ? "requirement tests failed to load after the injection" : r.reason));
@@ -198,6 +201,7 @@ export async function runProbe(input: ProbeInput): Promise<ProbeOutput> {
 
     // 7. Confirm: the minimal set together, plus the regression command once.
     const chosen = cover.indices.map((i) => rows[i]!);
+    reportDetail({ detail: `confirming ${chosen.length} ${chosen.length === 1 ? "site" : "sites"} together` });
     const confirm = await confirmSet(ctx, ws, input, chosen.map((r) => r.p), opts);
     if (!confirm.passed && chosen.length > 0) {
       notChecked.push(nc(ctx, tests, "the minimal set applied together did not pass all requirement tests"));

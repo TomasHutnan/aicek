@@ -26,8 +26,9 @@ import { renderMarkdown } from "./report/markdown.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
 import { PATCH_LOG_JSON, previewFix, runPatch } from "./patch/index.js";
-import { renderPatch } from "./patch/render.js";
+import { patchSummary, renderPatch } from "./patch/render.js";
 import { sanitize } from "./ui/sanitize.js";
+import type { RulesDeps } from "./ui/rules-model.js";
 import { sha256Hex } from "./report/canonical.js";
 import { splitCommand } from "./util/exec.js";
 import { repoRootOf } from "./source/git.js";
@@ -550,19 +551,18 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
         }
       },
       apply: async (n) => {
-        const lines: string[] = [];
         try {
-          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests, out: (s) => void lines.push(s.trimEnd()) });
+          const patched = await runPatch({ repoRoot, configPath, threshold: null, numbers: [n], maxIter: 1, agent: "none", dryRun: false, tests: p.tests });
           const rel = outputDir(loadConfig(join(repoRoot, configPath)).config).replace(/\/+$/, "");
           const text = readFileSync(join(repoRoot, rel, REPORT_JSON), "utf8");
-          const message = lines.filter((l) => l !== "").map((l) => l.replace(/\s*\(fp [0-9a-f]+\)/, "").replace(/\s*\((edits|none)\)$/, "").replace(/ selected finding\(s\) remain/, " remaining").replace(/\s{2,}/g, " ")).join("; ") || "nothing changed";
-          return { ok: patched.log.iterations.some((i) => i.findings.some((f) => f.status === "committed")), message, outcome: outcomeOf(JSON.parse(text), sha256Hex(text), rel) };
+          return { ok: patched.view.entries.some((e) => e.action === "fixed"), message: patchSummary(patched.view), outcome: outcomeOf(JSON.parse(text), sha256Hex(text), rel) };
         } catch (e) {
           if (e instanceof ConfigError || e instanceof ToolError) return { ok: false, message: e.message.split("\n")[0] ?? "patch failed" };
           throw e;
         }
       },
       openEditor: (file, line) => openInEditor(repoRoot, file, line),
+      rules: await uiRulesDeps({ repoRoot, configPath, target: p.target.mode === "at" ? { mode: "at", commit: p.target.commit } : { mode: "tree" }, env: process.env }),
     },
   });
   if (res.error) diag(res.error.split("\n")[0] ?? "", p.global);
@@ -570,6 +570,50 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
   return res.exitCode;
 }
 
+/**
+ * The Rules panel's `aicek reconfig`: mine, accept, dismiss, draft, each followed by a fresh mining so the list is
+ * current. Loaded lazily (reconfig/ pulls in the LLM client); the TUI only sees these callbacks.
+ */
+async function uiRulesDeps(o: { repoRoot: string; configPath: string; target: { mode: "tree" } | { mode: "at"; commit: string }; env: NodeJS.ProcessEnv }): Promise<RulesDeps> {
+  const { reconfig, perunClient, rulesModel } = await import("./reconfig/index.js");
+  const { progressScope } = await import("./util/progress.js");
+  type Run = { onProgress: (p: { detail?: string; current?: number; total?: number }) => void };
+  const base = { repoRoot: o.repoRoot, target: o.target, configPath: o.configPath };
+  const mining = <T,>(run: Run, fn: () => Promise<T>): Promise<T> => {
+    run.onProgress({ detail: "reading the working tree" });
+    return progressScope((d) => run.onProgress(d), fn);
+  };
+  const mine = async (run: Run, extra: Partial<Parameters<typeof reconfig>[0]> = {}) => {
+    const res = await mining(run, () => reconfig({ ...base, ...extra }));
+    return { res, model: rulesModel(res.file, res.outDirRel) };
+  };
+  const canDraft = Boolean(o.env.LLM_API_KEY);
+  return {
+    canDraft,
+    draftHint: "drafting needs LLM_API_KEY in the environment (it calls the PERUN LLM over the network; set it in .env and restart); mining and everything else work without it",
+    mine: async (run) => (await mine(run)).model,
+    accept: async (id, run) => {
+      const r = await mine(run, { accept: [id] });
+      if (r.res.unknownIds.length > 0) return { ok: false, message: `unknown proposal ${id}; nothing accepted`, model: r.model };
+      const again = await mine(run);
+      return { ok: r.res.accepted.length > 0, message: `accepted ${r.res.accepted.join(", ")} into ${o.configPath}; GATE-001 will hold this change until a human approves it`, model: again.model };
+    },
+    dismiss: async (id, reason, run) => {
+      const r = await mine(run, { dismiss: [id], reason });
+      if (r.res.unknownDismissIds.length > 0) return { ok: false, message: `unknown id ${id}; nothing dismissed`, model: r.model };
+      if (r.res.dismissedNow.length === 0) return { ok: false, message: `${id} is already dismissed; nothing changed`, model: r.model };
+      const again = await mine(run);
+      return { ok: true, message: `dismissed ${id} in ${o.configPath} (reconfig.dismissed); GATE-001 will hold this change until a human approves it`, model: again.model };
+    },
+    draft: async (prose, run) => {
+      const r = await mine(run, { drafts: [prose], client: perunClient(o.env) });
+      const rejected = r.res.rejectedDrafts[0];
+      return { ok: rejected === undefined, message: rejected ? `draft rejected: ${rejected.reason}` : "draft added to the proposals (not in aicek.yml until you accept it)", model: r.model };
+    },
+  };
+}
+
+/** `aicek skills install`
 /** `aicek skills install`: 0 when written or already in place, 1 when a conflict refused it, 2 on a bad argument. */
 async function runSkillsInstall(p: Extract<ParsedCommand, { cmd: "skills-install" }>): Promise<ExitCode> {
   const { installSkills, parseAgents, renderInstall } = await import("./skills/index.js");

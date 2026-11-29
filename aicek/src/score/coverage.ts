@@ -29,6 +29,7 @@ import { defaultCacheRoot } from "../source/snapshot.js";
 import type { Snapshot } from "../types.js";
 import { isForbiddenCommand, run, splitCommand } from "../util/exec.js";
 import { lcovHash, parseLcov, type LcovData } from "./lcov.js";
+import { reportDetail } from "../util/progress.js";
 
 export type CoverageSide = "base" | "head";
 
@@ -85,6 +86,7 @@ export async function runCoverage(
 
     let exitCode: number;
     try {
+      reportDetail({ detail: cov.command });
       exitCode = (await run(cmd, args, { cwd: dir, timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS })).exitCode;
     } catch (e) {
       if (e instanceof ToolError) return missing([`coverage command did not run to completion (failed to start or timed out): ${cmd}`]);

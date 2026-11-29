@@ -10,6 +10,7 @@ import { ConfigError, NotCheckedError, ToolError } from "../../errors.js";
 import { run } from "../../util/exec.js";
 import type { AicekConfig } from "../../config/schema.js";
 import type { FunctionFact } from "../../types.js";
+import { reportDetail } from "../../util/progress.js";
 
 /** Config of a convention instance, as planned by the engine (name + the config entry). */
 export const conventionRuleConfigSchema = z.object({
@@ -115,6 +116,7 @@ export function stderrSummary(stderr: string): string {
 /** Runs a child; a timeout becomes NotCheckedError, any other ToolError (can't start) propagates (exit 2). */
 export async function runAnalyser(name: string, ...args: Parameters<typeof run>): Promise<Awaited<ReturnType<typeof run>>> {
   try {
+    reportDetail({ detail: `${name} running` });
     return await run(...args);
   } catch (e) {
     if (e instanceof ToolError && e.timedOut) throw new NotCheckedError(`${name}: ${e.message}`);

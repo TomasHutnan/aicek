@@ -19,6 +19,7 @@ import { applyDismissals, applyProposals } from "./render.js";
 import type { NotProposed, Proposal, ProposalsFile } from "./types.js";
 
 export { renderProposals } from "./render.js";
+export { rulesModel } from "./ui-model.js";
 export { perunClient, type LlmClient } from "./draft.js";
 export type { Proposal, ProposalsFile } from "./types.js";
 

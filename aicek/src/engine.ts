@@ -50,6 +50,7 @@ import {
   type RuleKind, type Severity, type Snapshot,
 } from "./types.js";
 import { cancelScope, splitCommand } from "./util/exec.js";
+import { progressScope, withDetailPrefix, type Detail } from "./util/progress.js";
 import { byteCompare, sortBytes } from "./util/sort.js";
 import { TOOL_VERSION } from "./version.js";
 
@@ -227,9 +228,12 @@ export const STAGES = ["snapshot", "coverage", "facts", "rules", "probe", "witne
 export type Stage = (typeof STAGES)[number];
 export interface ProgressEvent {
   stage: Stage;
-  status: "start" | "done";
-  /** The rule or policy being run, for the `rules` and `probe` stages. */
+  /** `update`: the running stage reached a loop point (detail / current / total). `done` carries the stage's count as `detail`. */
+  status: "start" | "update" | "done";
+  /** What the stage is on (`rules`: the rule id; `facts`: `head src/a.ts`; `probe`: `src/api.ts:5 handler`). Repo-derived: sanitise before showing. */
   detail?: string;
+  current?: number;
+  total?: number;
 }
 
 export interface VerifyOptions {
@@ -467,19 +471,22 @@ async function worktreeExcludes(repoRoot: string, cfgPath: string): Promise<stri
 
 /** Steps 1–9: everything except writing the outputs. Deterministic for the same input. */
 export function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
-  return cancelScope(opts.signal, () => buildReportScoped(opts));
+  const live = { stage: "snapshot" as Stage };
+  const sink = opts.onProgress ? (d: Detail): void => opts.onProgress!({ stage: live.stage, status: "update", ...d }) : undefined;
+  return cancelScope(opts.signal, () => progressScope(sink, () => buildReportScoped(opts, live)));
 }
 
 /** Progress and cancellation hooks: observe and stop, never alter. */
-function tracker(opts: VerifyOptions): (stage: Stage, status: ProgressEvent["status"], detail?: string) => void {
-  return (stage, status, detail) => {
+function tracker(opts: VerifyOptions, live?: { stage: Stage }): (stage: Stage, status: ProgressEvent["status"], detail?: string, current?: number, total?: number) => void {
+  return (stage, status, detail, current, total) => {
     if (opts.signal?.aborted) throw new CancelledError();
-    opts.onProgress?.({ stage, status, ...(detail !== undefined ? { detail } : {}) });
+    if (live && status === "start") live.stage = stage;
+    opts.onProgress?.({ stage, status, ...(detail !== undefined ? { detail } : {}), ...(current !== undefined ? { current } : {}), ...(total !== undefined ? { total } : {}) });
   };
 }
 
-async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
-  const mark = tracker(opts);
+async function buildReportScoped(opts: VerifyOptions, live: { stage: Stage }): Promise<BuiltReport> {
+  const mark = tracker(opts, live);
   const stages: Stages = { ...DEFAULT_STAGES, ...opts.stages };
   const cfgPath = canonicalRepoPath(opts.configPath ?? CONFIG_PATH, "--config");
   const cacheOpt = opts.cacheRoot !== undefined ? { cacheRoot: opts.cacheRoot } : {};
@@ -507,7 +514,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
     }
   }
   const approve = opts.approveHead ? loaded.hash : opts.approve;
-  mark("snapshot", "done");
+  mark("snapshot", "done", `${input.headFiles.length} files`);
 
   // 3. Coverage per snapshot (sequential: both copies share the repo's node_modules).
   // Not measured (no metrics.coverage, or --no-tests): the command never runs and cov counts as 100 %.
@@ -515,19 +522,19 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
   const measured = opts.tests !== false && config.metrics.coverage !== undefined;
   mark("coverage", "start");
   const noCoverage: CoverageResult = { lcovPath: null, lcovHash: null, lcov: null, notes: [] };
-  const covHead = measured ? await runCoverage(input.head, config, { side: "head", ...cacheOpt }) : noCoverage;
-  const covBase: CoverageResult | null = input.base ? (measured ? await runCoverage(input.base, config, { side: "base", ...cacheOpt }) : noCoverage) : null;
+  const covHead = measured ? await withDetailPrefix("head", () => runCoverage(input.head, config, { side: "head", ...cacheOpt })) : noCoverage;
+  const covBase: CoverageResult | null = input.base ? (measured ? await withDetailPrefix("base", () => runCoverage(input.base!, config, { side: "base", ...cacheOpt })) : noCoverage) : null;
 
-  mark("coverage", "done");
+  mark("coverage", "done", measured ? (input.base ? "head + base" : "head") : "not measured");
 
   // 4. Facts.
   mark("facts", "start");
-  const headFacts = extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash });
+  const headFacts = withDetailPrefix("head", () => extractFacts(input.head.dir, analysedFiles(config, input.headFiles), { ref: input.head.ref, treeHash: input.head.treeHash }));
   const baseFacts = input.base
-    ? extractFacts(input.base.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base.ref, treeHash: input.base.treeHash })
+    ? withDetailPrefix("base", () => extractFacts(input.base!.dir, analysedFiles(config, input.baseFiles ?? []), { ref: input.base!.ref, treeHash: input.base!.treeHash }))
     : emptyFacts();
 
-  mark("facts", "done");
+  mark("facts", "done", `${headFacts.files.length} files`);
 
   // 5. Checked sets. Base's is used only when state rules run on base for only_new.
   const head: Side = {
@@ -555,8 +562,10 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
   const findings: Finding[] = [];
   const baseFindings: Finding[] = [];
   mark("rules", "start");
-  for (const planned of planRules(config, { mode: input.mode, gateSev, gate: gateCfg })) {
-    mark("rules", "start", planned.instance.id);
+  const plannedRules = planRules(config, { mode: input.mode, gateSev, gate: gateCfg });
+  let ruleNo = 0;
+  for (const planned of plannedRules) {
+    mark("rules", "update", planned.instance.id, ++ruleNo, plannedRules.length);
     const entry = stages.registry.get(planned.kind);
     if (!entry) {
       notChecked.push({ site: planned.source, reason: `${planned.instance.id} (${planned.kind}) ${PENDING_REASON}` });
@@ -596,7 +605,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
     notChecked.push({ site: "policies", reason: `policy sites for the score (dup, sites) ${PENDING_REASON}` });
   }
 
-  mark("rules", "done");
+  mark("rules", "done", `${plannedRules.length} rules`);
 
   // 7. Probe (CHG-003), after the static rules so it can tell which FAILs they explain.
   let probes: ProbeResult[] = [];
@@ -623,7 +632,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
       staticFindings = [...attachProbeEvidence(findings, probes), ...out.findings];
       notChecked.push(...out.notChecked);
       Object.assign(deps, out.deps);
-      mark("probe", "done");
+      mark("probe", "done", `${probes.length} ${probes.length === 1 ? "policy" : "policies"}`);
     }
   }
 
@@ -647,7 +656,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
       const pv = await packageVersion(input.head.dir, "vitest");
       if (pv) deps["vitest"] = pv;
     }
-    mark("witness", "done");
+    mark("witness", "done", `${witnesses.length} ${witnesses.length === 1 ? "witness" : "witnesses"}`);
   }
 
   // 8. Score.
@@ -678,7 +687,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
     if (v) deps[covTool] = v;
   }
 
-  mark("score", "done");
+  mark("score", "done", `${allFindings.length} ${allFindings.length === 1 ? "finding" : "findings"}`);
 
   // 9. Verdict.
   const approved = approvedHash(approve, loaded.hash);
