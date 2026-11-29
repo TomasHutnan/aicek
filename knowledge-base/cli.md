@@ -133,7 +133,7 @@ Implemented in `aicek/src/ui/`: `report.json` → `buildViewModel` (pure; no ANS
 
 ### Example: `aicek verify main..patch-c` (pretty)
 ```
- FAIL  score 10 (+10 from 0) · 2 blocker   f562e1a..4a5cb70 · aicek.yml@6adb · aicek 0.2.2
+ FAIL  score 10 (+10 from 0) · 2 blocker   f562e1a..4a5cb70 · aicek.yml@6adb · aicek 0.2.3
 
 × #1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch) · fp 235d
 │ handler does not use the shared canDispatch

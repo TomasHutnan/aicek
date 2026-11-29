@@ -1,4 +1,4 @@
-[1m[30m[42m PASS [49m[39m[22m [1mscore 4[22m [31m(+4 from 0)[39m[2m · [22m[32mno findings[39m   [2mb07a7c5..c0c0b2e · aicek.yml@063f · aicek 0.2.2[22m
+[1m[30m[42m PASS [49m[39m[22m [1mscore 4[22m [31m(+4 from 0)[39m[2m · [22m[32mno findings[39m   [2mb07a7c5..c0c0b2e · aicek.yml@063f · aicek 0.2.3[22m
 
 [1mProbe[22m [36mcanDispatch[39m[2m one edit at [22m[4msrc/orders/policy.ts:3[24m[2m · 1 site needed[22m
 [2m└[22m [32m✓[39m [32mportal[39m   [32m✓[39m [32mapi[39m   [32m✓[39m [32mbatch[39m

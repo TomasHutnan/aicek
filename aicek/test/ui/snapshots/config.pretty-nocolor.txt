@@ -73,7 +73,7 @@ policies:
       DUP-001: blocker
     used_by:
       - src/payments/**/*.ts#*Refund
-requires: aicek 0.2.2
+requires: aicek 0.2.3
 source:
   - src/**/*.ts
 tests:

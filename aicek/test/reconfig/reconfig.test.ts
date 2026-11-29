@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const demoB = resolve(here, "../fixtures/facts/demo-b");
 
 const CONFIG = `version: 1
-requires: aicek 0.2.2
+requires: aicek 0.2.3
 language: typescript
 source: ["src/**/*.ts"]
 tests: ["tests/**/*.spec.ts"]

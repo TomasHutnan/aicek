@@ -78,7 +78,7 @@ describe("bad start ref in the session", () => {
   const mount = (verify: UiDeps["verify"], problem: UiOptions["startProblem"], start: UiTarget = { mode: "diff", base: "main", head: "patch-b" }) => {
     let res: UiResult | undefined;
     const deps: UiDeps = { verify, preview: () => ({ method: "none", files: [] }), apply: async () => ({ ok: false, message: "" }), openEditor: () => ({ message: "", spawned: false }) };
-    const opts: UiOptions = { deps, color: false, target: "main..patch-b", repoRoot: clone, startTarget: start, pick: true, ...(problem ? { startProblem: problem } : {}), size: { columns: 80, rows: 24 }, version: "0.2.2" };
+    const opts: UiOptions = { deps, color: false, target: "main..patch-b", repoRoot: clone, startTarget: start, pick: true, ...(problem ? { startProblem: problem } : {}), size: { columns: 80, rows: 24 }, version: "0.2.3" };
     const t = render(<App opts={opts} onDone={(x) => void (res = x)} />);
     return Object.assign(t, { result: () => res });
   };

@@ -49,7 +49,7 @@ TypeScript 6, Node.js 24, ts-morph, vitest, dependency-cruiser, ast-grep, Ink, R
 ## Try it out
 - Repo: https://github.com/TomasHutnan/telit-4-ae
 - Demo repo with a pull request per branch: https://github.com/TomasHutnan/aicek-demo
-- Release (npm tarball `ai-cek-0.2.2.tgz`, Docker image `ghcr.io/tomashutnan/aicek:0.2.2`): https://github.com/TomasHutnan/telit-4-ae/releases/tag/v0.2.2
+- Release (npm tarball `ai-cek-0.2.3.tgz`, Docker image `ghcr.io/tomashutnan/aicek:0.2.3`): https://github.com/TomasHutnan/telit-4-ae/releases/tag/v0.2.3
 - Try it locally (Node 22 or later and git):
   ```
   git clone https://github.com/TomasHutnan/aicek-demo && cd aicek-demo
