@@ -29,3 +29,14 @@ export class ToolError extends Error {
 export class NotCheckedError extends Error {
   override readonly name = "NotCheckedError";
 }
+
+/**
+ * The run was cancelled through an AbortSignal (interactive mode, Esc/Ctrl-C). Deliberately not a ToolError:
+ * code that downgrades a failed child process to a notChecked entry must not swallow a cancel.
+ */
+export class CancelledError extends Error {
+  override readonly name = "CancelledError";
+  constructor() {
+    super("cancelled");
+  }
+}

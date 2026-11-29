@@ -9,6 +9,27 @@ module.exports = {
       to: { path: "^src/(patch|reconfig)/" },
     },
     {
+      name: "verify-path-no-tui",
+      comment: "Ink and React are for the interactive mode only: nothing outside src/tui/ may import them, and only src/cli.ts may import src/tui/ (lazily, with await import()).",
+      severity: "error",
+      from: { path: "^src/", pathNot: "^src/(cli\\.ts$|tui/)" },
+      to: { path: "^(src/tui/|node_modules/(ink|react|react-dom|ink-testing-library)(/|$))" },
+    },
+    {
+      name: "tui-lazy-import-only",
+      comment: "cli.ts reaches the TUI only through a dynamic import(), so verify/patch/CI never load React.",
+      severity: "error",
+      from: { path: "^src/cli\\.ts$" },
+      to: { path: "^src/tui/", dependencyTypesNot: ["dynamic-import"] },
+    },
+    {
+      name: "tui-no-llm-modules",
+      comment: "The TUI gets patch/engine through injected callbacks from cli.ts; it never imports them.",
+      severity: "error",
+      from: { path: "^src/tui/" },
+      to: { path: "^src/(patch|reconfig|engine\\.ts)" , dependencyTypesNot: ["type-only"] },
+    },
+    {
       name: "no-circular",
       severity: "error",
       from: {},
@@ -19,6 +40,6 @@ module.exports = {
     doNotFollow: { path: "node_modules" },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: "tsconfig.json" },
-    enhancedResolveOptions: { extensions: [".ts", ".js"] },
+    enhancedResolveOptions: { extensions: [".ts", ".tsx", ".js"] },
   },
 };
