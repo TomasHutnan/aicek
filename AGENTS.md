@@ -47,16 +47,16 @@ Each kind of information has one home. Update that file instead of repeating it 
 
 | File | Holds |
 | :--- | :--- |
-| [challenge.md](knowledge-base/challenge.md) | The brief, judging, everything the organizers said, **open questions** |
-| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), milestones and parallel workstreams, demo script, pitch, dropped ideas |
-| [architecture.md](knowledge-base/architecture.md) | Diagram, verify data flow, modules, TypeScript contracts, dependencies with versions, Docker and demo-repo delivery, repo layout |
-| [cli.md](knowledge-base/cli.md) | Commands, flags, exit codes, `patch` behaviour, workflow, target terminal output, output files |
-| [config-format.md](knowledge-base/config-format.md) | The `aicek.yml` format, field reference, changes from the first draft |
-| [rules.md](knowledge-base/rules.md) | Rule catalog (DUP / CHG / ARC / CON / TST / GATE) with priorities, finding format, method limits |
+| [challenge.md](knowledge-base/challenge.md) | The brief, judging, everything the organizers said, open questions with our answers |
+| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), status of what is shipped, demo script, pitch, dropped ideas |
+| [architecture.md](knowledge-base/architecture.md) | Diagram, verify data flow, modules, TypeScript contracts, dependencies with versions, Docker and demo-repo delivery |
+| [cli.md](knowledge-base/cli.md) | Commands, flags, exit codes, `ui`, `patch`, skills, terminal output, output files |
+| [config-format.md](knowledge-base/config-format.md) | The `aicek.yml` format and field reference |
+| [rules.md](knowledge-base/rules.md) | Rule catalog (DUP / CHG / TST / GATE; implemented, then planned), finding format, method limits |
 | [probe.md](knowledge-base/probe.md) | The change experiment (CHG-003) and the owner's table |
-| [score.md](knowledge-base/score.md) | CRAP, our extension, candidate metrics |
+| [score.md](knowledge-base/score.md) | Why CRAP, our extension, the demo numbers, implementation details |
 | [determinism.md](knowledge-base/determinism.md) | Why no LLM in the verdict, determinism mechanisms, how we prove it |
-| [reconfig.md](knowledge-base/reconfig.md) | Proposing rules: mining, reference package, drafting from prose |
+| [reconfig.md](knowledge-base/reconfig.md) | Proposing rules: mining, dismissing, drafting from prose |
 | [tools.md](knowledge-base/tools.md) | One-page overview: what aicek detects, which tool does each check and why, where LLMs are used |
 | [research.md](knowledge-base/research.md) | Prior art (tools, papers, SonarQube) and sources |
 | [sources/](knowledge-base/sources/) | Raw external material, unedited |

@@ -1,7 +1,6 @@
 # Architecture
 
-TypeScript end to end: the owner's examples use `api.ts`, ts-morph gives an AST with symbol resolution and node positions, and dependency-cruiser, ast-grep, jscpd and Stryker all support TypeScript.
-A visual version of this page is published as a private artifact: https://claude.ai/artifact/QqrFPP2RarNj6AhxSr9YcA. This file is the source; the artifact may lag behind.
+TypeScript end to end: the owner's examples use `api.ts`, ts-morph gives an AST with symbol resolution and node positions, and dependency-cruiser and ast-grep support TypeScript. Which tool does which check, and why: [tools.md](tools.md).
 
 ## Overview
 ```mermaid
@@ -15,60 +14,66 @@ flowchart LR
     src[snapshots on disk<br/>git archive] --> facts[fact extractor<br/>ts-morph] --> eng[rule engine]
     src --> cov[coverage command<br/>per snapshot] --> sc
     eng --> own[own checks<br/>CHG DUP TST GATE]
-    eng --> ad[adapters<br/>dependency-cruiser, sg scan]
+    eng --> ad[adapters<br/>dependency-cruiser, ast-grep]
     eng --> pr[probe CHG-003<br/>vitest per site]
     own & ad & pr --> sc[score] --> rep[report]
   end
   git --> src
   cfg --> eng
   req --> pr
-  rep --> json[.aicek/report.json] --> term[terminal / SARIF / HTML]
+  rep --> json[.aicek/report.json] --> term[terminal / SARIF / Markdown]
   rep --> exit[exit code 0/1/2] --> ci[CI in the demo repo]
-  json --> patch[patch: agents, commit per fix]
+  json --> patch[patch: edits, then agents]
   patch -. reruns .-> src
   recon[reconfig: mine, draft, owner accepts] -. writes .-> cfg
 ```
 
 ## What `verify main..HEAD` does
-1. **Load config** from head (and base, for GATE-001). Validate, hash the canonical form. Errors or a different `requires` version exit 2.
-2. **Snapshots.** `git rev-parse` both refs; `git diff --name-status -z` for changed files; `git archive <ref>` into `$TMPDIR/aicek/snap-<treeHash>` (reused if it exists). Working-tree mode copies `git ls-files -co --exclude-standard`. The repo's `node_modules` is symlinked in. Every later step reads these directories, so there is one code path. `base..head` diffs **merge-base(base, head)** against head (what a PR shows); `...` is rejected. Full scans (`at`, working tree) have no base and list every head file as `added`. The working-tree tree hash is a real git tree hash built in a throwaway index, so a clean tree equals `HEAD^{tree}`. A snapshot is built in a temp dir and renamed into place; it is complete when the sibling marker `snap-<treeHash>.ok` exists (written after the rename, outside the tree). Stale dirs are renamed aside before deletion; trees with unsafe paths are refused, and working-tree paths through a symlinked dir are skipped and reported. `Report.input.base`/`head` hold the resolved SHAs (base = the merge base; head = `WORKTREE` for the working tree), never ref names, so local `main..patch-b` and CI `origin/main..HEAD` give byte-identical reports.
-3. **Coverage:** run `metrics.coverage.command` in each snapshot that needs a score; parse its LCOV. Skipped (not measured) when `metrics.coverage` is absent or with `--no-tests`.
-4. **Facts** for base and head with ts-morph (cached as `$TMPDIR/aicek/<treeHash>/facts-<key>.json`, base coverage as `coverage-<key>.json`; keys and safety in [determinism.md](determinism.md#mechanisms); `VerifyOptions.factsCache=false` bypasses both): functions and spans, conditions as normalised trees, call edges, imports, test blocks and assertions, complexity.
-5. **Checked set:** changed files, their reverse importers, and **always** every policy file and every `used_by` handler file, so a delegation broken 3 hops away is still seen.
-6. **Run rules** in config order: look up each kind in the registry, call `check(ctx)`. Third-party kinds run pinned binaries on the snapshot and parse their JSON. Each finding gets a fingerprint.
-7. **Probe (CHG-003)**, see [probe.md](probe.md). Results go to `Report.probes`.
+1. **Load config** from head (and base, for GATE-001); validate; hash the canonical form. Errors, or a `requires` that differs from the running version, exit 2.
+2. **Snapshots.** `git diff --name-status -z` lists changed files; `git archive <ref>` extracts each side into `$TMPDIR/aicek/snap-<treeHash>` (reused if complete; the `.ok` marker is written after the rename). Working-tree mode copies `git ls-files -co --exclude-standard`. The repo's `node_modules` is symlinked in. Every later step reads these directories, so there is one code path.
+   - `base..head` diffs **merge-base(base, head)** against head, as a PR does; `...` is rejected. Full scans (`at`, working tree) have no base: every head file is `added`.
+   - `Report.input.base/head` hold resolved SHAs (head = `WORKTREE` for the working tree), never ref names, so local `main..patch-b` and CI `origin/main..HEAD` give byte-identical reports.
+   - Unsafe paths are refused; working-tree paths through a symlinked directory are skipped and reported.
+3. **Coverage:** run `metrics.coverage.command` in a copy of each snapshot that needs a score; parse its LCOV. Not measured without `metrics.coverage` or with `--no-tests`.
+4. **Facts** for base and head with ts-morph (cached per snapshot, [determinism.md](determinism.md#mechanisms)): functions, normalised conditions, call edges, imports, test blocks and assertions, complexity.
+5. **Checked set:** changed files, their reverse importers, and always every policy file and `used_by` handler file, so a delegation broken three hops away is still seen.
+6. **Rules** in config order, through the registry; third-party kinds run pinned binaries on the snapshot. Each finding gets a fingerprint.
+7. **Probe (CHG-003):** [probe.md](probe.md). Results go to `Report.probes`.
 8. **Score** base and head ([score.md](score.md)).
 9. **Verdict:** sort and number findings, apply `gate.fail_on`, `gate.only_new` (multiset) and the optional score limit.
-10. **Emit** canonical JSON with the report and decision hashes ([determinism.md](determinism.md#two-hashes)), render terminal and SARIF from that JSON only, exit 0, 1 or 2.
+10. **Emit** canonical JSON with the report and decision hashes, render terminal, SARIF and Markdown from that JSON only, exit 0, 1 or 2.
 
 ## Modules
-| Module | Responsibility | Depends on |
-| :--- | :--- | :--- |
-| `src/cli.ts` | Command tree, flags, exit codes | commander |
-| `src/config/` | Load, validate and hash `aicek.yml`; typed entries; derived protected set (base ∪ head); `resolved.ts` (`aicek config` output and `$GITHUB_OUTPUT` lines). `output.*` / `ci.*` feed renderers only (`src/report/`: terminal, markdown, sarif, `annotations.ts`), never the Report contract | yaml, zod |
-| `src/source/` | Refs, changed files, snapshot directories, tree hash, checked set | git via execa |
-| `src/facts/` | AST facts, condition normaliser, complexity | ts-morph |
-| `src/engine.ts` | Rule registry, pipeline steps 1–10, merge of findings / probes / notChecked from every stage. Slots: `DEFAULT_REGISTRY` (kinds `policy-delegation` CHG-002, `condition-clone` DUP-001, `ast-grep`, `dependency-cruiser`), `POLICY_STAGE` (dup/sites for the score, policy notChecked; `notChecked(config, facts, dir?)` takes the head directory for the CHG-002 guard limits), `PROBE_STAGE` (CHG-003). A planned rule without a kind goes to `notChecked`. `state` rules also run on base for `only_new` | picomatch |
-| `src/rules/own/` | CHG-002, DUP-001, TST-001, GATE-001, CHG-005 | facts |
-| `src/rules/conventions/` | `ast-grep.ts`, `dependency-cruiser.ts` (+ `common.ts`): run the pinned CLIs on the snapshot, map output to findings (fingerprint never has a line). A run that can't happen (missing or invalid rule file, tool failure, unparseable output) throws `NotCheckedError`; the engine records one `notChecked` entry for `conventions.<key>` and the verdict is unaffected. Later: jscpd, Stryker, styling linters | the tools' CLIs |
-| `src/probe/` | CHG-003 injection, isolated runs, matrix, minimal set | ts-morph, vitest |
-| `src/score.ts` | Coverage join, CRAP × dup × sites, base/head/delta | LCOV |
-| `src/report/` | Canonical JSON, hashes, terminal, SARIF, HTML | canonicalize, picocolors |
-| `src/patch/` | Selection, tasks, agent drivers, commit per fix, iterate; `previewFix` + `diff.ts` (the diff a deterministic fix would commit, nothing written) | Claude Code CLI / opencode |
-| `src/tui/` | `aicek ui`: Ink session (progress, findings, probe, not checked, score, fix preview). `screens.ts` builds styled lines from the view model (pure), `components.tsx` paints them, `app.tsx` holds state and keys, `index.tsx` is the entry. Verify, preview, apply and the editor arrive as injected `UiDeps` from `cli.ts`; it imports `src/ui/` only. Loaded with `await import()` from `cli.ts` and nowhere else (dependency-cruiser `verify-path-no-tui`, `tui-lazy-import-only`, `tui-no-llm-modules`), so `verify`, `patch` and CI never load React. JSX via `"jsx": "react-jsx"` in `tsconfig.json` | ink, react, `src/ui/` |
-| `src/reconfig/` | Miners, drafter, self-test, accept prompts | openai SDK, @inquirer/prompts |
+All paths under `aicek/src/`.
 
-Priorities and order are in [roadmap.md](roadmap.md).
+| Module | Responsibility |
+| :--- | :--- |
+| `cli.ts` | Command tree, flags, exit codes (commander) |
+| `config/` | Load, validate (`schema.ts`, zod 4), hash `aicek.yml`; derived protected set (base ∪ head); `resolved.ts` for `aicek config`. `output.*` / `ci.*` only feed renderers, never the Report |
+| `source/` | Refs, changed files, snapshots, tree hash, checked set (git via execa) |
+| `facts/` | AST facts, condition normaliser, complexity, per-snapshot facts cache |
+| `engine.ts` | Rule registry and the pipeline above; merges findings, probes and `notChecked` from every stage; reports stage progress and honours cancellation for `ui`. Kinds: `policy-delegation` (CHG-002), `condition-clone` (DUP-001), `ast-grep`, `dependency-cruiser`. A planned rule without a kind goes to `notChecked` |
+| `rules/own/` | CHG-002 (`delegation.ts`, `guard.ts`), DUP-001 (`condition-clone.ts`), DUP-002 (`drift.ts`), TST-001 (`test-tamper.ts`), TST-005 (`diff-coverage.ts`), TST-006 (`empty-test.ts`), GATE-001 (`gate.ts`, `config-diff.ts`), `fix.ts` (generated edits) |
+| `rules/conventions/` | `ast-grep.ts`, `dependency-cruiser.ts`: run the pinned CLIs on the snapshot, map output to findings. A run that can't happen (missing rule file, tool failure, unparseable output) becomes one `notChecked` entry and leaves the verdict alone |
+| `probe/` | CHG-003 injection, isolated runs, matrix, minimal set, DUP-002 witness tests |
+| `score/` | LCOV parsing, coverage runs and cache, CRAP × dup × sites, CHG-005, COV-001 |
+| `report/` | Canonical JSON, hashes, terminal, Markdown, SARIF, annotations |
+| `ui/` | View model and pretty / plain renderers shared by every command |
+| `tui/` | `aicek ui`: Ink session on the same view model. Loaded only by `await import()` from `cli.ts`, so `verify`, `patch` and CI never load React (dependency-cruiser rules `verify-path-no-tui`, `tui-lazy-import-only`, `tui-no-llm-modules`) |
+| `patch/` | Selection, tasks, agent drivers, commit per fix, fix preview |
+| `reconfig/` | Miners, drafters, self-tests, accept and dismiss |
+| `perturb/` | Variant repos for the reproducibility proof |
+| `skills/` | `aicek skills install/list` (lazy import, rule `skills-cli-only`) |
+
+`patch`, `reconfig` and the OpenAI client are kept out of the verify path by a dependency-cruiser rule (`verify-path-no-llm-modules`), which aicek also runs on its own repo.
 
 ## Contracts
-Frozen before parallel work starts; every workstream codes against them. The code is `aicek/src/types.ts` (with the config types in `aicek/src/config/schema.ts`), and this section mirrors it. Change both together.
-
-Conventions: paths are repo-relative with `/`; lines and columns are 1-based and come from AST nodes; arrays that reach the report are sorted byte-wise by their producer.
+Frozen before parallel work started; code against them. The code is `aicek/src/types.ts` (config types in `aicek/src/config/schema.ts`) and this section mirrors it; change both together. Conventions: paths are repo-relative with `/`; lines and columns are 1-based and come from AST nodes; arrays that reach the report are sorted byte-wise by their producer.
 
 ```ts
 type Severity = "blocker" | "high" | "medium" | "low" | "info";   // SEVERITY_ORDER, highest first
 type PolicyCheckCode = "CHG-002" | "DUP-001" | "DUP-002" | "CHG-003";
-const EXIT = { PASS: 0, FAIL: 1, ERROR: 2 } as const;
+const EXIT = { PASS: 0, FAIL: 1, ERROR: 2, CANCELLED: 130 } as const;   // 130: `ui` cancelled while verify ran
 
 // Source
 interface ChangedFile {
@@ -184,106 +189,56 @@ interface ScoreTerm {            // one scored head function; numbers rounded to
   sites: number;
   risk: number;                  // crap × (1 + dup) × sites
 }
+interface Score {
+  base: number; head: number; delta: number;   // base is one number (no baseTerms); head = round(Σ terms.risk), asserted in code
+  formula: string;
+  coverage: "measured" | "not-measured";       // not-measured: no metrics.coverage or --no-tests; every function counts cov = 100 %
+  terms: ScoreTerm[];            // head side, sorted by fn. `coverage` and `terms` are not part of decisionHash
+}
 interface Report {
   tool: { name: "aicek"; version: string; deps: Record<string, string> };   // deps: the analysers verify ran (ts-morph, typescript, dependency-cruiser, @ast-grep/cli, the repo's vitest)
   config: { path: string; hash: string; approved?: string };
   input: { mode: "diff" | "at" | "tree"; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base), never the refs as typed
   coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode runs coverage in both snapshots
   verdict: "PASS" | "FAIL";
-  score: { base: number; head: number; delta: number; formula: string; coverage: "measured" | "not-measured"; terms: ScoreTerm[] };   // not-measured: no metrics.coverage or --no-tests; every function counts cov = 100 % (score.md). `terms` = head side, sorted by fn, and round(Σ terms.risk) = head (asserted in code). base is a single number (no baseTerms). `coverage` and `terms` are not part of decisionHash (it covers verdict, base, head, delta, formula and findings)
+  score: Score;
   findings: Finding[];           // sorted severity → file → line → rule; index + 1 = finding number
   probes: ProbeResult[];         // printed even when there are no findings
   notChecked: NotChecked[];
-  decisionHash: string;          // see determinism.md; the report hash is sha256 of the file
+  decisionHash: string;          // determinism.md#two-hashes; the report hash is the sha256 of the file
 }
 ```
-The report records the tree hash, so `patch -nX` can refuse a stale report, and every tool version that ran.
-
-Shared helpers already in place: `ConfigError` / `ToolError` (exit 2), `canonicalJson` / `canonicalHash` / `writeCanonical` (RFC 8785 + sha256), `byteCompare` / `compareFindings`, `run()` (fixed env, local bins, refuses npx), `splitCommand()` (POSIX-style, no shell), `loadConfig()`, `usedByEntries()`, `policySeverity()`.
+The report records the tree hash (so `patch -nX` can refuse a stale report) and every tool version that ran.
 
 ## Dependencies
-Pin exact versions (no `^`), commit the lockfile, install with `npm ci`. `aicek/package.json` sets `"type": "module"` (execa is ESM-only).
-Versions checked on 2026-11-28; the compatibility notes were tested in a scratch install.
+Exact versions, no `^`; the lockfile is committed; install with `npm ci`; `"type": "module"` (execa is ESM-only). Node 24 in the image (`engines` `>=22`). Versions are those in `aicek/package.json`.
 
-| Package / tool | Version | Used for | Note |
+| Package | Version | Used for | Note |
 | :--- | :--- | :--- | :--- |
-| Node.js | 24 (in the image) | Runtime | |
-| typescript | **6.0.2** | Building the CLI | **Not 7.x.** TS 7.0 ships no JS compiler API; dependency-cruiser 18.9 lists TS 7.0 as unsupported (`>=2 <7 \|\| >=7.1`). 6.0.2 is the version ts-morph 28 bundles, so build, analysis and probe share one compiler |
-| tsx | 4.23.15 | Running TS in development | |
-| commander | 15.1.0 | Subcommands and flags | |
-| ts-morph | 28.0.0 | AST, symbols, positions; probe rewrites; in-memory diagnostics | |
-| yaml | 2.9.1 | Config parsing with source positions | |
-| zod | 4.6.7 | Config schema | Zod 4 API: `z.toJSONSchema()` built in; no `zod-to-json-schema`, no `_def` internals |
-| execa | 10.2.1 | Child processes with a fixed environment | ESM-only |
-| picomatch | 4.0.7 | Globs | |
-| canonicalize | 5.1.0 | RFC 8785 canonical JSON | |
-| picocolors | 1.1.1 | Terminal colours | |
-| ink | 8.0.0 | `aicek ui` | Needs React >= 19.3. A runtime dependency (the Docker image prunes devDependencies and `ui` must work in it). Imported only from `src/tui/` |
-| react | 19.3.1 | Ink's renderer | Runtime dependency, same reason |
-| ink-testing-library, @types/react | 4.0.0, 19.3.3 | Tests / types for `src/tui/` | Dev only. ink-testing-library 4.0.0 (2024) works with Ink 8 in our tests |
-| @types/sarif | 2.1.7 | SARIF 2.1.0 types | |
-| vitest, @vitest/coverage-v8 | 5.1.2 | Demo tests, requirement tests, LCOV; aicek's own tests | `poolOptions` is gone (the flag errors). Use `--pool=forks --maxWorkers=1 --no-file-parallelism`, JSON via `--outputFile` |
-| dependency-cruiser | 18.9.0 | ARC-001 / layers; `depcruise --config <rule> --output-type json <roots>` | A runtime dependency (not dev), so the Docker image keeps it after `npm prune --omit=dev`. Comments come from `summary.ruleSetUsed` |
-| @ast-grep/cli | 0.51.1 | `sg scan --rule <file> --json=stream` on the snapshot | Not `@ast-grep/napi`: napi takes only the inner matcher, not full rule files (`files`, `message`, `fix`). 0.51.1 because 0.51.2+ is under two weeks old |
-| jscpd | 5.4.3 | DUP-002 (later) | |
-| @stryker-mutator/core | 10.1.1 | TST-002 (later) | |
-| Claude Code CLI / opencode | — | `patch` agents | |
-| openai SDK | 7.65.0 | PERUN client for `reconfig` drafting | Bare model IDs (`gpt-oss-120b`) |
+| typescript | 6.0.2 | Build and analysis | **Not 7.x**: TS 7.0 has no JS compiler API and dependency-cruiser rejects it. 6.0.2 is the version ts-morph 28 bundles, so build, analysis and probe share one compiler |
+| ts-morph | 28.0.0 | AST, symbols, positions, probe rewrites | |
+| zod | 4.6.7 | Config schema | `z.toJSONSchema()` built in; no `_def` internals |
+| yaml | 2.9.1 | Config parsing with positions | |
+| commander, execa, picomatch, canonicalize, picocolors | 15.1.0, 10.2.1, 4.0.7, 5.1.0, 1.1.1 | CLI, child processes (fixed env), globs, RFC 8785 JSON, colours | |
+| ink, react | 8.0.0, 19.3.1 | `aicek ui` | Runtime dependencies (the image prunes devDependencies). Ink 8 needs React >= 19.3 |
+| dependency-cruiser | 18.9.0 | Layer and cycle rules | Runtime dependency; resolved from aicek's own `node_modules/.bin` |
+| @ast-grep/cli | 0.51.1 | Pattern conventions, `ast-grep scan` | Not `@ast-grep/napi` (it can't run rule files). 0.51.1 because 0.51.2+ was under two weeks old when pinned |
+| openai | 7.65.0 | PERUN client for `reconfig` drafting | Bare model IDs (`gpt-oss-120b`) |
+| vitest, @vitest/coverage-v8 | 5.1.2 | aicek's tests; the analysed repo's own vitest runs the probe and coverage | Vitest 5 has no `poolOptions`: use `--pool=forks --maxWorkers=1 --no-file-parallelism`, JSON via `--outputFile` |
+| tsx, @types/\*, ink-testing-library | see `package.json` | Development | |
+
+Not installed: jscpd, Stryker (planned rules only, [rules.md](rules.md#planned-not-implemented)). Claude Code CLI and opencode are external agents `patch` can call.
 
 ## Delivery: Docker and the demo repo
-The judges watch the demo; they don't run the tool. So the tool ships as **one Docker image**, and the demo shows it working in CI on a separate repo.
+The judges watch the demo; they don't run the tool. So the tool ships as one Docker image, and the demo shows it in CI on a separate repo.
 
-- **Image** `ghcr.io/tomashutnan/aicek:0.1.0`, built by this repo's `.github/workflows/image.yml` on a `v*` tag (the tag must equal `aicek/package.json` version; the run summary prints the pushed digest). Multi-stage `Dockerfile` at the repo root: `node:24-slim@sha256:873f586f…b34530` (Node 24.22.3), `npm ci` with install scripts on, `tsc`, `npm prune --omit=dev`, then a runtime stage with git, ca-certificates, `aicek/dist`, its `node_modules` and `aicek` on PATH. About 500 MB on disk, 120 MB compressed. The image digest is printed in every report.
-  - **No ENTRYPOINT**: GitHub `container:` jobs need a shell; call `aicek …` explicitly.
-  - **User** `node` (uid 1000) by default. The demo job sets `options: --user root`, since the runner's workspace mounts are not writable by uid 1000.
-  - `git config --system safe.directory '*'`, because CI checkouts are owned by another uid.
-  - `scripts/demo-local.sh` builds the image and runs the gate steps (clone, `npm ci`, `aicek`) per demo branch locally.
-- **npm tarball** `ai-cek-<version>.tgz` (package `ai-cek`; the command stays `aicek`; `aicek` on npm is an unrelated project, and nothing is published to npm). `.github/workflows/release.yml` runs on the same `v*` tag, separate from `image.yml`: `npm ci`, `npm run build`, `npm pack` in `aicek/`, checks that the tarball version equals the tag and that it holds `dist/cli.js` and `bin/aicek` but no `src/` or `test/`, then `gh release create` with the tarball (rerun: `gh release upload --clobber`). Only that job has `contents: write`. `package.json` `files` is `bin`, `dist` (with `dist/bundled-skills`, no source maps). The report's `tool.name` stays `aicek`; the package name is read nowhere. Install: `npm i -D https://github.com/TomasHutnan/telit-4-ae/releases/download/v<version>/ai-cek-<version>.tgz`, or `npx --package <url> aicek …`. The analysers resolve through npm's hoisting (the `.bin` of the analysed repo's `node_modules`), tested by `npx aicek verify` on the generated demo.
-- **Demo repo** `aicek-demo` (public, separate). It is **generated** from `demo/` in this repo by `scripts/make-demo-repo.sh`: a `main` commit with the base app, branches `patch-a`, `patch-b`, `patch-c`, `edit-config`, `tests-weakened`, `guard-bypass` and `architecture-drift` from the patch files, and a PR for each. The generated `main` also gets `ai-cek` as a devDependency (the release URL above, or `--local-tarball <file>` before a release exists; `--skip-lock` is for tests), the scripts `gate` and `gate:ui`, a regenerated lockfile and `demo/README.md` (rows for branches whose patch exists). None of these are in `source`, so no verdict changes (all 7 branches rechecked against the goldens' scores). `demo/base` itself never depends on aicek: aicek's tests link its `node_modules`. Rerunning the script resets the demo before every rehearsal.
-- **Its workflow** (`.github/workflows/aicek.yml`) runs in the image, pinned by digest:
-  ```yaml
-  jobs:
-    gate:
-      runs-on: ubuntu-latest
-      container:
-        image: ghcr.io/tomashutnan/aicek@sha256:…
-        options: --user root
-      steps:
-        - uses: actions/checkout@<sha>
-          with: { fetch-depth: 0 }
-        - run: npm ci                       # network here, never inside verify
-        - run: aicek verify origin/${{ github.base_ref }}..HEAD ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') && '--approve-head' || '' }}
-        - uses: github/codeql-action/upload-sarif@<sha>
-          if: always()
-          with: { sarif_file: .aicek/report.sarif }
-  ```
-  `--approve-head` is shorthand for `--approve <head config hash>`, set only when a reviewer added the label.
-- **On stage:** PR A shows a green check; PR B a red check with inline annotations at `src/api.ts` and `src/batch.ts`; PR `edit-config` is held by GATE-001 until the label is added. Local and CI runs print the same decision hash.
-
-## Repository layout
-```
-aicek/
-  package.json  package-lock.json  tsconfig.json
-  bin/aicek                  # entrypoint: exec node "$(dirname "$0")/../dist/cli.js" "$@"
-  src/
-    cli.ts
-    config/  load.ts schema.ts hash.ts protected.ts
-    source/  git.ts snapshot.ts checked.ts
-    facts/   extract.ts conditions.ts complexity.ts
-    engine.ts
-    rules/own/       delegation.ts condition-clone.ts test-tamper.ts gate.ts crap.ts
-    rules/conventions/  dependency-cruiser.ts ast-grep.ts common.ts
-    probe/   inject.ts run.ts matrix.ts
-    score.ts
-    report/  canonical.ts assemble.ts write.ts terminal.ts sarif.ts html.ts
-    patch/   select.ts task.ts agents/{claude,opencode}.ts loop.ts
-    reconfig/ mine.ts draft.ts selftest.ts review.ts
-  test/                      # unit tests + golden reports for the demo
-demo/                        # source of the aicek-demo repo
-  base/                      # main: src/orders/policy.ts, src/portal.ts, tests, aicek.yml
-  patches/A.diff  B.diff  edit-config.diff
-  workflow.yml
-scripts/make-demo-repo.sh
-Dockerfile
-.github/workflows/image.yml  # builds and pushes the image
-```
+- **Image** `ghcr.io/tomashutnan/aicek:<version>`, built by `.github/workflows/image.yml` on a `v*` tag (the tag must equal `aicek/package.json` version; the run summary prints the digest). Multi-stage root `Dockerfile` on a digest-pinned `node:24-slim`: `npm ci`, build, `npm prune --omit=dev`, runtime with git. The demo workflow pins the image by digest (currently v0.2.1).
+  - No `ENTRYPOINT` (GitHub `container:` jobs need a shell): call `aicek …`. Default user `node`; the demo job uses `--user root` because the runner's mounts aren't writable by uid 1000. `git safe.directory '*'` is set in the image.
+  - `scripts/demo-local.sh` builds the image and runs the CI steps per demo branch locally.
+- **Tarball** `ai-cek-<version>.tgz` (package `ai-cek`, command `aicek`; the name `aicek` on npm belongs to another project and nothing is published to npm). `.github/workflows/release.yml` packs it on the same tag, checks the version and contents (`dist/cli.js`, `bin/aicek`, no `src/` or `test/`), and attaches it to the GitHub Release. Install: `npm i -D https://github.com/TomasHutnan/telit-4-ae/releases/download/v<version>/ai-cek-<version>.tgz`.
+- **Demo repo** `aicek-demo` is generated from `demo/` by `scripts/make-demo-repo.sh`: a `main` commit with the base app, the branches of the [demo table](roadmap.md#demo-setup) with a PR each, `ai-cek` as a devDependency (`--local-tarball <file>` before a release exists, `--skip-lock` for tests), `gate` and `gate:ui` scripts and `demo/README.md`. Rerunning resets the demo.
+- **Its workflow** (`demo/workflow.yml`, installed as `.github/workflows/aicek.yml`), three jobs:
+  - `gate`: in the image; `npm ci`; `aicek config --from origin/<base> --github-output` (so `ci.*` come from the base branch and a PR cannot switch off its own comment); `aicek verify origin/<base>..HEAD --format …`, with `--approve-head` only in the run triggered by a human adding the `aicek-approved` label; SARIF upload; `report.md` as an artifact.
+  - `comment`: no PR code runs here; the ai-cek GitHub App edits or creates the one sticky comment (marker `<!-- aicek-report -->`).
+  - `reset-approval`: removes the label after new commits, a reopen or a base change, so an approval covers exactly the head a human reviewed.
+- **On stage:** PR A green; PR B red with annotations at `src/api.ts` and `src/batch.ts`; `edit-config` held by GATE-001 until the label. Local and CI runs print the same decision hash.

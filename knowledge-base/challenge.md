@@ -45,7 +45,7 @@ Suggested experiment:
 Other angles: how traceable a rule is from each entry point, and which small behaviour changes the tests would miss. SonarQube (duplication, coverage) is fine as a *baseline*; show what we add on top.
 
 ## Data
-None provided. Real AI patches that pass the tests on large repos: SWE-bench agent predictions; large agent PRs: AIDev. A degrading commit history we generate ourselves. Our demo setup is in [roadmap.md](roadmap.md#demo-setup).
+None provided. We hand-write the demo patches ([roadmap.md](roadmap.md#demo-setup)).
 
 ## Clarified by organizers
 **General:**
@@ -54,7 +54,7 @@ None provided. Real AI patches that pass the tests on large repos: SWE-bench age
 - **Score + fix loop (later consultation):**
   - The tool outputs a **score** that combines metrics with a mathematical function. Judges named a "krab/crab" metric as inspiration; probably **CRAP**, see [score.md](score.md).
   - It also outputs issues listed by severity, with blockers.
-  - The developer either fixes the issues by hand or runs a **`fix`** command that spawns agents to fix them, or **`loop`**, which repeats fix + check until the result is satisfactory.
+  - The developer either fixes the issues by hand or runs a **`fix`** command that spawns agents to fix them, or **`loop`**, which repeats fix + check until the result is satisfactory. We ship both as `aicek patch` (`--max-iter N` for the loop, [cli.md](cli.md#patch)).
   - The developer opens a PR only once the result is satisfactory. **CI just reruns `check` and confirms.**
 - They value **deterministic** assessment, **extensible** code, and **large repos and large changes**.
 - **Delivery:** a CLI that runs on pull requests. The **code** must be deterministic, not an AI's answer.
@@ -63,7 +63,6 @@ None provided. Real AI patches that pass the tests on large repos: SWE-bench age
 - The **project owner defines good practices and "hygiene"** that keep the code extensible over years.
 - Same diff 10× → same findings and error codes.
 - Goal: replace human review so code gets produced faster.
-- Research to explore: [research.md](research.md) (prior art) and [rules.md](rules.md) (our rule catalog).
 
 **Judge statement:**
 - They want a **gate**: PASS/FAIL plus the violated rule. A failed gate blocks the merge even when tests pass.
@@ -100,8 +99,10 @@ None provided. Real AI patches that pass the tests on large repos: SWE-bench age
   - Code and tests may change in the same PR.
   - If a PR changes **the gate's own rules**, flag that explicitly for review.
 
-## Open questions
-- Must the demo code really be AI-generated, with saved prompts?
-- Language: the owner's examples use TypeScript (`api.ts`). Is Python fine for the demo?
-- Which metric did the judges mean by "krab" (CRAP, 2007, or Halstead/McCabe from the 1970s)?
-- On an existing repo, may old violations be put on a baseline, so that only new ones block (a ratchet)?
+## Open questions and how we answered them
+| Question | Our answer |
+| :--- | :--- |
+| Must the demo patches be AI-generated, with saved prompts? | Unanswered. Ours are hand-written ([roadmap.md](roadmap.md#demo-setup)); we can regenerate them with saved prompts if asked |
+| Is Python fine for the demo? | Unanswered. We use TypeScript, like the owner's `api.ts` example |
+| Which metric is "krab"? | Unanswered. We read it as **CRAP** and explain why in [score.md](score.md) |
+| May old violations go on a baseline so only new ones block? | We did it without asking: `gate.only_new` compares fingerprints against the base snapshot ([config-format.md](config-format.md#gate)) |
