@@ -24,6 +24,7 @@ The judges only watch the demo: it runs in CI on a separate `aicek-demo` repo ge
 - **One branch per feature,** each in its own git worktree under `.worktrees/<name>` (git-ignored): `git worktree add .worktrees/<name> -b feat/<name>`.
 - **Coding subagents run on Sonnet** (`model: "sonnet"`), to save tokens (the user's decision). The orchestrating session may use Opus; small fixes it does itself.
 - **Claude agents write the code. Gemini only reviews** (the user's decision; headless Gemini can't edit files without `--dangerously-skip-permissions`, which is not allowed here).
+- **Tests run in CI:** `.github/workflows/test.yml` runs typecheck, `lint:arch`, build and the full vitest suite on every PR. Locally, run only the tests related to your change; merge only when both the `test` and the `aicek` checks are green.
 - **Merge only after the review passes:** Gemini reviews each branch read-only (`agy_ask`, model `gemini-4-hydrogen-medium`, `add_dir` = the worktree, prompt "Read-only… review `git diff main...feat/<name>`… output `file:line — issue` or `LGTM`"). Verify each finding, fix the real ones on the branch, then `git merge --no-ff`. Run `git status` in the worktree afterwards to confirm Gemini changed nothing.
 - **Harder design questions** go to Gemini as a second opinion (one sharp question), and the answer is verified before use.
 - **Commits:** frequent, short, concise messages. **No attribution trailers** (no Co-Authored-By), **no signing**. Signing is disabled in this repo's local git config (`commit.gpgsign=false`).
