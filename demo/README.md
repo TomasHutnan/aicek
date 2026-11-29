@@ -21,8 +21,8 @@ Needs Node 22 or later and git.
 ```bash
 git clone https://github.com/TomasHutnan/aicek-demo && cd aicek-demo
 npm ci
-npx aicek verify main..patch-b     # score 36, exit 1, with evidence and the owner's table
-npx aicek ui main..patch-b         # the same in an interactive terminal view
+npm run aicek -- verify main..patch-b     # score 36, exit 1, with evidence and the owner's table
+npm run aicek -- ui main..patch-b         # the same in an interactive terminal view
 ```
 
 `npm ci` installs aicek {{VERSION}} (package `ai-cek`, from the release tarball) next to Vitest and TypeScript.
@@ -32,7 +32,7 @@ pinned Docker image `ghcr.io/tomashutnan/aicek`, not from this install.
 
 ## The pull requests
 
-Each row is a branch you can verify with `npx aicek verify main..<branch>`. Scores are change-risk before to after.
+Each row is a branch you can verify with `npm run aicek -- verify main..<branch>`. Scores are change-risk before to after.
 
 | Branch | Story | Tests | Expected | Look at |
 | :--- | :--- | :--- | :--- | :--- |
@@ -54,17 +54,17 @@ needed): it swaps the inlined condition for `canDispatch`, commits, and verifies
 
 ```bash
 git switch -c scratch patch-b
-npx aicek verify main..HEAD        # blocked: 2 findings
-npx aicek patch -B --dry-run       # shows the edits, changes nothing
-npx aicek patch -B                 # applies and commits them, then reruns verify: PASS
+npm run aicek -- verify main..HEAD        # blocked: 2 findings
+npm run aicek -- patch -B --dry-run       # shows the edits, changes nothing
+npm run aicek -- patch -B                 # applies and commits them, then reruns verify: PASS
 git switch main && git branch -D scratch   # reset
 ```
 
 For findings without a generated fix, `patch` hands the task to a coding agent (`--agent claude|opencode`).
-You can also edit a handler by hand and run `npx aicek verify main..HEAD` again.
+You can also edit a handler by hand and run `npm run aicek -- verify main..HEAD` again.
 
 ## Where to go next
 
 - The tool, its docs and the commands: https://github.com/TomasHutnan/telit-4-ae
 - This repo's rules: `aicek.yml`, `rules/`, `.dependency-cruiser.cjs`.
-- Agent skills for your own coding agent: `npx aicek skills install`.
+- Agent skills for your own coding agent: `npm run aicek -- skills install`.
