@@ -73,6 +73,13 @@ describe("false-equivalence regressions", () => {
     expect(c("passedInLoop", 1).atoms[0]).toMatch(/^\$\d+$/);
   });
 
+  it("r2.1d refuses an alias used in a closure, a for initializer or through a chain when a call may mutate first", () => {
+    const opaque = /^\$\d+$/;
+    expect(c("closureUse.fn", 0).atoms[0]).toMatch(opaque);
+    expect(c("forInitializer", 1).atoms[0]).toMatch(opaque);
+    expect(c("chainedAlias", 0).atoms[0]).toMatch(opaque);
+  });
+
   it("r2.2 treats `this` as a binding root", () => {
     expect(c("Holder.viaThis").atoms[0]).toMatch(/^\$\d+$/);
     expect(c("Holder.viaThisCall").atoms[0]).toMatch(/^\$\d+$/);

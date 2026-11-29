@@ -100,6 +100,31 @@ export function passedInLoop(o: Order, n: number): string {
   return "ok";
 }
 declare function fail(o: Order): string;
+// A use inside a closure runs when the closure is called, not where it is written.
+export function closureUse(o: Order): string {
+  const blocked = !o.ready || o.hold;
+  const fn = (): string => {
+    if (blocked) return "no";
+    return "ok";
+  };
+  mutate(o);
+  return fn();
+}
+// A `for` initializer runs once; the incrementor runs before the condition is re-tested.
+export function forInitializer(o: Order): string {
+  for (const blocked = !o.ready || o.hold; blocked; mutate(o)) {
+    return "no";
+  }
+  return "ok";
+}
+// A chain of aliases: the outermost use is the one that counts.
+export function chainedAlias(o: Order): string {
+  const a = !o.ready || o.hold;
+  const b = a;
+  mutate(o);
+  if (b) return "no";
+  return "ok";
+}
 export class Holder {
   constructor(public order: Order) {}
   reset(): void {
