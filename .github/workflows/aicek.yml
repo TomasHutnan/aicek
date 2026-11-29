@@ -1,7 +1,7 @@
 # aicek gating its own development (dogfooding): every PR to this repo is checked against the root aicek.yml.
 # Same job layout as demo/workflow.yml; differences: no npm ci and `--no-tests` (aicek's own suite takes minutes
 # and needs no coverage here: the conventions, GATE-001 and TST-001 are what we want on every PR).
-# Image pinned by digest (v0.2.0). To update: push a new v* tag and copy the digest from the image run summary.
+# Image pinned by digest (v0.2.1). To update: push a new v* tag and copy the digest from the image run summary.
 #   GHCR owner: tomashutnan (GitHub user TomasHutnan; GHCR names are lowercase)
 # The image defaults to the non-root `node` user; the runner's workspace and _temp mounts are not
 # writable by it, so the job runs as root (git safe.directory '*' is set in the image).
@@ -18,7 +18,7 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/tomashutnan/aicek@sha256:76f1df0784a6c474a85b340211ac469deef2ca9186e5e0c89059aff61fa30e6e   # v0.2.0
+      image: ghcr.io/tomashutnan/aicek@sha256:2a124d507d09c2dcff2a2e6bbd94ca5fefe613a3b4b69bda09e6ca050b8958a1   # v0.2.1
       options: --user root
     # The comment job decides from these; it never runs aicek or PR code.
     outputs:
