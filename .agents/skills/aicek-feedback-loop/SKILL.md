@@ -16,6 +16,8 @@ aicek is a deterministic gate: same code and config, same verdict, no LLM. Tests
 4. If a finding has `edits` in `.aicek/report.json`, apply it deterministically: `aicek patch -n1 --agent none` (needs a clean tree, the same HEAD as the last verify, commits one fix per finding). Preview first with `aicek patch -n1 --agent none --dry-run`. `aicek patch -B --agent none` fixes every blocker that has edits.
 5. Commit, rerun step 1. Stop at PASS, or when only findings you must not fix remain (below).
 
+The same gate is also available as MCP tools (`verify`, `explain`, `config`) when the repo registers `aicek mcp`; the result equals `aicek verify` (same report hash).
+
 ## Fix the cause
 - A handler reimplements a policy (`CHG-002`, `DUP-001`, `DUP-002`): replace the inline condition with a call to the policy function named in the finding (`subject`), using its verdict as the guard. Never copy its condition, never "fix" a drifted copy by editing the copy to match. Add the import if missing.
 - `CHG-002` "ignores the result" / "runs before the check": keep the call, make its result decide, and move work on the subject after it.
