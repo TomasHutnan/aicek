@@ -82,7 +82,28 @@ export const reportSchema = z.strictObject({
   }),
   coverage: z.strictObject({ base: lcov.optional(), head: lcov }),
   verdict: z.enum(["PASS", "FAIL"]),
-  score: z.strictObject({ base: z.number(), head: z.number(), delta: z.number(), formula: z.string(), coverage: z.enum(["measured", "not-measured"]) }),
+  score: z.strictObject({
+    base: z.number(),
+    head: z.number(),
+    delta: z.number(),
+    formula: z.string(),
+    coverage: z.enum(["measured", "not-measured"]),
+    terms: z.array(
+      z.strictObject({
+        fn: z.string(),
+        file: z.string(),
+        line: z.number().int().positive(),
+        symbol: z.string(),
+        complexity: z.number().int().positive(),
+        coverage: z.number().min(0).max(100).nullable(),
+        crap: z.number(),
+        dup: z.union([z.literal(0), z.literal(1)]),
+        copies: z.string().optional(),
+        sites: z.number().int().positive(),
+        risk: z.number(),
+      }),
+    ),
+  }),
   findings: z.array(finding),
   probes: z.array(probeResult),
   notChecked: z.array(z.strictObject({ site: z.string(), reason: z.string() })),
@@ -235,6 +256,9 @@ export function checkConsistency(r: Report, opts: ConsistencyOptions): string[] 
   if ((r.verdict === "FAIL") !== failing) out.push(`verdict ${r.verdict} contradicts findings at/above ${opts.failOn}`);
 
   if (r.score.delta !== r.score.head - r.score.base) out.push("score.delta != head - base");
+  const termSum = Math.round(r.score.terms.reduce((a, t) => a + t.risk, 0) * 1e4) / 1e4;
+  if (termSum !== r.score.head) out.push(`score.terms sum to ${termSum}, head is ${r.score.head}`);
+  if (r.score.terms.some((t, i, ts) => i > 0 && byteCompare(ts[i - 1]!.fn, t.fn) >= 0)) out.push("score.terms not sorted by fn");
 
   // Probes.
   for (let i = 1; i < r.probes.length; i++) {

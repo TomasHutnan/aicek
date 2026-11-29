@@ -3,5 +3,8 @@
 [1mProbe[22m [36mcanDispatch[39m[2m one edit at [22m[4msrc/orders/policy.ts:3[24m[2m · 1 site needed[22m
 [2m└[22m [32m✓[39m [32mportal[39m   [32m✓[39m [32mapi[39m   [32m✓[39m [32mbatch[39m
 
-[2mscore   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)[22m
+[1mScore[22m [1m4[22m [2m(+4 from 0)[22m  [2mΣ CRAP × (1 + copy) × sites[22m
+[2m│[22m [36mapiDispatch[39m    [1m2[22m [2m=[22m CRAP 2   [4msrc/api.ts:5[24m
+[2m└[22m [36mbatchDispatch[39m  [1m2[22m [2m=[22m CRAP 2   [4msrc/batch.ts:5[24m
+
 [2mreport  .aicek/report.json · sha256 0180… · decision 918b…[22m

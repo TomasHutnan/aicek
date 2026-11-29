@@ -53,7 +53,10 @@ function fmtDelta(n: number): string {
   return n >= 0 ? `+${fmtNum(n)}` : fmtNum(n);
 }
 
-const FORMULAS: Record<string, string> = { crap_dup_sites: "Σ CRAP(m) × (1 + dup(m)) × sites(m)" };
+const FORMULAS: Record<string, string> = { crap_dup_sites: "Σ CRAP × (1 + copy) × sites" };
+
+export const MD_MAX_TERMS = 10;          // score breakdown rows; the rest is "+N more in report.json"
+const MD_PLAIN_COLLAPSE = 5;             // more functions without copies than this → one summary row
 
 function rerunCommand(r: Report): string {
   switch (r.input.mode) {
@@ -85,6 +88,27 @@ function findingTable(r: Report, max: number): string[] {
   });
   const more = r.findings.length - shown.length;
   if (more > 0) out.push("", `+${more} more in report.json`);
+  return out;
+}
+
+/** Collapsed score breakdown: one row per scored head function, riskiest first. */
+function scoreSection(r: Report): string[] {
+  const terms = r.score.terms;
+  if (terms.length === 0) return [];
+  const noCopy = terms.filter((t) => t.dup === 0 && t.sites === 1);
+  const collapse = noCopy.length > MD_PLAIN_COLLAPSE;
+  const listed = (collapse ? terms.filter((t) => !(t.dup === 0 && t.sites === 1)) : [...terms]).sort((a, b) => b.risk - a.risk || (a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0));
+  const shown = listed.slice(0, MD_MAX_TERMS);
+  const out = ["<details>", "<summary>Score breakdown</summary>", "", "| Function | Location | CRAP | Copy | Sites | Risk |", "| :-- | :-- | --: | :-- | --: | --: |"];
+  for (const t of shown) {
+    out.push(`| ${code(t.symbol)} | ${code(`${t.file}:${t.line}`)} | ${t.crap} | ${t.dup === 1 ? (t.copies !== undefined ? code(t.copies) : "yes") : "–"} | ${t.sites} | ${t.risk} |`);
+  }
+  if (collapse) {
+    const sum = Math.round(noCopy.reduce((a, t) => a + t.risk, 0) * 1e4) / 1e4;
+    out.push(`| ${noCopy.length} functions without copies | | | – | | ${sum} |`);
+  }
+  if (listed.length > shown.length) out.push("", `+${listed.length - shown.length} more in report.json`);
+  out.push("", "</details>");
   return out;
 }
 
@@ -183,6 +207,9 @@ function renderMarkdownUncapped(r: Report, opts: MarkdownOptions): string {
   } else {
     lines.push("No findings.", "");
   }
+
+  const breakdown = scoreSection(r);
+  if (breakdown.length > 0) lines.push(...breakdown, "");
 
   if (opts.ownerTable !== false) for (const p of r.probes) lines.push(...probeSection(p), "");
 

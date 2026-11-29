@@ -21,13 +21,15 @@ risk(m) = CRAP(m) × (1 + dup(m)) × sites(m)
   sites(m) = edit sites of the policy m copies (policy + copies); 1 when m copies nothing
              A drifted copy (DUP-002) is a copy too: it must be updated on every policy change, so it counts as a site.
              Re-tests of one decision in an if / else-if or ternary chain count once.
-score    = Σ risk(m) over the scored functions  +  w_entropy × Δ approach entropy
+score    = Σ risk(m) over the scored functions
 ```
+Candidate extension, **not implemented**: `+ w_entropy × Δ approach entropy` (see candidate metrics below). `w_entropy` exists in the config but is ignored and never shown in the score.
+
 **Scored functions** (the same rule for base and head, so base → head is a fair comparison):
 - **Diff mode** (`verify a..b`): functions added or changed in the diff. A function that exists only on one side counts as 0 on the other.
 - **Full scan** (`verify at`, `verify`): every function in `source`. The demo always uses diff mode, so the numbers on stage come from one rule.
 
-The formula name and weights live in `aicek.yml` and are printed in every report.
+The formula name lives in `aicek.yml` and is printed in every report, with the per-function breakdown (see Resolved in the implementation).
 
 **On the demo** ([roadmap.md](roadmap.md#demo-setup)): base has `canDispatch` and the portal; the patches add `apiDispatch` and `batchDispatch`, both with full coverage.
 | | Handler body (each of the two) | comp | CRAP | dup | sites | risk per handler | score (base → head) |
@@ -44,9 +46,12 @@ The formula name and weights live in `aicek.yml` and are printed in every report
 - **Where coverage runs:** in a throwaway copy `$TMPDIR/aicek/<treeHash>/coverage-<side>-<random>` of the snapshot (shared snapshots stay pristine), deleted afterwards. A committed LCOV at the configured path is removed from the copy first. Command failure, timeout or missing/empty LCOV → `lcovHash: null` and a note, never a crash. For vitest, the command itself should pass `--pool=forks --maxWorkers=1 --no-file-parallelism`.
 - **LCOV hash** = sha256 over the canonical *parsed* LCOV (repo-relative paths, records sorted, TN/summary lines dropped), so the temp directory and record order don't change it.
 - **Diff-mode domain:** only functions in files of the diff; changed = new, deleted (scored on base only) or `bodyHash` differs. A renamed file maps `old#f` to `new#f`, so a pure rename scores 0.
-- **Rounding:** base and head rounded to 4 decimals, `delta = round(head − base)`; sums run in function-id order.
+- **Rounding:** base and head are sums of 4-decimal risks, `delta = round(head − base)`; sums run in function-id order.
 - **CHG-005** fires when CRAP, rounded to 4 decimals as printed, is > `crap.max` (equal does not), on scored head functions, at the function's name line. Fingerprint = rule + function id + bodyHash.
-- **Entropy term:** not computed yet, so it is 0 whatever `w_entropy` says.
+- **Entropy term:** not implemented; `w_entropy` is accepted in the config but has no effect, and the score formula shown everywhere is `Σ CRAP × (1 + copy) × sites`.
+- **Breakdown (`report.score.terms`):** one term per scored **head** function, sorted by function id: `fn`, `file`, `line` (name line, AST), `symbol`, `complexity`, `coverage` (0–100, `null` when not measured), `crap`, `dup`, `copies` (policy name, only when dup = 1; with several policies the one that gives the function its sites, ties in config order), `sites`, `risk`; all rounded to 4 decimals. `head` is the rounded sum of the rounded term risks, so the terms add up to `head` exactly (the engine throws otherwise). The base side is a single number (`base`), no `baseTerms`. The terms are explanation only: they are not in `decisionHash`. Demo: patch A 4 = 2 + 2, patch B 36 = 18 + 18, patch C 10 = 8 + 2.
+- **How the breakdown is shown** (terminal and `report.md`; the report keeps all terms): rows sorted by risk descending (ties by function id), at most 10, then `+N more in report.json`. When more than 5 functions have no copy (dup 0, sites 1: risk = CRAP) they are not listed but summed in one line (`+ 7 functions without copies: 23`). Pretty: `Score 36 (+36 from 0)  Σ CRAP × (1 + copy) × sites` and one row per function (`apiDispatch  18 = CRAP 3 × 2 (copies canDispatch) × 3 sites   src/api.ts:4`; `2` is the factor 1 + dup). Plain: `SCORE 36 base=0 delta=+36 formula=sum(CRAP*(1+dup)*sites)` and one `  term: …` line per row. Markdown: a collapsed `Score breakdown` table (Function, Location, CRAP, Copy, Sites, Risk). Text from the repo (names, paths, policy names) goes through the terminal sanitiser or Markdown escaping.
+- **Rounding detail:** `head` and `base` are the sum of per-function risks each rounded to 4 decimals (not the rounded sum of raw risks); identical for integers.
 
 ## Candidate metrics (beyond the MVP formula)
 All computed as a delta per PR. A metric becomes a gate rule through a threshold or "must not increase".

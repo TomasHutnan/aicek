@@ -68,6 +68,7 @@ function stages(branch: string): Partial<Stages> {
     registry,
     policy: {
       dupSites: (_cfg, facts) => new Map([...copies].filter(([id]) => facts.functions.some((fn) => fn.id === id))),
+      dupPolicies: (_cfg, facts) => new Map([...copies.keys()].filter((id) => facts.functions.some((fn) => fn.id === id)).map((id) => [id, "canDispatch"])),
       notChecked: () => [],
     },
     probe,

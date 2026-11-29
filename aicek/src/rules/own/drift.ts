@@ -444,6 +444,26 @@ export function dupSitesWithDrift(config: AicekConfig, facts: Facts, dir?: strin
   return out;
 }
 
+/**
+ * FunctionFact id → name of the policy whose copy the function holds, for the score breakdown: the policy
+ * that gives the function its sites in `dupSitesWithDrift` (the one with the most sites; ties: the first in config order).
+ */
+export function dupPolicyWithDrift(config: AicekConfig, facts: Facts, dir?: string): Map<string, string> {
+  const best = new Map<string, { sites: number; policy: string }>();
+  const offer = (fn: string | null | undefined, sites: number, policy: string): void => {
+    if (fn === null || fn === undefined) return;
+    const cur = best.get(fn);
+    if (cur === undefined || sites > cur.sites) best.set(fn, { sites, policy });
+  };
+  for (const p of allPolicySites(config, facts)) {
+    const drift = driftOutcomes(p, config, facts, dir);
+    const sites = drift.length > 0 ? Math.max(p.editSites, editSitesWithDrift(p, config, facts, dir)) : p.editSites;
+    for (const s of p.copies) offer(s.cond.inFunction, sites, p.policy);
+    for (const o of drift) offer(o.finding.symbol, sites, p.policy);
+  }
+  return new Map([...best].map(([fn, v]) => [fn, v.policy]));
+}
+
 export const driftRule: RuleKind<PolicyRuleConfig> = {
   kind: "drift",
   version: "1",

@@ -168,7 +168,11 @@
     "coverage": "measured",
     "delta": 10,
     "formula": "crap_dup_sites",
-    "head": 10
+    "head": 10,
+    "terms": [
+      { "complexity": 2, "copies": "canDispatch", "coverage": 100, "crap": 2, "dup": 1, "file": "src/api.ts", "fn": "src/api.ts#apiDispatch", "line": 4, "risk": 8, "sites": 2, "symbol": "apiDispatch" },
+      { "complexity": 2, "coverage": 100, "crap": 2, "dup": 0, "file": "src/batch.ts", "fn": "src/batch.ts#batchDispatch", "line": 5, "risk": 2, "sites": 1, "symbol": "batchDispatch" }
+    ]
   },
   "tool": {
     "deps": {
