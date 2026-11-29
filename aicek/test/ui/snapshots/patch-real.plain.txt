@@ -1,0 +1,5 @@
+fixed   #1 CHG-002 src/api.ts:5 (fp 235dabcd)  4caa379 (edits)
+fixed   #2 CHG-002 src/batch.ts:5 (fp 9f01c2de)  b81d0e9 (edits)
+skip    #3 GATE-001 aicek.yml:1 (fp 00aa11bb): owner decision
+reject  #4 DUP-002 src/x.ts:9 (fp 11223344): agent touched protected file(s): tests/a.test.ts
+verify  PASS  score 4  0 selected finding(s) remain

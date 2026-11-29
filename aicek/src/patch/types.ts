@@ -44,3 +44,48 @@ export interface PatchLog {
   iterations: PatchLogIteration[];
   result?: { verdict: "PASS" | "FAIL"; scoreBefore: number; scoreAfter: number; resolved: string[]; remaining: string[] };
 }
+
+/** What the terminal shows for one finding of one pass; `plain` is the stable plain-mode text, the rest feeds the pretty view. */
+export interface PatchEntry {
+  iter: number;
+  n: number;
+  rule: string;
+  file: string;
+  line: number;
+  symbol?: string;
+  fp: string;                     // 8 hex
+  /** fixed: committed; skip / reject: not applied; edits / task: dry run. */
+  action: "fixed" | "skip" | "reject" | "edits" | "task";
+  method?: PatchMethod;
+  commit?: string;                // full sha
+  message?: string;               // the commit message
+  reason?: string;                // full reason (skip / reject)
+  plainReason?: string;           // short reason of the plain line
+  edits?: { file: string; line: number; column: number; endLine: number; endColumn: number; replacement: string }[];
+  diff?: { file: string; diff: { kind: "hunk" | "ctx" | "add" | "del"; text: string }[] }[];
+  agent?: string;
+  prompt?: string;
+  /** No plain line (an already-applied fix prints nothing in plain mode). */
+  quiet?: boolean;
+}
+
+export interface PatchRerun {
+  iter: number;
+  verdict: "PASS" | "FAIL";
+  score: number;
+  remaining: number;              // selected findings still reported
+  selected: number;
+}
+
+export interface PatchView {
+  dryRun: boolean;
+  nothingSelected: boolean;
+  entries: PatchEntry[];
+  reruns: PatchRerun[];
+  /** The verdict of the last report (the stored one when nothing was rerun). */
+  verdict: "PASS" | "FAIL";
+  scoreBefore: number;
+  scoreAfter: number;
+  /** The command that applies a dry run for real. */
+  applyCommand?: string;
+}

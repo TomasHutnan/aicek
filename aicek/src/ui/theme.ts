@@ -1,5 +1,6 @@
 /** Tone → picocolors style. The only place that knows colours (16-colour palette). */
 import pc from "picocolors";
+import { sanitize } from "./sanitize.js";
 
 export type Tone = "danger" | "warn" | "ok" | "info" | "code" | "path" | "muted" | "accent" | "badgeFail" | "badgePass";
 
@@ -30,7 +31,8 @@ export function makePainter(color: boolean): Painter {
     badgePass: (s) => c.bold(c.black(c.bgGreen(s))),
   };
   return (span) => {
-    let s = span.text;
+    // Every span passes the sanitiser here, so no renderer can emit a control character from repo text.
+    let s = sanitize(span.text);
     if (s === "") return s;
     if (span.tone) s = tones[span.tone](s);
     if (span.bold) s = c.bold(s);

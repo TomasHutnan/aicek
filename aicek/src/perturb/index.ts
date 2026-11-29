@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ToolError } from "../errors.js";
 import { asciify } from "../ui/glyphs.js";
-import { makePainter } from "../ui/theme.js";
+import { muted, paintLines, verdictBadge, type Line } from "../ui/doc.js";
+import type { Span } from "../ui/theme.js";
 import { canonicalJson, sha256Hex } from "../report/canonical.js";
 import { git, gitRaw, mergeBase, resolveCommit, treeOf } from "../source/git.js";
 import { run } from "../util/exec.js";
@@ -165,9 +166,11 @@ export async function perturb(opts: PerturbOptions): Promise<PerturbResult> {
 
 const short = (h: string): string => h.slice(0, 12);
 
-/** The table printed to stdout: one line per run, ✓/✗ against run 1. */
+/**
+ * The table printed to stdout: one line per run, ✓/✗ against run 1. Plain mode keeps the bare columns (ASCII);
+ * pretty mode adds the verdict badge line, dim headers and hashes, PASS green / FAIL red (cli.md#output-style).
+ */
 export function renderPerturb(res: PerturbResult, opts: { mode?: "pretty" | "plain"; color?: boolean } = {}): string {
-  const paint = makePainter(opts.color === true);
   const first = res.runs[0];
   const rows = res.runs.map((r) => {
     const exact = r.variant === EXACT;
@@ -179,19 +182,34 @@ export function renderPerturb(res: PerturbResult, opts: { mode?: "pretty" | "pla
   });
   const head = ["run", "variant", "verdict", "score", "report", "decision", "vs run 1"];
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => (r[i] ?? "").length)));
-  const fmt = (cells: string[]): string => cells.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ").trimEnd();
-  // Colour only the verdict mark (pad first, so widths stay right).
-  const fmtRow = (cells: string[]): string => {
-    const mark = cells[cells.length - 1] ?? "";
-    const tone = mark.startsWith("✓") ? "ok" : "danger";
-    return cells.slice(0, -1).map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ") + "  " + paint({ text: mark, tone });
-  };
-  const lines = [fmt(head), ...rows.map(opts.color ? fmtRow : fmt), ""];
-  lines.push(`exact reruns share one report hash: ${res.exactReportsMatch ? "yes" : "NO"}`);
-  lines.push(`every run shares one decision hash: ${res.allDecisionsMatch ? "yes" : "NO"}`);
-  lines.push(`every variant changed the input: ${res.variantsEffective ? "yes" : "NO"}`);
-  const text = lines.join("\n") + "\n";
-  return opts.mode === "plain" ? asciify(text) : text;
+  const yes = (b: boolean): string => (b ? "yes" : "NO");
+  const checks = [
+    ["exact reruns share one report hash", res.exactReportsMatch],
+    ["every run shares one decision hash", res.allDecisionsMatch],
+    ["every variant changed the input", res.variantsEffective],
+  ] as const;
+  if (opts.mode === "plain") {
+    const fmt = (cells: string[]): string => cells.map((c, i) => c.padEnd(widths[i] ?? 0)).join("  ").trimEnd();
+    const lines = [fmt(head), ...rows.map(fmt), "", ...checks.map(([l, ok]) => `${l}: ${yes(ok)}`)];
+    return asciify(lines.join("\n") + "\n");
+  }
+  const pad = (c: string, i: number): Span => ({ text: c.padEnd(widths[i] ?? 0) });
+  const lines: Line[] = [];
+  const pass = res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective;
+  lines.push([verdictBadge(pass ? "PASS" : "FAIL"), { text: " " }, { text: `${res.runs.length} runs`, bold: true }, muted(` · ${checks.filter(([, ok]) => ok).length} of ${checks.length} checks hold`)], []);
+  lines.push(head.flatMap((h, i): Span[] => [...(i > 0 ? [{ text: "  " }] : []), i === head.length - 1 ? muted(h) : { ...muted(h.padEnd(widths[i] ?? 0)) }]));
+  for (const r of rows) {
+    lines.push(r.flatMap((c, i): Span[] => {
+      const sep: Span[] = i > 0 ? [{ text: "  " }] : [];
+      if (i === 2) return [...sep, { ...pad(c, i), tone: c === "PASS" ? "ok" : "danger" }];
+      if (i === 4 || i === 5) return [...sep, { ...pad(c, i), tone: "muted" }];
+      if (i === 6) return [...sep, { text: c, tone: c.startsWith("✓") ? "ok" : "danger" }];
+      return [...sep, pad(c, i)];
+    }));
+  }
+  lines.push([]);
+  for (const [l, ok] of checks) lines.push([muted(`${l}: `), { text: yes(ok), tone: ok ? "ok" : "danger", bold: !ok }]);
+  return paintLines(lines, opts.color === true);
 }
 
 /** Write `.aicek/perturb.json` (canonical JSON + newline) under `dir`. */

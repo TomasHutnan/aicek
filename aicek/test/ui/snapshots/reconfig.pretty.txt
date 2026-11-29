@@ -1,0 +1,19 @@
+[1m2 proposals[22m[2m · 1 not proposed · 1 dismissed[22m
+
+[36m› [39m[1mpolicy:canDispatch[22m  [2m3/4 (75 %)[22m
+[2m│[22m orders are dispatched through canDispatch
+[2m│[22m [4msrc/orders/policy.ts:3[24m  [2mdefines it[22m
+[2m└[22m [4msrc/portal.ts:8[24m
+
+[36m› [39m[1mconvention:no-raw-sql[22m  [2mdrafted by LLM[22m
+[2m└[22m orders are dispatched through canDispatch
+
+[2m· not proposed [22m[2msrc/legacy.ts:14[22m[2m: 1 of 5 sites differ[22m[2m  [near-miss:cd34][22m
+
+[33m! 1 dismissed (aicek.yml → reconfig.dismissed)[39m
+[33m! stale dismissal: policy:gone (no longer found; remove it from aicek.yml)[39m
+[33m! dismissed near-miss:ab12: intended[39m
+[33m! dismissed policy:gone (stale): old[39m
+
+[2mwritten  .aicek/reconfig/proposals.json · proposed-aicek.yml · rules/[22m
+[1mnext    [22m[36maicek reconfig --accept policy:canDispatch[39m [2mwrite it into aicek.yml[22m   [36maicek reconfig --accept-all[39m [2mwrite all[22m

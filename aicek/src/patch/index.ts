@@ -18,7 +18,8 @@ import { defaultRunner } from "./agents.js";
 import { applyEdits } from "./edits.js";
 import { lineDiff, type DiffLine } from "./diff.js";
 import { buildTask } from "./task.js";
-import type { AgentName, AgentRunner, PatchLog, PatchLogFinding, PatchLogIteration, PatchMethod } from "./types.js";
+import { plainEntry } from "./render.js";
+import type { AgentName, AgentRunner, PatchEntry, PatchLog, PatchLogFinding, PatchLogIteration, PatchMethod, PatchView } from "./types.js";
 
 export const PATCH_LOG_JSON = "patch-log.json";
 /** Findings only the owner can resolve: the agent must not edit config or tests (GATE-001, TST-001). */
@@ -37,11 +38,16 @@ export interface PatchOptions {
   tests?: boolean;
   runner?: AgentRunner;
   cacheRoot?: string;
+  /** The plain-mode lines, as each finding is done (stable text, cli.md#patch). */
   out?: (s: string) => void;
+  /** Called before a slow agent task starts (stderr in a TTY). */
+  onProgress?: (s: string) => void;
 }
 
 export interface PatchResult {
   log: PatchLog;
+  /** The same run for the pretty renderer (patch/render.ts). */
+  view: PatchView;
   exit: ExitCode;
 }
 
@@ -161,6 +167,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
   if (!existsSync(reportPath)) throw new ConfigError(`no ${outDir}/${REPORT_JSON}: run \`aicek verify\` first`);
   let report = JSON.parse(readFileSync(reportPath, "utf8")) as Report;
   const scoreBefore = report.score.head;
+  const view: PatchView = { dryRun: o.dryRun, nothingSelected: false, entries: [], reruns: [], verdict: report.verdict, scoreBefore, scoreAfter: scoreBefore };
 
   // Safety: current branch only, clean tree.
   const dirty = await porcelain(repoRoot, outDir);
@@ -182,7 +189,8 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
   }
   if (selected.length === 0) {
     out("aicek patch: no findings selected\n");
-    return { log: { agent: o.agent ?? "none", selected: [], iterations: [] }, exit: report.verdict === "PASS" ? EXIT.PASS : EXIT.FAIL };
+    view.nothingSelected = true;
+    return { log: { agent: o.agent ?? "none", selected: [], iterations: [] }, view, exit: report.verdict === "PASS" ? EXIT.PASS : EXIT.FAIL };
   }
   const agent: AgentName = o.agent ?? (selected.every((s) => (s.finding.edits?.length ?? 0) > 0 || OWNER_RULES.has(s.finding.rule)) ? "none" : "claude");
 
@@ -217,11 +225,19 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
       const add = (method: PatchMethod | null, status: PatchLogFinding["status"], extra: { commit?: string; reason?: string } = {}): void => {
         rec.findings.push({ ...base, method, status, ...extra });
       };
-      const label = `#${number} ${finding.rule} ${finding.file}:${finding.line} (fp ${short(finding.fingerprint)})`;
+      const note = (e: Pick<PatchEntry, "action"> & Partial<PatchEntry>): void => {
+        const entry: PatchEntry = {
+          iter, n: number, rule: finding.rule, file: finding.file, line: finding.line, fp: short(finding.fingerprint),
+          ...(finding.symbol ? { symbol: finding.symbol.slice(finding.symbol.indexOf("#") + 1) } : {}), ...e,
+        };
+        view.entries.push(entry);
+        const text = entry.quiet ? "" : plainEntry(entry);
+        if (text !== "") out(text);
+      };
 
       if (OWNER_RULES.has(finding.rule)) {
         add(null, "skipped", { reason: "needs an owner decision (config and tests are protected)" });
-        out(`skip    ${label}: owner decision\n`);
+        note({ action: "skip", reason: "needs an owner decision (config and tests are protected)", plainReason: "owner decision" });
         continue;
       }
 
@@ -242,12 +258,12 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
         }
         if (badPath !== null) {
           add("edits", "rejected", { reason: `edit outside the repo: ${badPath}` });
-          out(`reject  ${label}: edit outside the repo\n`);
+          note({ action: "reject", method: "edits", reason: `edit outside the repo: ${badPath}`, plainReason: "edit outside the repo" });
           continue;
         }
         if (o.dryRun) {
-          out(`edits   ${label}\n`);
-          for (const e of finding.edits) out(`   ${e.file}:${e.line}:${e.column}-${e.endLine}:${e.endColumn} -> ${JSON.stringify(e.replacement)}\n`);
+          const diff = dryDiff(repoRoot, byFile);
+          note({ action: "edits", method: "edits", edits: finding.edits.map((e) => ({ file: e.file, line: e.line, column: e.column, endLine: e.endLine, endColumn: e.endColumn, replacement: e.replacement })), ...(diff ? { diff } : {}) });
           add("edits", "skipped", { reason: "dry run" });
           continue;
         }
@@ -278,12 +294,12 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
         }
         if (stale) {
           add("edits", "skipped", { reason: "stale after earlier fix" });
-          out(`skip    ${label}: stale after earlier fix\n`);
+          note({ action: "skip", method: "edits", reason: "stale after earlier fix", plainReason: "stale after earlier fix" });
           continue;
         }
         if (failure !== null) {
           add("edits", "rejected", { reason: failure });
-          out(`reject  ${label}: ${failure}\n`);
+          note({ action: "reject", method: "edits", reason: failure, plainReason: failure });
           continue;
         }
         const files: string[] = [];
@@ -297,27 +313,29 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
         }
         if (files.length === 0) {
           add("edits", "skipped", { reason: "already applied" });
+          note({ action: "skip", method: "edits", reason: "already applied", plainReason: "already applied", quiet: true });
           continue;
         }
         const sha = await commitFiles(repoRoot, files, msg(number, finding));
         commits++;
         add("edits", "committed", { commit: sha });
-        out(`fixed   ${label}  ${sha.slice(0, 7)} (edits)\n`);
+        note({ action: "fixed", method: "edits", commit: sha, message: msg(number, finding) });
         continue;
       }
 
       // 2. Agent task.
       if (agent === "none") {
         add(null, "skipped", { reason: "no machine-applicable edits and --agent none" });
-        out(`skip    ${label}: no edits (--agent none)\n`);
+        note({ action: "skip", reason: "no machine-applicable edits and --agent none", plainReason: "no edits (--agent none)" });
         continue;
       }
       const task = buildTask(number, finding, protectedList);
       if (o.dryRun) {
-        out(`task    ${label} -> ${agent}\n${task.prompt.split("\n").map((l) => `   | ${l}`).join("\n")}\n`);
+        note({ action: "task", method: agent, agent, prompt: task.prompt });
         add(agent, "skipped", { reason: "dry run" });
         continue;
       }
+      o.onProgress?.(`asking ${agent} to fix #${number} ${finding.rule} ${finding.file}:${finding.line}`);
       const before = await headSha(repoRoot);
       const preUntracked = new Set((await porcelain(repoRoot, outDir)).untracked);
       const outcome = await runner(agent, task, repoRoot);
@@ -333,7 +351,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
       if (reason !== null) {
         await revert(repoRoot, before, newUntracked);
         add(agent, "rejected", { reason });
-        out(`reject  ${label}: ${reason}\n`);
+        note({ action: "reject", method: agent, reason, plainReason: reason });
         continue;
       }
       for (const c of changed) agentTouched.add(c);
@@ -341,13 +359,13 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
       const sha = await commitFiles(repoRoot, changed, msg(number, finding));
       commits++;
       add(agent, "committed", { commit: sha });
-      out(`fixed   ${label}  ${sha.slice(0, 7)} (${agent})\n`);
+      note({ action: "fixed", method: agent, commit: sha, message: msg(number, finding) });
     }
 
     if (o.dryRun) {
       log.iterations.push(rec);
       out("dry run: nothing changed\n");
-      return { log, exit: EXIT.PASS };
+      return { log, view, exit: EXIT.PASS };
     }
 
     const res = await verify({
@@ -361,6 +379,7 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
     const remaining = report.findings.filter((f) => wanted.has(f.fingerprint)).map((f) => f.fingerprint);
     rec.after = { verdict: report.verdict, score: report.score.head, remaining: [...new Set(remaining)].sort() };
     log.iterations.push(rec);
+    view.reruns.push({ iter, verdict: report.verdict, score: report.score.head, remaining: remaining.length, selected: wanted.size });
     out(`verify  ${report.verdict}  score ${report.score.head}  ${remaining.length} selected finding(s) remain\n`);
     if (remaining.length === 0 || commits === 0) break;
   }
@@ -376,7 +395,24 @@ export async function runPatch(o: PatchOptions): Promise<PatchResult> {
   const logPath = join(repoRoot, outDir, PATCH_LOG_JSON);
   mkdirSync(dirname(logPath), { recursive: true });
   writeFileSync(logPath, canonicalJson(log) + "\n");
-  return { log, exit: report.verdict === "PASS" ? EXIT.PASS : EXIT.FAIL };
+  view.verdict = report.verdict;
+  view.scoreAfter = report.score.head;
+  return { log, view, exit: report.verdict === "PASS" ? EXIT.PASS : EXIT.FAIL };
+}
+
+/** The diff a dry run would make per file (best effort: a file that cannot be read or edited just has no diff). */
+function dryDiff(repoRoot: string, byFile: ReadonlyMap<string, FixEdit[]>): PatchEntry["diff"] | undefined {
+  const files: NonNullable<PatchEntry["diff"]> = [];
+  for (const [file, edits] of [...byFile].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    if (!safeRel(file)) return undefined;
+    const abs = join(repoRoot, file);
+    if (!existsSync(abs)) return undefined;
+    const before = readFileSync(abs, "utf8");
+    const res = applyEdits(before, edits);
+    if (!res.ok) return undefined;
+    files.push({ file, diff: lineDiff(before, res.text) });
+  }
+  return files;
 }
 
 async function commitFiles(repoRoot: string, files: readonly string[], message: string): Promise<string> {

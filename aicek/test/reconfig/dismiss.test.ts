@@ -93,7 +93,7 @@ describe("reconfig --dismiss", () => {
     expect(again.file.proposals.some((p) => p.id === "policy:canDispatch")).toBe(false);
     expect(again.file.dismissed).toEqual(res.file.dismissed);
     const text2 = renderProposals(again.file.proposals, again.file.notProposed, again.outDirRel, { dismissed: again.file.dismissed, show: true });
-    expect(text2).toContain("2 dismissed (aicek.yml → reconfig.dismissed)");
+    expect(text2).toContain("2 dismissed (aicek.yml -> reconfig.dismissed)");
     expect(text2).toContain("sort comparators");
     expect(text2).not.toContain("stale dismissal");
   });

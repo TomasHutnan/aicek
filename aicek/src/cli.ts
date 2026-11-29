@@ -19,10 +19,15 @@ import { loadConfig } from "./config/load.js";
 import { appendFileSync, readFileSync } from "node:fs";
 import { readFileAt } from "./source/git.js";
 import { selectMode, terminalWidth, useColor } from "./ui/index.js";
+import { renderReplay, renderResolvedView } from "./ui/commands.js";
+import { diagLine, paintLines, resolveTerm, type Term } from "./ui/doc.js";
+import type { Tone } from "./ui/theme.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { REPORT_JSON } from "./report/write.js";
 import { perturb, renderPerturb, writePerturb } from "./perturb/index.js";
-import { previewFix, runPatch } from "./patch/index.js";
+import { PATCH_LOG_JSON, previewFix, runPatch } from "./patch/index.js";
+import { renderPatch } from "./patch/render.js";
+import { sanitize } from "./ui/sanitize.js";
 import { sha256Hex } from "./report/canonical.js";
 import { splitCommand } from "./util/exec.js";
 import { repoRootOf } from "./source/git.js";
@@ -34,6 +39,19 @@ export interface GlobalOptions {
   json: boolean;
   color: boolean | undefined;   // --color / --no-color; undefined: output.terminal.color decides
   style?: "pretty" | "plain";     // --pretty / --plain; absent: chosen from the environment (ui/mode.ts)
+}
+
+/** Style flags read straight from argv, for errors raised before (or without) a parsed command. */
+function argvGlobal(argv: readonly string[]): Pick<GlobalOptions, "style" | "color"> {
+  return { style: argv.includes("--pretty") ? "pretty" : argv.includes("--plain") ? "plain" : undefined, color: argv.includes("--no-color") ? false : undefined } as Pick<GlobalOptions, "style" | "color">;
+}
+
+/** stdout / stderr terminal for a command: same mode rules as verify (ui/mode.ts). */
+const termOf = (g: Pick<GlobalOptions, "style" | "color">, stream: { isTTY?: boolean | undefined; columns?: number | undefined } = process.stdout): Term => resolveTerm({ flag: g.style, color: g.color, stream, env: process.env });
+
+/** `aicek: message` on stderr: one line, a red bold prefix in pretty mode. `raw` keeps newlines (stack traces). */
+function diag(message: string, g: Pick<GlobalOptions, "style" | "color">, tone: Tone = "danger", raw = false): void {
+  process.stderr.write(raw ? `aicek: ${message}\n` : diagLine(message, termOf(g, process.stderr), tone));
 }
 
 export const OUTPUT_FORMATS = ["text", "json", "sarif", "md", "html"] as const;
@@ -363,8 +381,8 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
     );
   }
   if (p.annotations ?? result.config.config.ci.annotations) (p.global.json ? process.stderr : process.stdout).write(renderAnnotations(result.report));
-  if (formats.includes("html")) process.stderr.write("aicek: html output is not implemented yet; skipped\n");
-  if (result.selfCheck) process.stderr.write(`aicek: --verify: 2 runs, identical report sha256 ${result.selfCheck[0]}\n`);
+  if (formats.includes("html")) diag("html output is not implemented yet; skipped", p.global, "warn");
+  if (result.selfCheck) diag(`--verify: 2 runs, identical report sha256 ${result.selfCheck[0]}`, p.global, "ok");
   return exitCodeFor(result.report);
 }
 
@@ -383,7 +401,7 @@ async function runConfigCmd(p: Extract<ParsedCommand, { cmd: "config" }>): Promi
     if (!file) throw new ConfigError("--github-output needs $GITHUB_OUTPUT");
     appendFileSync(file, githubOutputLines(loaded.config).join("\n") + "\n");
   }
-  process.stdout.write(renderResolved(loaded.config, p.json));
+  process.stdout.write(p.json ? renderResolved(loaded.config, true) : renderResolvedView(loaded.config, p.global.config, termOf(p.global)));
   return EXIT.PASS;
 }
 
@@ -392,15 +410,13 @@ async function runProbeCmd(p: Extract<ParsedCommand, { cmd: "probe" }>): Promise
   const repoRoot = await repoRootOf(process.cwd());
   const out = await replayProbe({ repoRoot, target: p.target, configPath: p.global.config, site: `${p.site.file}:${p.site.line}` });
   if (!out.row) {
-    for (const n of out.notChecked) process.stderr.write(`aicek: ${n.site}: ${n.reason}\n`);
+    for (const n of out.notChecked) diag(`${n.site}: ${n.reason}`, p.global);
     return EXIT.ERROR;
   }
   if (p.global.json) {
     process.stdout.write(`${JSON.stringify({ policy: out.policy, row: out.row, failures: out.failures }, null, 2)}\n`);
   } else {
-    const cells = Object.entries(out.row.results).map(([c, r]) => `${c} ${r}`).join(", ");
-    process.stdout.write(`${out.row.site}  ${out.row.direction}  ${out.row.injected}\n${cells}\n`);
-    for (const f of out.failures) process.stdout.write(`  FAIL ${f.column}: ${f.input} (expected ${f.expected}, actual ${f.actual})\n`);
+    process.stdout.write(renderReplay({ policy: out.policy, row: out.row, failures: out.failures }, termOf(p.global)));
   }
   return Object.values(out.row.results).every((r) => r === "PASS") ? EXIT.PASS : EXIT.FAIL;
 }
@@ -418,9 +434,8 @@ async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Pro
     configPath: p.global.config,
   });
   writePerturb(join(repoRoot, ".aicek"), res);
-  const env = { flag: p.global.style, isTTY: process.stdout.isTTY === true, env: process.env, color: p.global.color };
-  const mode = selectMode(env);
-  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res, { mode, color: useColor(mode, env) }));
+  const t = termOf(p.global);
+  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res, { mode: t.mode, color: t.color }));
   return res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective ? EXIT.PASS : EXIT.FAIL;
 }
 
@@ -439,18 +454,19 @@ async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): P
     ...(p.experimentDrafts.length > 0 ? { experimentDrafts: p.experimentDrafts } : {}),
     ...(p.drafts.length + p.experimentDrafts.length > 0 ? { client: perunClient() } : {}),
   });
-  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel, { dismissed: res.file.dismissed, show: p.showDismissed }));
-  if (res.accepted.length > 0) process.stderr.write(`aicek: accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review\n`);
-  for (const id of res.unknownIds) process.stderr.write(`aicek: unknown proposal ${id}; nothing accepted\n`);
-  if (res.dismissedNow.length > 0) process.stderr.write(`aicek: dismissed ${res.dismissedNow.join(", ")} in ${p.global.config} (reconfig.dismissed); GATE-001 will hold the change for review\n`);
-  for (const id of res.alreadyDismissed) process.stderr.write(`aicek: ${id} is already dismissed; nothing changed\n`);
-  for (const id of res.unknownDismissIds) process.stderr.write(`aicek: unknown id ${id}; nothing dismissed\n`);
+  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel, { dismissed: res.file.dismissed, show: p.showDismissed }, termOf(p.global)));
+  if (res.accepted.length > 0) diag(`accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review`, p.global, "ok");
+  for (const id of res.unknownIds) diag(`unknown proposal ${id}; nothing accepted`, p.global, "warn");
+  if (res.dismissedNow.length > 0) diag(`dismissed ${res.dismissedNow.join(", ")} in ${p.global.config} (reconfig.dismissed); GATE-001 will hold the change for review`, p.global, "ok");
+  for (const id of res.alreadyDismissed) diag(`${id} is already dismissed; nothing changed`, p.global, "warn");
+  for (const id of res.unknownDismissIds) diag(`unknown id ${id}; nothing dismissed`, p.global, "warn");
   return res.rejectedDrafts.length > 0 || res.unknownIds.length > 0 || res.unknownDismissIds.length > 0 ? EXIT.FAIL : EXIT.PASS;
 }
 
 /** `aicek patch`: fix findings from the last verify (edits first, agents for the rest), rerun verify. */
 async function runPatchCmd(p: Extract<ParsedCommand, { cmd: "patch" }>): Promise<ExitCode> {
   const repoRoot = await repoRootOf(process.cwd());
+  const t = termOf(p.global);
   const res = await runPatch({
     repoRoot,
     configPath: p.global.config,
@@ -459,7 +475,16 @@ async function runPatchCmd(p: Extract<ParsedCommand, { cmd: "patch" }>): Promise
     maxIter: p.maxIter,
     ...(p.agent ? { agent: p.agent } : {}),
     dryRun: p.dryRun,
+    // Plain mode streams the stable lines as each finding is done; pretty renders the whole run once it is over.
+    ...(t.mode === "plain" ? {} : { out: () => {} }),
+    onProgress: (text) => {
+      if (t.mode === "pretty" && process.stderr.isTTY === true) process.stderr.write(`${paintLines([[{ text: `aicek: ${sanitize(text)} …`, tone: "muted" }]], t.color)}`);
+    },
   });
+  if (t.mode === "pretty") {
+    const flags = [p.threshold && p.threshold !== "low" ? { blocker: "-B", high: "-H", medium: "-M" }[p.threshold as string] : undefined, ...p.numbers.map((n) => `-n${n}`), p.agent ? `--agent ${p.agent}` : undefined, p.maxIter !== 1 ? `--max-iter ${p.maxIter}` : undefined, p.global.config !== "aicek.yml" ? `--config ${p.global.config}` : undefined].filter((x): x is string => x !== undefined);
+    process.stdout.write(renderPatch(res.view, t, { applyCommand: ["aicek patch", ...flags].join(" "), logPath: `${outputDir(loadConfig(join(repoRoot, p.global.config)).config).replace(/\/+$/, "")}/${PATCH_LOG_JSON}` }));
+  }
   return res.exit;
 }
 
@@ -500,7 +525,7 @@ export function openInEditor(repoRoot: string, file: string, line: number): { me
  */
 async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode> {
   if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
-    process.stderr.write("aicek: ui needs an interactive terminal (stdin and stdout must be TTYs); use `aicek verify` here\n");
+    diag("ui needs an interactive terminal (stdin and stdout must be TTYs); use `aicek verify` here", p.global);
     return EXIT.ERROR;
   }
   const repoRoot = await repoRootOf(process.cwd());
@@ -510,6 +535,7 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
   const outcomeOf = (report: Awaited<ReturnType<typeof verify>>["report"], sha: string, rel: string) => ({ report, reportSha: sha, reportPath: posix.join(rel, REPORT_JSON) });
   const res = await runInteractive({
     color: useColor(selectMode(colorEnv), colorEnv),
+    version: TOOL_VERSION,
     target: p.target.mode === "diff" ? `${p.target.base}..${p.target.head}` : p.target.mode === "at" ? `at ${p.target.commit}` : "the working tree",
     deps: {
       verify: async ({ signal, onProgress }) => {
@@ -539,7 +565,7 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
       openEditor: (file, line) => openInEditor(repoRoot, file, line),
     },
   });
-  if (res.error) process.stderr.write(`aicek: ${res.error.split("\n")[0] ?? ""}\n`);
+  if (res.error) diag(res.error.split("\n")[0] ?? "", p.global);
   if (res.printAfter) process.stdout.write(res.printAfter);
   return res.exitCode;
 }
@@ -565,13 +591,14 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
     parsed = parseCli(argv);
   } catch (e) {
     const msg = e instanceof Error ? e.message.replace(/^error: /, "") : String(e);
-    process.stderr.write(`aicek: ${msg}\n`);
+    diag(msg, argvGlobal(argv));
     return EXIT.ERROR;
   }
   // Bare `aicek` in a terminal opens the session; piped, it prints the usage as before.
   if (parsed.cmd === "help" && argv.length === 0 && process.stdin.isTTY === true && process.stdout.isTTY === true) {
     parsed = { cmd: "ui", global: { config: "aicek.yml", json: false, color: undefined }, target: { mode: "tree" }, probe: true, tests: true };
   }
+  const g = "global" in parsed ? parsed.global : argvGlobal(argv);
   try {
     switch (parsed.cmd) {
       case "ui":
@@ -597,15 +624,15 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
       case "skills-list":
         return await runSkillsList();
       default:
-        process.stderr.write(`aicek ${(parsed as { cmd: string }).cmd}: not implemented\n`);
+        diag(`${(parsed as { cmd: string }).cmd}: not implemented`, g);
         return EXIT.ERROR;
     }
   } catch (e) {
     if (e instanceof ConfigError || e instanceof ToolError) {
-      process.stderr.write(`aicek: ${e.message.split("\n")[0] ?? ""}\n`);
+      diag(e.message.split("\n")[0] ?? "", g);
       return EXIT.ERROR;
     }
-    process.stderr.write(`aicek: internal error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
+    diag(`internal error: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`, g, "danger", true);
     return EXIT.ERROR;
   }
 }
