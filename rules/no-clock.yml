@@ -1,0 +1,12 @@
+id: no-clock
+language: typescript
+severity: error
+message: "No clock or randomness in aicek: same input must give a byte-identical report (determinism.md). Temp-dir names use crypto.randomBytes and never reach the report."
+rule:
+  any:
+    - pattern: Date.now()
+    - pattern: new Date($$$)
+    - pattern: Math.random()
+    - pattern: performance.now()
+files:
+  - "aicek/src/**/*.ts"

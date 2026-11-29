@@ -1,0 +1,105 @@
+# aicek gating its own development (dogfooding): every PR to this repo is checked against the root aicek.yml.
+# Same job layout as demo/workflow.yml; differences: no npm ci and `--no-tests` (aicek's own suite takes minutes
+# and needs no coverage here: the conventions, GATE-001 and TST-001 are what we want on every PR).
+# Image pinned by digest (v0.2.0). To update: push a new v* tag and copy the digest from the image run summary.
+#   GHCR owner: tomashutnan (GitHub user TomasHutnan; GHCR names are lowercase)
+# The image defaults to the non-root `node` user; the runner's workspace and _temp mounts are not
+# writable by it, so the job runs as root (git safe.directory '*' is set in the image).
+name: aicek
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/tomashutnan/aicek@sha256:76f1df0784a6c474a85b340211ac469deef2ca9186e5e0c89059aff61fa30e6e   # v0.2.0
+      options: --user root
+    # The comment job decides from these; it never runs aicek or PR code.
+    outputs:
+      pr_comment: ${{ steps.cfg.outputs.pr_comment }}
+      verify_exit: ${{ steps.verify.outputs.verify_exit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # Which outputs the repo owner wants: ci.* and output.formats from aicek.yml at the BASE branch (so a PR
+      # can't switch off its own comment or upload); a PR that adds the config has no base copy and uses its own.
+      - id: cfg
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        shell: bash
+        run: aicek config --from "origin/${BASE_REF}" --github-output >/dev/null
+      - id: verify
+        env:                              # untrusted values go through env, never into the script text
+          BASE_REF: ${{ github.base_ref }}
+          ANNOTATIONS: ${{ steps.cfg.outputs.annotations }}
+          VERIFY_FORMATS: ${{ steps.cfg.outputs.verify_formats }}
+          APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f .aicek/report.md         # never post a report.md committed on the PR branch
+          args=("origin/${BASE_REF}..HEAD")
+          if [ "$APPROVED" = "true" ]; then args+=(--approve-head); fi
+          if [ "$ANNOTATIONS" = "true" ]; then args+=(--annotations); else args+=(--no-annotations); fi   # base config decides, not the PR
+          # verify_formats = output.formats plus md/sarif when ci.pr_comment / ci.sarif_upload need them
+          code=0
+          aicek verify "${args[@]}" --no-tests --format "$VERIFY_FORMATS" || code=$?
+          echo "verify_exit=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
+      - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        if: always() && steps.cfg.outputs.sarif_upload == 'true' && hashFiles('.aicek/report.sarif') != ''
+        with:
+          sarif_file: .aicek/report.sarif
+      # The PR comment is posted by a separate job (below) that never runs PR code: it only gets report.md.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always() && steps.cfg.outputs.pr_comment != 'never' && hashFiles('.aicek/report.md') != ''
+        with:
+          name: aicek-report-md
+          path: .aicek/report.md
+          retention-days: 1
+
+  # One sticky comment per PR, posted by the ai-cek GitHub App (shows as ai-cek[bot]): edit the comment that
+  # carries the marker, else create it. Runs on a failed gate too; skipped for fork PRs. The app's private key
+  # and token live only in this job, where no PR code (npm scripts, tests) has run. Needs the AICEK_APP_ID
+  # variable and the AICEK_APP_PRIVATE_KEY secret.
+  comment:
+    needs: gate
+    # ci.pr_comment: always | on-failure (only when verify exited 1) | never, passed on by the gate job.
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && (needs.gate.outputs.pr_comment == 'always' || (needs.gate.outputs.pr_comment == 'on-failure' && needs.gate.outputs.verify_exit == '1')) }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - id: report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        continue-on-error: true            # no report.md when verify errored before writing it
+        with:
+          name: aicek-report-md
+          path: aicek-report
+      - id: app-token
+        if: steps.report.outcome == 'success'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ vars.AICEK_APP_ID }}
+          private-key: ${{ secrets.AICEK_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+      - if: steps.app-token.outcome == 'success'
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- aicek-report -->';
+            const body = fs.readFileSync('aicek-report/report.md', 'utf8');
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find((c) => c.body && c.body.includes(marker) && c.user && c.user.login === 'ai-cek[bot]');
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
