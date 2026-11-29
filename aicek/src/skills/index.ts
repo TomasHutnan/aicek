@@ -5,7 +5,7 @@
  * Source of truth is `.agents/skills/aicek-*` in the aicek repo; `scripts/bundle-skills.mjs` copies them to
  * `dist/bundled-skills` at build time. Output is deterministic: sorted names, sorted files, no clock.
  */
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, realpathSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError } from "../errors.js";
@@ -88,6 +88,27 @@ function lstatOrNull(p: string) {
   try { return lstatSync(p); } catch { return null; }
 }
 
+/**
+ * Walks every directory between `root` and the parent of `rel` with lstat. An existing component that is a
+ * symlink or not a directory is a problem (never overridden by --force): mkdir/write would follow it out of the repo.
+ */
+function badParent(root: string, rel: string): string | null {
+  const parts = rel.split("/").slice(0, -1);
+  let cur = root;
+  let realRoot: string;
+  try { realRoot = realpathSync(root); } catch { return `cannot resolve ${root}`; }
+  for (const part of parts) {
+    cur = join(cur, part);
+    const st = lstatOrNull(cur);
+    if (!st) break;
+    if (st.isSymbolicLink()) return `${relative(root, cur).split("\\").join("/")} is a symlink`;
+    if (!st.isDirectory()) return `${relative(root, cur).split("\\").join("/")} is not a directory`;
+    const real = realpathSync(cur);
+    if (real !== realRoot && !real.startsWith(realRoot + "/")) return `${relative(root, cur).split("\\").join("/")} resolves outside the target`;
+  }
+  return null;
+}
+
 /** Plan every step, then apply only when nothing conflicts (or --force resolves the conflicts). */
 export function installSkills(opts: InstallOptions): InstallResult {
   const root = opts.root ?? bundledSkillsRoot();
@@ -131,6 +152,12 @@ export function installSkills(opts: InstallOptions): InstallResult {
       else if (opts.force) plan.push({ action: "replaced", path: rel, detail: `-> ${target}`, apply: make });
       else plan.push({ action: "conflict", path: rel, detail: "exists and is not the expected symlink (use --force to replace)" });
     }
+  }
+
+  for (const p of plan) {
+    if (p.action === "note") continue;
+    const bad = badParent(opts.dir, p.path);
+    if (bad) { p.action = "conflict"; p.detail = `${bad}; refusing to write through it`; delete p.apply; }
   }
 
   const ok = !plan.some((p) => p.action === "conflict");

@@ -87,6 +87,23 @@ describe("skills install", () => {
     expect(readlinkSync(join(d, ".claude/skills/aicek-ci"))).toBe("../../.agents/skills/aicek-ci");
   });
 
+  it("refuses to write through a symlinked parent directory, even with --force", () => {
+    for (const [linkPath, make] of [[".claude", "elsewhere"], [".agents/skills", "outside"], [".opencode/skills", "outside2"]] as const) {
+      const d = tmp();
+      const outside = tmp();
+      mkdirSync(join(outside, make), { recursive: true });
+      const parent = dirname(join(d, linkPath));
+      mkdirSync(parent, { recursive: true });
+      symlinkSync(join(outside, make), join(d, linkPath));
+      for (const force of [false, true]) {
+        const res = installSkills(opts(d, { force }));
+        expect(res.ok).toBe(false);
+        expect(res.steps.some((s) => s.action === "conflict" && /symlink/.test(s.detail ?? ""))).toBe(true);
+        expect(readdirSync(join(outside, make))).toEqual([]);
+      }
+    }
+  });
+
   it("links only the chosen agents", () => {
     const d = tmp();
     installSkills(opts(d, { agents: ["claude"] }));
