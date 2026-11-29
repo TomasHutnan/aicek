@@ -295,7 +295,13 @@ const isLoop = (n: Node): boolean =>
 /** Is the identifier bound by a declaration inside `scope` (a loop variable or a local of the loop body)? */
 function declaredWithin(id: Node, scope: Node): boolean {
   const decls = id.getSymbol()?.getDeclarations() ?? [];
-  return decls.length > 0 && decls.every((d) => within(d, scope));
+  // `var` is function-scoped, so a `for (var o of …)` subject outlives the iteration.
+  const blockScoped = (d: Node): boolean => {
+    const v = Node.isVariableDeclaration(d) ? d : d.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
+    const list = v?.getParent();
+    return !Node.isVariableDeclarationList(list) || (list.getFlags() & ts.NodeFlags.BlockScoped) !== 0;
+  };
+  return decls.length > 0 && decls.every((d) => within(d, scope) && blockScoped(d));
 }
 
 function kindWord(n: Node): string {
@@ -309,6 +315,7 @@ function kindWord(n: Node): string {
 /** Does the statement (or its tail) always leave the block? "unknown" for return/throw hidden in try/switch/loops. */
 function terminates(n: Node | undefined): "yes" | "no" | "unknown" {
   if (!n) return "no";
+  if ((Node.isBreakStatement(n) || Node.isContinueStatement(n)) && n.getLabel()) return "unknown"; // target not tracked
   if (Node.isReturnStatement(n) || Node.isThrowStatement(n) || Node.isBreakStatement(n) || Node.isContinueStatement(n)) return "yes";
   if (Node.isBlock(n)) {
     let unk = false;
@@ -329,7 +336,9 @@ function terminates(n: Node | undefined): "yes" | "no" | "unknown" {
   }
   if (Node.isTryStatement(n) || Node.isSwitchStatement(n) || Node.isForStatement(n) || Node.isForInStatement(n) ||
       Node.isForOfStatement(n) || Node.isWhileStatement(n) || Node.isDoStatement(n) || Node.isLabeledStatement(n)) {
-    return n.getDescendantsOfKind(SyntaxKind.ReturnStatement).length + n.getDescendantsOfKind(SyntaxKind.ThrowStatement).length > 0 ? "unknown" : "no";
+    // break / continue inside count too: they target the inner switch or loop, or a label, not necessarily the frame.
+    const exits = [SyntaxKind.ReturnStatement, SyntaxKind.ThrowStatement, SyntaxKind.BreakStatement, SyntaxKind.ContinueStatement];
+    return exits.some((k) => n.getDescendantsOfKind(k).length > 0) ? "unknown" : "no";
   }
   return "no";
 }

@@ -98,7 +98,10 @@ describe("2: switch against if", () => {
     const nested = `${IMPORTS}\nexport function apiDispatch(o: Order): Result {\n  if (o.status === "ready") {\n    if (!o.hold) return dispatch(o);\n  }\n  return reject(o);\n}\n`;
     const r = run({ "src/api.ts": nested });
     expect(r.drift).toEqual([]);
-    expect(r.nc.map((n) => n.slice(0, 20))).toEqual(["src/api.ts:6 DUP-002", "src/api.ts:7 DUP-002"].map((x) => x.slice(0, 20)));
+    expect(r.nc).toEqual([
+      "src/api.ts:6 DUP-002 canDispatch: condition not compared alone (its branch holds the rest of the decision); the nesting splits the decision",
+      "src/api.ts:7 DUP-002 canDispatch: condition not compared alone (inside a branch of a test on canDispatch's fields); the nesting splits the decision",
+    ]);
   });
   it("a flat drifted copy is still a DUP-002 blocker", () => {
     const drifted = flat.replace(`!(o.status === "ready" && !o.hold)`, `o.status !== "ready"`);
@@ -124,13 +127,61 @@ describe("4: look-alike rules are not drifted copies", () => {
     it(`outside every handler: ${cond}`, () => expect(run({ "src/api.ts": unrelated(cond) }).drift).toEqual([]));
   }
   for (const cond of [`o.status === "ready" && o.priority > 3`, `o.status === "cancelled" && !o.hold`, `o.hold`]) {
-    it(`inside a handler that delegates: ${cond}`, () => expect(run({ "src/api.ts": delegatingPlus(cond) })).toMatchObject({ chg: [], drift: [] }));
+    it(`inside a handler that delegates: ${cond}`, () => expect(run({ "src/api.ts": delegatingPlus(cond) })).toEqual({ chg: [], dup: [], drift: [], nc: [] }));
   }
   it("a handler that forgot hold stays a blocker", () => {
     const src = `${IMPORTS}\nexport function apiDispatch(o: Order): Result {\n  if (o.status !== "ready") return reject(o);\n  return dispatch(o);\n}\n`;
     expect(run({ "src/api.ts": src }).drift).toEqual(["DUP-002 src/api.ts:6 condition copies canDispatch but already disagrees with it"]);
   });
   it("an extended copy outside a handler (ready && !hold && priority) is still reported", () => {
-    expect(run({ "src/api.ts": unrelated(`o.status === "ready" && !o.hold && o.priority > 3`) }).drift).toHaveLength(2);
+    expect(run({ "src/api.ts": unrelated(`o.status === "ready" && !o.hold && o.priority > 3`) }).drift).toEqual([
+      "DUP-002 src/api.ts:6 condition copies canDispatch but already disagrees with it",
+      "DUP-002 src/api.ts:9 condition copies canDispatch but already disagrees with it",
+    ]);
+  });
+});
+
+describe("loop frames: exits that don't target the frame iteration", () => {
+  const wrap = (inner: string) => `${IMPORTS}
+export function apiDispatch(orders: Order[]): Result[] {
+  const out: Result[] = [];
+  outer: for (const o of orders) {
+    if (!canDispatch(o)) {
+${inner}
+    }
+    out.push(dispatch(o));
+  }
+  return out;
+}
+`;
+  const REASON = "src/api.ts:7 CHG-002 canDispatch: guard in apiDispatch not analysed (a return or throw inside a try, switch or loop after the guard)";
+  it("a plain `continue` rejects the iteration (clean)", () => {
+    expect(run({ "src/api.ts": wrap("      continue;") })).toEqual({ chg: [], dup: [], drift: [], nc: [] });
+  });
+  it("`break` as the reject is clean too: dispatch never runs on the no path", () => {
+    expect(run({ "src/api.ts": wrap("      break;") })).toEqual({ chg: [], dup: [], drift: [], nc: [] });
+  });
+  for (const [name, inner] of [
+    ["a switch holding continue", "      switch (o.status) { case \"new\": continue; default: break; }"],
+    ["a try holding continue", "      try { continue; } finally { out.length; }"],
+    ["a nested loop holding continue", "      for (const x of orders) { if (x.hold) continue; }"],
+    ["a labelled continue", "      continue outer;"],
+  ] as const) {
+    it(`${name} is notChecked, never a definite answer`, () => {
+      const r = run({ "src/api.ts": wrap(inner) });
+      expect(r.chg).toEqual([]);
+      expect(r.nc.some((n) => n.includes("CHG-002 canDispatch: guard in apiDispatch not analysed"))).toBe(true);
+    });
+  }
+  it("a `var` subject outlives the iteration: notChecked", () => {
+    const src = loop(`!canDispatch(o)`).replace("for (const o of orders)", "for (var o of orders)");
+    const r = run({ "src/api.ts": src });
+    expect(r.chg).toEqual([]);
+    expect(r.nc).toEqual(["src/api.ts:9 CHG-002 canDispatch: guard in apiDispatch not analysed (guard in a loop whose subject is declared outside it)"]);
+  });
+  it("a top-level switch in a file without functions is declared", () => {
+    const src = `import type { Order } from "./orders/types.js";\ndeclare const o: Order;\nexport let x = false;\nswitch (o.status) {\n  case "ready": x = !o.hold; break;\n  default: x = false;\n}\n`;
+    const r = run({ "src/top.ts": src });
+    expect(r.nc).toContain("src/top.ts:4 DUP-001 canDispatch: switch on o.status not analysed (switch statements are not normalised)");
   });
 });

@@ -317,14 +317,15 @@ export function driftAnalysis(p: PolicySites, config: AicekConfig, facts: Facts,
   // Conditions in a narrowing context, and the tests that narrow them (both halves of a split decision): never compared alone.
   const split = new Map<string, string>();
   if (dir !== undefined) {
-    for (const c of facts.conditions) {
+    for (const c of [...facts.conditions].sort(cmpCond)) {
       if (!inSource(c.loc.file) || c.normalized === null || sitesById.has(c.id) || c.id === p.body.id || within(c.inFunction, p.policyId)) continue;
       if (![...c.atoms].some((a) => bodyAtoms.has(a))) continue;
       const sf = sourceFileOf(dir, c.loc.file);
       const controls = sf ? narrowingControls(sf, c, bodyAtoms) : [];
       if (controls.length === 0) continue;
-      split.set(c.id, `inside a branch of a test on ${p.policy}'s fields`);
-      for (const id of controls) split.set(id, `its branch holds the rest of the decision`);
+      // First reason in source order wins; never overwritten.
+      if (!split.has(c.id)) split.set(c.id, `inside a branch of a test on ${p.policy}'s fields`);
+      for (const id of controls) if (!split.has(id)) split.set(id, `its branch holds the rest of the decision`);
     }
   }
 
@@ -332,7 +333,7 @@ export function driftAnalysis(p: PolicySites, config: AicekConfig, facts: Facts,
   // compared with their context, see above). Say so wherever it is, so a copy written as a switch never passes silently.
   if (dir !== undefined) {
     const fields = new Set([...bodyAtoms].map((a) => /\.([A-Za-z_$][\w$]*)/.exec(unqualify(a))?.[1]).filter((f): f is string => f !== undefined));
-    for (const file of [...new Set(facts.functions.map((f) => f.file))].sort(byteCompare)) {
+    for (const file of [...new Set([...facts.functions.map((f) => f.file), ...facts.conditions.map((c) => c.loc.file), ...facts.files])].sort(byteCompare)) {
       if (!inSource(file)) continue;
       const sf = sourceFileOf(dir, file);
       if (!sf) continue;
