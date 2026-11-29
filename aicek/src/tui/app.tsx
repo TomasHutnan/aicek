@@ -4,6 +4,7 @@
  */
 import { Box, Text, useApp, useInput, useStdin, useStdout, type Key } from "ink";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { describeRange } from "../source/refs.js";
 import { GLYPHS } from "../ui/glyphs.js";
 import { sanitize } from "../ui/sanitize.js";
 import { headerParts, type Line } from "../ui/render-pretty.js";
@@ -11,8 +12,9 @@ import { plainFinding } from "../ui/render-plain.js";
 import type { Span } from "../ui/theme.js";
 import { buildViewModel, type VerifyViewModel } from "../ui/view-model.js";
 import { Lines, LineView } from "./components.js";
+import { RangePicker } from "./picker.js";
 import { HELP, previewBody, ProgressBuffer, progressLines, rulesBody, startHeader, TABS, tabBody, tabCount, windowLines, type RulesPanelState, type StageState, type Tab } from "./screens.js";
-import type { Outcome, Preview, RulesModel, RulesResult, StageName, UiOptions, UiResult } from "./types.js";
+import type { Outcome, Preview, RulesModel, RulesResult, StageName, UiOptions, UiResult, UiTarget } from "./types.js";
 
 const TICK_MS = 50;
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -32,6 +34,13 @@ interface PreviewState {
   preview: Preview;
   scroll: number;
 }
+
+/** What the header says is being checked, before the shas are known. */
+export function targetLabel(t: UiTarget): string {
+  return t.mode === "diff" ? `${t.base}..${t.head}` : t.mode === "at" ? `at ${t.commit}` : "working tree";
+}
+const noop = (): void => {};
+const sameTarget = (a: UiTarget, b: UiTarget): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 const isCancel = (e: unknown): boolean => e instanceof Error && e.name === "CancelledError";
 const verdictCode = (o: Outcome): 0 | 1 => (o.report.verdict === "PASS" ? 0 : 1);
@@ -67,6 +76,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   const [rulesOpen, setRulesOpen] = useState<ReadonlySet<number>>(new Set());
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [target, setTarget] = useState<UiTarget | undefined>(opts.startTarget);
+  const [label, setLabel] = useState(opts.target);
+  const [picking, setPicking] = useState(opts.pick === true && opts.repoRoot !== undefined);
+  const [recent, setRecent] = useState<readonly UiTarget[]>([]);
+  const inflight = useRef<Promise<void> | null>(null);
+  const targetRef = useRef<UiTarget | undefined>(opts.startTarget);
   const [tab, setTab] = useState<Tab>("Findings");
   const [selected, setSelected] = useState(0);
   const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set());
@@ -105,25 +120,38 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     return () => clearInterval(t);
   }, [phase, rules.mining]);
 
-  const run = useCallback(() => {
-    const c = new AbortController();
-    ctrl.current = c;
-    setPhase("running");
-    setCancelling(false);
-    buf.current = new ProgressBuffer();
-    setStages({});
-    setStatus(null);
-    setTick(0);
-    opts.deps
-      .verify({
-        signal: c.signal,
-        onProgress: (p) => {
-          if (ctrl.current === c) buf.current.apply(p);
-        },
-      })
-      .then(
+  /** Starts a run on `t` (default: the current target). A run in flight is aborted first and has to finish cancelling (kill, remove its temp copies) before the new one starts. */
+  const run = useCallback(
+    (t: UiTarget | undefined = targetRef.current) => {
+      const prev = inflight.current;
+      ctrl.current?.abort();
+      const c = new AbortController();
+      ctrl.current = c;
+      targetRef.current = t;
+      setTarget(t);
+      if (t) setLabel(targetLabel(t));
+      setPhase("running");
+      setCancelling(false);
+      buf.current = new ProgressBuffer();
+      setStages({});
+      setStatus(null);
+      setTick(0);
+      const go = async (): Promise<Outcome | undefined> => {
+        if (prev) await prev;
+        if (ctrl.current !== c) return undefined;
+        return opts.deps.verify({
+          signal: c.signal,
+          onProgress: (p) => {
+            if (ctrl.current === c) buf.current.apply(p);
+          },
+          ...(t ? { target: t } : {}),
+        });
+      };
+      const p = go();
+      inflight.current = p.then(noop, noop);
+      p.then(
         (o) => {
-          if (ctrl.current !== c || finished.current) return;
+          if (!o || ctrl.current !== c || finished.current) return;
           setOutcome(o);
           setSelected(0);
           setExpanded(new Set());
@@ -136,12 +164,40 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
           else finish(2, sanitize(e instanceof Error ? e.message : String(e)));
         },
       );
-  }, [opts.deps, finish]);
+    },
+    [opts.deps, finish],
+  );
 
   useEffect(() => {
-    run();
+    if (!picking) run();
     return () => ctrl.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run]);
+
+  // The header names the range with the short shas of what is actually compared (the merge base and the head).
+  useEffect(() => {
+    if (!target || !opts.repoRoot) return;
+    let live = true;
+    const text = targetLabel(target);
+    if (target.mode === "diff") {
+      describeRange(opts.repoRoot, target.base, target.head).then(
+        (r) => live && setLabel(`${text} (${r.baseSha}..${r.headSha})`),
+        noop,
+      );
+    }
+    return () => void (live = false);
+  }, [target, opts.repoRoot]);
+
+  /** Picker result: remember the range, then switch (an equal range just reruns). */
+  const switchTo = (t: UiTarget): void => {
+    setRecent((r) => [t, ...r.filter((x) => !sameTarget(x, t))].slice(0, 5));
+    setPicking(false);
+    run(t);
+  };
+  const openPicker = (): void => {
+    if (!opts.repoRoot) return flash("the range picker needs a git repository", "warn");
+    setPicking(true);
+  };
 
   const vm: VerifyViewModel | null = useMemo(
     () => (outcome ? buildViewModel(outcome.report, { evidence: true, fix: true, notChecked: true, reportSha: outcome.reportSha, reportPath: outcome.reportPath }) : null),
@@ -213,9 +269,10 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
   };
 
   useInput((input, key) => {
-    if (finished.current) return;
+    if (finished.current || picking) return;
     const ctrlC = key.ctrl && input === "c";
     if (phase === "running") {
+      if (input === "r" && opts.repoRoot) return setPicking(true);
       if (ctrlC || key.escape || input === "q") {
         if (cancelling) return finish(130);
         setCancelling(true);
@@ -315,7 +372,8 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
       });
     } else if (key.leftArrow || input === "h") setExpanded((e) => new Set([...e].filter((i) => i !== selected)));
     else if (input === "?") setMode("help");
-    else if (input === "r") run();
+    else if (input === "r") openPicker();
+    else if (input === "u") run();
     else if (input === "p" && onFindings && f) {
       setPreview({ n: f.n, rule: f.rule, preview: opts.deps.preview(outcome.report, f.n), scroll: 0 });
       setMode("preview");
@@ -330,16 +388,32 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     } else if (["p", "o", "c"].includes(input)) flash("select a finding on the Findings panel first", "warn");
   });
 
+  // ----- range picker (over the session; Esc returns to it unchanged) -----
+  if (picking && opts.repoRoot) {
+    return (
+      <RangePicker
+        repoRoot={opts.repoRoot}
+        color={opts.color}
+        columns={columns}
+        rows={rows}
+        initial={target ?? null}
+        recent={recent}
+        onRun={switchTo}
+        onCancel={() => (target === undefined && opts.pick ? finish(130) : setPicking(false))}
+      />
+    );
+  }
+
   // ----- running -----
   if (phase === "running" || !vm || !outcome) {
     const frame = SPINNER[Math.floor(tick / 2) % SPINNER.length]!;
     const secs = Math.floor(tick / 20);
     const lines: Line[] = [
-      ...startHeader({ columns, rows }, opts.version ?? "", opts.target, secs),
+      ...startHeader({ columns, rows }, opts.version ?? "", label, secs),
       [],
       ...progressLines(stages, frame, width),
       [],
-      [muted(cancelling ? "cancelling: stopping child processes and removing temp files (press again to leave at once)" : "Esc / q / Ctrl-C cancels")],
+      [muted(cancelling ? "cancelling: stopping child processes and removing temp files (press again to leave at once)" : `Esc / q / Ctrl-C cancels${opts.repoRoot ? "   r chooses another range" : ""}`)],
     ];
     return <Lines lines={lines} color={opts.color} />;
   }
@@ -378,12 +452,12 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
             ? prompt.kind === "accept" ? "y accept   n / Esc cancel" : "Enter submit   Esc cancel"
             : tab === "Rules"
               ? "↑↓ move  Enter expand  a accept  d dismiss  D draft  R mine again  Tab panel  ? help  q quit"
-              : "↑↓ move  Enter expand  Tab panel  p preview fix  o open  r rerun  R rules  c copy  ? help  q quit";
+              : "↑↓ move  Enter expand  Tab panel  p preview  o open  r range  u rerun  R rules  c copy  ? help  q quit";
 
   return (
     <Box flexDirection="column" width={columns}>
       <LineView line={parts.main} color={opts.color} />
-      <LineView line={parts.meta} color={opts.color} />
+      <LineView line={target ? [muted(`${sanitize(label)} · ${vm.config} · aicek ${vm.version}`)] : parts.meta} color={opts.color} />
       <LineView line={[...tabLine, muted(more)]} color={opts.color} />
       <Lines lines={win.shown} color={opts.color} />
       <Text> </Text>

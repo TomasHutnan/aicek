@@ -324,11 +324,11 @@ describe("progress and cancel (fake engine)", () => {
     expect(t.result()).toMatchObject({ exitCode: 2, error: "config file not found" });
   });
 
-  it("r reruns verify and shows progress again", async () => {
+  it("u reruns verify and shows progress again", async () => {
     const verify = vi.fn(async () => outcome(golden("patch-b")));
     const t = mount(harness(golden("patch-b"), { verify }));
     await tick();
-    t.stdin.write("r");
+    t.stdin.write("u");
     await tick(60);
     expect(verify).toHaveBeenCalledTimes(2);
     expect(t.lastFrame()).toContain("[Findings 2]");
