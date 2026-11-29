@@ -69,10 +69,14 @@ If you learn new facts (answers from mentors, new data), add them to `challenge.
   mkdir -p .claude/skills
   ln -s ../../.agents/skills/<skill-name> .claude/skills/<skill-name>
   ```
+- The three `aicek-*` skills are product content: `aicek/scripts/bundle-skills.mjs` bundles them into the package and the Docker image, and `aicek/test/skills/docs.test.ts` fails when they mention a command or flag the CLI lacks. Change a CLI flag, update the skills.
 - If you find a real skill file in an agent-specific folder, move it into `.agents/skills/` and replace it with a symlink.
 
 | Skill | Use for |
 | :--- | :--- |
+| `.agents/skills/aicek-feedback-loop/` | Changing code in a repo with `aicek.yml`: run `verify --plain`, fix the cause, rerun until PASS, report `notChecked` honestly. Shipped with the tool (`aicek skills install`) |
+| `.agents/skills/aicek-rules/` | Writing or reviewing `aicek.yml` rules, `reconfig` proposals, validating a rule on a failing and a passing branch. Shipped with the tool |
+| `.agents/skills/aicek-ci/` | Wiring aicek into GitHub Actions (digest-pinned image, comment job, SARIF, `aicek-approved` label), exit 2 troubleshooting. Shipped with the tool |
 | `.agents/skills/perun-inference/` | Any LLM or embedding call against the hackathon PERUN API (models, limits, determinism, troubleshooting). Relevant for `patch` and `reconfig` only. Read `SKILL.md` first; `reference.md` has the details. |
 
 ## Secrets
