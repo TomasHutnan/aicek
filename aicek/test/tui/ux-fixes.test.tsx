@@ -95,7 +95,7 @@ describe("bad start ref in the session", () => {
     expect(verify).not.toHaveBeenCalled();
     t.stdin.write(KEY.enter);
     await until(() => verify.mock.calls.length === 1);
-    expect(verify.mock.calls[0]![0]).toMatchObject({ target: { mode: "diff", base: "main", head: "origin/patch-b" } });
+    expect((verify.mock.calls[0] as unknown[])[0]).toMatchObject({ target: { mode: "diff", base: "main", head: "origin/patch-b" } });
     await until(() => t.lastFrame()!.includes("[Findings 2]"));
     t.unmount();
   });
