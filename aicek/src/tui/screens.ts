@@ -85,7 +85,7 @@ export function findingsBody(vm: VerifyViewModel, selected: number, expanded: Re
 }
 
 export function probeBody(vm: VerifyViewModel, width: number): Body {
-  if (vm.probes.length === 0) return { lines: [[muted("no change experiment configured or run (aicek.yml: policies.<name>.experiment)")]], focus: 0 };
+  if (vm.probes.length === 0) return { lines: [[muted("no probe configured or run (aicek.yml: policies.<name>.probe)")]], focus: 0 };
   const lines: Line[] = [];
   vm.probes.forEach((p, i) => {
     if (i > 0) lines.push([]);

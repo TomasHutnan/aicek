@@ -24,7 +24,7 @@ export function batchDispatch(o: Order): Result { return canDispatch(o) ? dispat
       canDispatch: {
         file: "src/orders/policy.ts",
         used_by: ["src/handlers.ts#*"],
-        experiment: { requirement: "$subject.shippingLabel != null", tests: "tests/requirements/label.req.ts" },
+        probe: { requirement: "$subject.shippingLabel != null", tests: "tests/requirements/label.req.ts" },
       },
     });
     const labels = policySitesIn(cfg, facts, "canDispatch").handlers.map((h) => h.label);

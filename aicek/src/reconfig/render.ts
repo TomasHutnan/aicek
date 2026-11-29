@@ -23,11 +23,11 @@ export function applyProposals(configText: string, proposals: readonly Proposal[
   const doc = parseDocument(configText);
   if (!isMap(doc.contents)) throw new Error("config is not a YAML mapping");
   for (const p of proposals) {
-    if (p.kind === "experiment") {
+    if (p.kind === "probe") {
       const policy = (doc.get("policies", true) as YAMLMap | undefined)?.get(p.name, true);
       if (!(policy instanceof YAMLMap)) throw new Error(`policy ${p.name} does not exist in the config`);
-      if (policy.has("experiment")) throw new Error(`policy ${p.name} already has an experiment`);
-      const key = new Scalar("experiment");
+      if (policy.has("probe")) throw new Error(`policy ${p.name} already has a probe`);
+      const key = new Scalar("probe");
       if (opts.comments) key.commentBefore = ` PROPOSED by aicek reconfig (${p.id}; drafted by LLM). Review, then keep or delete.`;
       policy.items.push(doc.createPair(key, doc.createNode(p.entry, { flow: false } as never)));
       continue;

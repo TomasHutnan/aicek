@@ -64,6 +64,7 @@ Draft notes for the submission. One home for the talk: slides, demo script, comp
 | 7 | Fix it | `git switch -c scratch patch-b`, then `npm run aicek -- patch -B` | Findings carry `edits`, so no LLM: two commits swap the copies for `canDispatch`; verify reruns: PASS, score 36 to 4. Push and CI turns green only if the network is fast; otherwise stop at the local PASS | Must (local), if-time (push) |
 | 8 | edit-config | Open the `edit-config` PR | GATE-001 blocker "PR changes the gate's config; held until approved", evidence "removed policies.canDispatch.used_by.batch", "handlers checked: before portal, api, batch; after portal, api". Add the `aicek-approved` label: it passes, the report shows the approved hash | Must (the gate polices itself) |
 | 9 | patch-c | Open the PR (or run locally) | CHG-002 plus DUP-002: the copy forgot `hold`. Input `{ hold: true, ready: true }`: the API dispatches, `canDispatch` rejects. Proof: "confirmed by running `.aicek/witness/3a607ec13b08.test.ts`". A real test ran and failed as predicted | If time |
+| 9b | patch-b-restyled | `git diff --stat main..patch-b` then `main..patch-b-restyled` (44 vs 170 lines), show the two handlers side by side, then `npm run aicek -- verify main..patch-b-restyled --plain` | Different names, comments, formatting and shape of the condition (`hold \|\| !ready` after a destructure; `const blocked = !(item.ready && !item.hold)`), about 4 times the lines, same mistake. Same result: FAIL, score 36, the same two CHG-002 fingerprints, the same decision hash as patch-b, table PASS / FAIL / FAIL. "Aicek judges what the code does, not how it looks" | If time |
 | 10 | tests-weakened | Open the PR, 30 s | Tests are green (6 pass, 1 skipped). TST-001 at `tests/policy.spec.ts:13` (`toBe` became `toBeDefined`) and `tests/portal.spec.ts:12` (`.skip`). TST-006 for a test with no assertion. Score 2 to 5 | If time |
 | 11 | guard-bypass | Open the PR, 30 s | Handlers do call `canDispatch`. Three CHG-002 blockers: result ignored (`src/api.ts:6`), `canDispatch(o) \|\| true` (`src/batch.ts:6`), `dispatch(o)` before the check (`src/portal.ts:6`). A "does it call the policy" check would pass these | If time |
 | 12 | architecture-drift | Open the PR, 30 s | One shortcut, several rules: `layers` blocker (`src/portal.ts:3`, `entry-points-not-to-infra`), `service-naming` blocker (`src/services/OrderReports.ts:3`, "Classes in src/services/ must be named *Service"), CHG-005 CRAP 72 > 30 with TST-005 for the untested lines. Score 0 to 84. These are the owner's rules in ast-grep and dependency-cruiser. See the note at the top | If time |
@@ -93,7 +94,7 @@ Claims only from [research.md](research.md) and [tools.md](tools.md). SonarQube'
 | Runs code to check a claim | Tests only | No | No | Yes | Probe and witness tests, in a throw-away copy |
 | Fix | None | Some AI CodeFix (LLM) | Suggestions | None | Deterministic edits first (`patch`), agent only for the rest |
 
-- SonarQube is our baseline, not our pitch: pass/fail PR gate, clean-as-you-code, CPD, complexity, custom plugin rules ([research.md](research.md#sonarqube)). What we add: duplication by meaning below CPD thresholds, awareness of the existing solution, edit sites per entry point, the change experiment.
+- SonarQube is our baseline, not our pitch: pass/fail PR gate, clean-as-you-code, CPD, complexity, custom plugin rules ([research.md](research.md#sonarqube)). What we add: duplication by meaning below CPD thresholds, awareness of the existing solution, edit sites per entry point, the probe.
 - "Isn't this still static analysis?" Mostly, yes, and we say so. The owner rejected generic static analysis (pitch table in [section 8](#8-pitch-lines-moved-from-roadmapmd)). The product is the owner's enforceable hygiene config; AST analysis is the engine.
 - Mutation testing (Stryker) is planned, not built, so it is a gap we name, not a comparison we win ([rules.md](rules.md#planned-not-implemented)).
 - Closest commercial match is LLM review with custom rules, "non-deterministic by design"; the paper OpenCodeReview, with "determinism" in its title, does not measure run-to-run consistency of its reviewer ([research.md](research.md#existing-tools)).
@@ -193,7 +194,7 @@ Every value is from the repo. Demo branch results are pinned by goldens and chec
 11. **Does it replace code review?** No, it takes over the mechanical part: consistent policy enforcement. Whether a requirement was understood, a name is meaningful, or an abstraction is right is out of scope, and the report says so ([research.md](research.md#what-human-review-delivers)).
 12. **What does the owner have to write?** A policy (function, handlers that must use it, optionally the next requirement and its tests), layer and naming rules in ast-grep or dependency-cruiser. `reconfig` proposes the first draft from the repo.
 13. **A big diff?** Diff mode checks changed files and their importers. Facts are cached per snapshot; Hono numbers above. TODO: no measurement on a large diff.
-14. **What if the owner's policy has no tests per entry point?** The probe needs requirement tests per entry point. If they don't load or an entry point already passes, the experiment is invalid, `probes` stays empty and the reason goes to `notChecked`; the static findings still stand.
+14. **What if the owner's policy has no tests per entry point?** The probe needs requirement tests per entry point. If they don't load or an entry point already passes, the probe is invalid, `probes` stays empty and the reason goes to `notChecked`; the static findings still stand.
 15. **Isn't this just static analysis?** Mostly, and we say so. The owner rejected generic static analysis; ours checks the owner's rules for this project, on the diff, with rule IDs and evidence, and some rules run code.
 
 ## 7. Limits we state openly
@@ -226,8 +227,8 @@ The step-by-step version is [section 2](#2-live-demo-script-5-7-minutes). The or
   | Rules written by hand | Rules also proposed from the repo itself; the owner accepts them |
   | No architecture intent | The owner's policies and layers checked against the actual code |
 
-  Some rules also run code (the change experiment). Line: "AST analysis is the engine, not the product. The product is the owner's enforceable hygiene config."
+  Some rules also run code (the probe). Line: "AST analysis is the engine, not the product. The product is the owner's enforceable hygiene config."
 - **Your own agent or ours:** the skills (`aicek skills install`) teach Claude Code, Codex, OpenCode the loop verify, fix the cause, rerun; `patch --agent` is the built-in option. The gate stays deterministic whichever agent writes the code.
-- **On top of SonarQube** ([research.md](research.md#sonarqube)): duplication by meaning below CPD thresholds; awareness of the existing solution; edit sites per entry point; the change experiment.
+- **On top of SonarQube** ([research.md](research.md#sonarqube)): duplication by meaning below CPD thresholds; awareness of the existing solution; edit sites per entry point; the probe.
 - **A non-deterministic generator, a deterministic evaluator** (AlphaEvolve, GenProg): the AI proposes, the gate decides, and it polices its own fixer.
 - Vocabulary judges know: *architecture fitness functions*, *harness engineering*.

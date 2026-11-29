@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { LineCounter, parseDocument, isNode, visit } from "yaml";
+import { LineCounter, parseDocument, isNode, isMap, isScalar, visit } from "yaml";
 import type { z } from "zod";
 import { ConfigError } from "../errors.js";
 import { TOOL_VERSION } from "../version.js";
@@ -56,6 +56,7 @@ export function loadConfig(path: string, opts: LoadOptions = {}): LoadedConfig {
     const why = line !== undefined ? "YAML aliases are not allowed" : `invalid YAML: ${(e as Error).message.split("\n")[0]}`;
     throw new ConfigError(why, path, line ?? 1);
   }
+  rejectRenamedKeys(doc, lc, raw, path);
   const parsed = configSchema.safeParse(raw);
   if (!parsed.success) {
     const issue = firstIssue(parsed.error);
@@ -72,6 +73,24 @@ export function loadConfig(path: string, opts: LoadOptions = {}): LoadedConfig {
   }
 
   return { path, config, raw, hash: configHash(raw) };
+}
+
+/** `policies.<name>.experiment` was renamed to `probe`; no silent alias, so the old key is a clear error. */
+function rejectRenamedKeys(doc: ReturnType<typeof parseDocument>, lc: LineCounter, raw: unknown, path: string): void {
+  const policies = (raw as { policies?: unknown } | null)?.policies;
+  if (typeof policies !== "object" || policies === null || Array.isArray(policies)) return;
+  for (const name of Object.keys(policies).sort()) {
+    const p = (policies as Record<string, unknown>)[name];
+    if (typeof p !== "object" || p === null || !("experiment" in p)) continue;
+    const map = doc.getIn(["policies", name], true);
+    let line: number | undefined;
+    if (isMap(map)) {
+      const pair = map.items.find((i) => isScalar(i.key) && i.key.value === "experiment");
+      const r = isNode(pair?.key) ? pair.key.range : undefined;
+      if (r) line = lc.linePos(r[0]).line;
+    }
+    throw new ConfigError(`policies.${name}.experiment was renamed to policies.${name}.probe`, path, line ?? lineOf(doc, lc, ["policies", name]));
+  }
 }
 
 function firstIssue(err: z.ZodError): { path: (string | number)[]; message: string } {

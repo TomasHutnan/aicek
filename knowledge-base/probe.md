@@ -1,6 +1,6 @@
-# The change experiment (CHG-003)
+# The probe (CHG-003)
 
-Configured by `policies.<name>.experiment` ([config-format.md](config-format.md#policiesname)). It confirms the static findings by running tests: inject the next requirement at a site, run each entry point's tests, see which entry points it reached. It produces the owner's table and the "sites needed" number. Code: `aicek/src/probe/`.
+Configured by `policies.<name>.probe` ([config-format.md](config-format.md#policiesname)). The probe is a change experiment: it confirms the static findings by running tests: inject the next requirement at a site, run each entry point's tests, see which entry points it reached. It produces the owner's table and the "sites needed" number. Code: `aicek/src/probe/`.
 
 ## The owner's table
 | Tests after one edit | Portal | API | Batch | Sites needed for all to pass |
@@ -19,7 +19,7 @@ Configured by `policies.<name>.experiment` ([config-format.md](config-format.md#
 
 ## Algorithm
 Inputs: the decision sites from the static step, sorted by file then line, and the head snapshot.
-0. **Sanity run on the unmodified head:** the requirement tests must fail for every entry point. If the tests don't load, or an entry point has no tests or already passes, the experiment is invalid: `probes` stays empty and the reason goes to `notChecked`.
+0. **Sanity run on the unmodified head:** the requirement tests must fail for every entry point. If the tests don't load, or an entry point has no tests or already passes, the probe is invalid: `probes` stays empty and the reason goes to `notChecked`.
 1. **Subject:** the receiver the condition's policy-field reads hang off (`job.order.onHold` → `job.order`); in the policy itself, the parameter. A destructured parameter has none: `notChecked`.
 2. **Direction** from the AST. *Reject*: the true branch ends in `return reject(…)`, `return false`, `continue`, `throw` or `res.status(4xx)`. *Allow*: a `return <expr>` inside the policy; a `filter`/`some`/`every` callback; an `if` whose true branch doesn't reject while the `else` or next statement does. Anything else: unknown direction, reported, never guessed.
 3. **Rewrite the condition node** (ts-morph, not text replace), with `R` = the requirement with the parenthesised subject:
@@ -27,7 +27,7 @@ Inputs: the decision sites from the static step, sorted by file then line, and t
 4. **Compile check in memory:** an edit that adds a type error to the edited file marks the site **not injectable** (reported, no crash).
 5. **Run in an isolated copy per site** (`$TMPDIR/aicek/<treeHash>/probe-…/site-N`): write the edited file, run the requirement tests with the repo's vitest (`--pool=forks --maxWorkers=1 --no-file-parallelism --reporter=json --outputFile=…`). Vitest has no `--include` flag and the repo's config doesn't match `*.req.ts`, so the probe writes its own `vitest.aicek-probe.config.ts` into the copy. Record PASS/FAIL per entry point (top-level `describe` = `used_by` label), then delete the copy.
 6. **Matrix and minimal set:** rows are sites, columns entry points. Exact minimal cover for up to 12 sites (ties by sorted site order); greedy above that, marked `approximate`. An entry point no single-site edit fixes is reported in `notChecked` and not counted.
-7. **Confirm:** apply the minimal set together in one fresh copy; the requirement tests must all pass. If `experiment.regression` is set it runs here once; its result is evidence only and never changes the table (existing tests that build orders without a label are expected to need updating). A failed confirm adds a `notChecked` entry.
+7. **Confirm:** apply the minimal set together in one fresh copy; the requirement tests must all pass. If `probe.regression` is set it runs here once; its result is evidence only and never changes the table (existing tests that build orders without a label are expected to need updating). A failed confirm adds a `notChecked` entry.
 
 `expected` / `actual` are parsed from vitest's assertion message, since its JSON reporter has no structured values.
 

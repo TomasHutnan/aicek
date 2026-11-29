@@ -18,7 +18,7 @@ A rule kind is an adapter: `(facts_base, facts_head, diff, config) → findings`
 Covers `if`, `return`, `filter`/`some`/`every` callbacks and ternaries.
 1. **Attribute paths become typed symbols:** `o.ready` and `order.ready` both become `Order.ready`; local names are erased.
    - **Receivers stay distinct:** the type name stands for the receiver only when the condition has a single receiver of that type; otherwise receivers are numbered by first occurrence (`a.ready && b.ready` → `Order#1.ready && Order#2.ready`). Aliases of one receiver count once. Locals without a named type become `$N`. Type names are qualified by declaring file, module-level names by their module.
-   - **Single-assignment `const` aliases** (`const r = o.ready`, `const { ready } = o`) are unfolded, but only when nothing the initializer reads may change in its scope (no write, no call that gets the object); otherwise the alias stays an opaque `$N` atom.
+   - **Single-assignment `const` aliases** (`const r = o.ready`, `const { ready } = o`) are unfolded, but only when nothing the initializer reads may change in its scope (no write, no call that gets the object; a call that runs only after the alias's use, in straight-line code of the same function and not via a loop the alias is declared outside of, doesn't count); otherwise the alias stays an opaque `$N` atom.
    - **Optional chaining is kept:** `o?.ready` is a different atom from `o.ready`.
 2. **Atoms are canonicalised** so the truth table doesn't treat `x === "A"` and `x !== "A"` as unrelated: `a !== b` → `!(a === b)`, `a != null` → `!(a == null)`, `a >= b` → `!(a < b)`, `a > b` → `b < a`; literals go on the right of `===`.
 3. `&&` / `||` operands are sorted; negations pushed inward.
@@ -40,7 +40,7 @@ A condition is a *candidate copy* of a policy when it is normalised, in `source`
 | :--- | :--- | :--- |
 | CHG-001 | Edit sites per policy. Not a finding: the count is the `cost` of findings and the table's last column | Site count |
 | CHG-002 | A `used_by` handler doesn't delegate to its policy, **or calls it without using the verdict** ([guard check](#chg-002-guard-check)) | Call graph from the handler (at most 3 hops), no inline decision, the call's value must guard the work |
-| CHG-003 | An entry point an edit at the policy doesn't reach, and no static finding explains it | [probe.md](probe.md) |
+| CHG-003 | Probe: an entry point the next change doesn't reach, and no static finding explains it | [probe.md](probe.md) |
 | CHG-005 | CRAP over `metrics.crap.max` in a changed function (medium). Feeds the score | Complexity + coverage ([score.md](score.md)) |
 
 ## Conventions (third-party engines)

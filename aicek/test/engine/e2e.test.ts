@@ -6,10 +6,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Report } from "../../src/types.js";
 import { assertMatchesGolden, checkConsistency } from "../golden/compare.js";
 import { AICEK, expectedGolden, makeDemo, readReport, runCli, snapshotDigest, withoutPendingNotes, type DemoRepo } from "./demo.js";
 
-const BRANCHES = ["patch-a", "patch-b", "patch-c", "edit-config", "tests-weakened", "guard-bypass", "architecture-drift"] as const;
+const BRANCHES = ["patch-a", "patch-b", "patch-b-restyled", "patch-c", "edit-config", "tests-weakened", "guard-bypass", "architecture-drift"] as const;
 const TIMEOUT = 180_000;
 
 let demo: DemoRepo;
@@ -49,6 +50,30 @@ describe.each(BRANCHES)("verify main..%s", (branch) => {
   }, TIMEOUT);
 });
 
+describe("patch-b-restyled is patch-b in other clothes", () => {
+  it("has the same verdict, findings (rule, severity, fingerprint), score, probe table and decision hash", () => {
+    const run = (branch: string) => {
+      const r = runCli(demo, ["verify", `main..${branch}`]);
+      return { code: r.code, report: readReport(demo).report };
+    };
+    const b = run("patch-b");
+    const r = run("patch-b-restyled");
+    const findings = (x: Report) => x.findings.map((f) => `${f.rule} ${f.severity} ${f.fingerprint}`).sort();
+    process.stdout.write(`decision hash patch-b ${b.report.decisionHash}\ndecision hash patch-b-restyled ${r.report.decisionHash}\n`);
+    expect(r.code).toBe(b.code);
+    expect(r.report.verdict).toBe(b.report.verdict);
+    expect(findings(r.report)).toEqual(findings(b.report));
+    expect(r.report.score.head).toBe(b.report.score.head);
+    const terms = (x: Report) => x.score.terms.map((t) => [t.symbol, t.complexity, t.coverage, t.crap, t.dup, t.sites, t.risk]);
+    expect(terms(r.report)).toEqual(terms(b.report));
+    const table = (x: Report) => x.probes.map((p) => [p.columns, p.oneEdit, p.sitesNeeded, p.matrix.map((m) => [m.direction, m.results])]);
+    expect(table(r.report)).toEqual(table(b.report));
+    expect(r.report.findings.map((f) => f.cost?.sites)).toEqual(b.report.findings.map((f) => f.cost?.sites));
+    expect(r.report.decisionHash).toBe(b.report.decisionHash);
+    expect(r.report.input.treeHash).not.toBe(b.report.input.treeHash);
+  }, TIMEOUT);
+});
+
 describe("verify flags", () => {
   it("--approve-head downgrades GATE-001 to info and passes edit-config", () => {
     const r = runCli(demo, ["verify", "main..edit-config", "--approve-head"]);
@@ -72,7 +97,7 @@ describe("verify flags", () => {
     expect(r.code).toBe(0);
     const { text, report } = readReport(demo);
     expect(r.stdout).toBe(text);
-    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-probe)" });
+    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.probe", reason: "CHG-003 skipped (--no-probe)" });
   }, TIMEOUT);
 
   it("--format text without sarif writes report.json only; --fail-on high is accepted", () => {
@@ -123,7 +148,7 @@ describe("verify flags", () => {
     const { report } = readReport(demo);
     expect({ ...report.score, terms: undefined }).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "not-measured" });
     expect(report.probes).toEqual([]);
-    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.experiment", reason: "CHG-003 skipped (--no-tests)" });
+    expect(report.notChecked).toContainEqual({ site: "policies.canDispatch.probe", reason: "CHG-003 skipped (--no-tests)" });
     expect(report.findings.filter((f) => f.rule === "COV-001")).toEqual([]);
     expect(report.findings.some((f) => f.rule === "CHG-002" && f.severity === "blocker")).toBe(true);
     expect(report.coverage.head.lcovHash).toBeNull();

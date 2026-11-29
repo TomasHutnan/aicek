@@ -11,11 +11,11 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json` (print `report.j
 | `aicek verify at <commit>` | Yes | Checks the whole codebase at a commit |
 | `aicek verify` | Yes | Checks the working tree, fully |
 | `aicek ui [<from>..<to> \| at <commit> \| --base <ref> [--head <ref>]]` (also bare `aicek`, `aicek -i verify …`) | Yes | Interactive session ([below](#ui)). TTY only |
-| `aicek probe --site <file:line>` | Yes | Replays one experiment injection and reruns its tests ([probe.md](probe.md)) |
+| `aicek probe --site <file:line>` | Yes | Replays one probe injection and reruns its tests ([probe.md](probe.md)) |
 | `aicek config [--json] [--github-output] [--from <rev>]` | Yes | Prints the resolved config ([below](#aicek-config)) |
 | `aicek perturb <from>..<to> [--runs N] [--no-tests]` | Yes | Reproducibility proof ([below](#perturb)) |
 | `aicek patch [selection]` | No (agents) | Fixes findings, then reruns `verify` ([below](#patch)) |
-| `aicek reconfig …` | Mining yes, drafting no | Proposes rules ([reconfig.md](reconfig.md)). Flags: `at <commit>`, `--accept <id>...`, `--accept-all`, `--dismiss <id>... --reason "<text>"`, `--show-dismissed`, `--draft "<prose>"`, `--draft-experiment <policy> "<next requirement>"`. Exit 1 on a rejected draft or unknown id; 2 for `--dismiss` without `--reason` or with the same id in `--accept` |
+| `aicek reconfig …` | Mining yes, drafting no | Proposes rules ([reconfig.md](reconfig.md)). Flags: `at <commit>`, `--accept <id>...`, `--accept-all`, `--dismiss <id>... --reason "<text>"`, `--show-dismissed`, `--draft "<prose>"`, `--draft-probe <policy> "<next requirement>"`. Exit 1 on a rejected draft or unknown id; 2 for `--dismiss` without `--reason` or with the same id in `--accept` |
 | `aicek skills install [--dir <repo>] [--agents claude,codex,opencode] [--force]` / `skills list` | Yes (file copy) | Installs the agent skills ([below](#skills)) |
 
 ### `verify` flags
@@ -23,7 +23,7 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json` (print `report.j
 - `--fail-on blocker|high`: overrides `gate.fail_on`.
 - `--approve <hash>` / `--approve-head`: approve a config change for GATE-001 (the head config's hash). CI passes `--approve-head` only in the run triggered by a human adding the `aicek-approved` label.
 - `--no-tests`: don't run the repo's tests: coverage not measured (cov = 100 % in CRAP, no COV-001), probe skipped (`notChecked`: `CHG-003 skipped (--no-tests)`). The header then says `coverage not measured`.
-- `--no-probe`: skip CHG-003; each skipped experiment goes to `notChecked`.
+- `--no-probe`: skip CHG-003; each skipped probe goes to `notChecked`.
 - `--format text,sarif,md`: overrides `output.formats` (`sarif` = `.aicek/report.sarif`, `md` = `.aicek/report.md`; `report.json` is always written; `html` is accepted but skipped with a warning). `--format md` without `text` prints the Markdown to stdout.
 - `--annotations` / `--no-annotations`: GitHub `::error` (blocker, high) and `::warning` (medium) commands at the finding's AST line; overrides `ci.annotations` (default off). Values are escaped per GitHub's rules because repo text is untrusted. They go to stdout after the terminal view, or stderr with `--json`.
 - `--max-findings <n>`: print only the first n findings.
@@ -67,7 +67,7 @@ Interactive mode, built on the same view model as the terminal output (`report` 
 **Rules tab.** `R` (or Enter on an empty panel) runs `reconfig` mining on the working tree (or `at <commit>`): deterministic, no LLM, writes only `.aicek/reconfig/`. It lists proposals, near-misses (`near-miss:<hex>`), rejected drafts, dismissed and stale ids ([reconfig.md](reconfig.md)); Enter shows the evidence and the config entry. On the selected item: `a` asks y/n, then writes `aicek.yml` and the rule files like `--accept` (GATE-001 will hold the change); `d` asks for the required reason, then records the dismissal; `D` takes one line of prose and calls `reconfig --draft` (**LLM, network**, only when `LLM_API_KEY` is set). Each is a thin call to the same `reconfig()` as the command, injected from `cli.ts`; the list is mined again afterwards.
 
 **Determinism:** the UI observes the engine (`VerifyOptions.onProgress`, `signal`); no stage reads them back, so `report.json` is byte-identical with and without it (tested).
-**Limits (v1):** apply is the deterministic path only; findings that need an agent print the `aicek patch -n<k> --agent claude` command. Mining, accepting and drafting can't be cancelled once started; `--draft-experiment` is not in the panel. No mouse, no search in the findings list. The Rules panel mines the working tree or `at <commit>` (a `base..head` range mines the working tree). The kill reaches the child aicek started; a grandchild that traps SIGTERM can outlive it briefly.
+**Limits (v1):** apply is the deterministic path only; findings that need an agent print the `aicek patch -n<k> --agent claude` command. Mining, accepting and drafting can't be cancelled once started; `--draft-probe` is not in the panel. No mouse, no search in the findings list. The Rules panel mines the working tree or `at <commit>` (a `base..head` range mines the working tree). The kill reaches the child aicek started; a grandchild that traps SIGTERM can outlive it briefly.
 
 ## `patch`
 **Selection:** `-a` (default, every finding); `-B` / `-H` / `-M` / `-L` = that severity or higher (lowest threshold wins; upper case keeps `-h` for help); `-nX` = finding number X from the last `verify` (numbers repeat between runs; the fingerprint never changes); `--max-iter N` repeats fix → verify (default one pass); `--agent none|claude|opencode` for findings **without** `edits` (default `none` if every selected finding has edits, else `claude`); `--dry-run` prints tasks and edits, changes nothing.

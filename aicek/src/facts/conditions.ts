@@ -292,14 +292,42 @@ function isPrimitive(n: Node): boolean {
 
 const stableCache = new Map<string, boolean>();
 
+/** An alias use (`use`) of the declaration `decl`: calls that run only after the use can't change what it reads. */
+interface UseSite {
+  use: Node;
+  decl: Node;
+}
+
+/**
+ * True when `call` runs strictly after `site.use` in straight-line code of the same function: it starts after
+ * the use, sits in no nested function (which may be hoisted and run earlier) and the use is in no loop that
+ * the declaration is outside of (a later iteration would run the call before the use).
+ */
+function runsAfterUse(call: Node, site: UseSite, scope: Node): boolean {
+  if (call.getStart() < site.use.getEnd()) return false;
+  // Neither the call nor the use may sit in a nested function: it runs when it is called, not where it is written.
+  if (call.getFirstAncestor((a) => isFunctionNode(a)) !== scope || site.use.getFirstAncestor((a) => isFunctionNode(a)) !== scope)
+    return false;
+  for (let a: Node | undefined = site.use.getParent(); a && a !== scope; a = a.getParent()) {
+    if (
+      Node.isForStatement(a) || Node.isForOfStatement(a) || Node.isForInStatement(a) || Node.isWhileStatement(a) || Node.isDoStatement(a)
+    ) {
+      // Loop-local only when declared in the loop body: an initializer runs once, the incrementor before the next test.
+      const body = a.getStatement();
+      if (!(body.getPos() <= site.decl.getPos() && site.decl.getEnd() <= body.getEnd())) return false;
+    }
+  }
+  return true;
+}
+
 /**
  * True when nothing in the scope (outside `except`) writes to the binding or through it
  * (`x = …`, `x++`, `x.f = …`, `for (x of …)`) and, for objects, nothing passes it to a call or
  * calls a method on it (`mutate(x)`, `x.reset()`), since that may mutate it.
  * `this` is a binding too: its scope is the nearest non-arrow function.
  */
-function isStableRoot(decl: Node, except?: Node): boolean {
-  const key = `${declId(decl)}:${except ? declId(except) : ""}`;
+function isStableRoot(decl: Node, except?: Node, site?: UseSite): boolean {
+  const key = `${declId(decl)}:${except ? declId(except) : ""}:${site ? declId(site.use) : ""}`;
   const cached = stableCache.get(key);
   if (cached !== undefined) return cached;
   let matches: ((n: Node) => boolean) | undefined;
@@ -328,7 +356,10 @@ function isStableRoot(decl: Node, except?: Node): boolean {
       trav.skip();
       return undefined;
     }
-      if (writtenRoots(d).some(m) || (!primitive && passedRoots(d).some(m))) {
+      if (
+        writtenRoots(d).some(m) ||
+        (!primitive && passedRoots(d).some(m) && !(site && scope && runsAfterUse(d, site, scope)))
+      ) {
         stable = false;
         trav.stop();
       }
@@ -339,15 +370,15 @@ function isStableRoot(decl: Node, except?: Node): boolean {
   return stable;
 }
 
-function isStableBinding(decl: Node, except?: Node): boolean {
-  return isStableRoot(decl, except);
+function isStableBinding(decl: Node, except?: Node, site?: UseSite): boolean {
+  return isStableRoot(decl, except, site);
 }
 
 /**
  * Every binding the expression reads (and `this`) is stable, so substituting it at a later use is
  * sound. Writes and calls inside the initializer itself happen before the value is fixed, so they don't count.
  */
-function isUnfoldable(init: Node): boolean {
+function isUnfoldable(init: Node, site?: UseSite): boolean {
   const own = new Set<ts.Node>();
   init.forEachDescendant((d) => {
     if (Node.isParameterDeclaration(d) || Node.isVariableDeclaration(d) || Node.isBindingElement(d)) own.add(d.compilerNode);
@@ -355,7 +386,7 @@ function isUnfoldable(init: Node): boolean {
   const all = [init, ...init.getDescendants()];
   for (const id of all) {
     if (id.getKind() === SyntaxKind.ThisKeyword) {
-      if (!isStableRoot(id, init)) return false;
+      if (!isStableRoot(id, init, site)) return false;
       continue;
     }
     if (!Node.isIdentifier(id)) continue;
@@ -364,13 +395,13 @@ function isUnfoldable(init: Node): boolean {
       continue;
     const decl = id.getSymbol()?.getDeclarations()[0];
     if (!decl || own.has(decl.compilerNode)) continue;
-    if (!isStableBinding(decl, init)) return false;
+    if (!isStableBinding(decl, init, site)) return false;
   }
   return true;
 }
 
 /** A `const x = <expr>` with a plain identifier name whose initializer only reads stable bindings. */
-function constAlias(id: Identifier): VariableDeclaration | undefined {
+function constAlias(id: Identifier, use: Node = id): VariableDeclaration | undefined {
   const sym = id.getSymbol();
   const decl = sym?.getDeclarations()[0];
   if (!decl || !Node.isVariableDeclaration(decl)) return undefined;
@@ -381,7 +412,7 @@ function constAlias(id: Identifier): VariableDeclaration | undefined {
   if (!init) return undefined;
   const u = unwrap(init);
   if (Node.isArrowFunction(u) || Node.isFunctionExpression(u) || Node.isClassExpression(u)) return undefined;
-  if (!isStableBinding(decl) || !isUnfoldable(init)) return undefined;
+  if (!isStableBinding(decl) || !isUnfoldable(init, { use, decl })) return undefined;
   return decl;
 }
 
@@ -485,17 +516,22 @@ class Normalizer {
   private readonly subjects = new Map<string, string>();
   destructured = false;
   private readonly unfolding = new Set<ts.Node>();
+  /** The outermost alias use being unfolded: a chain `const b = a; … b` is judged at the use of `b`. */
+  private outerUse: Node | undefined;
 
   constructor(private readonly rel: RelPath) {}
 
   /** Runs `f` on the initializer of a const alias, guarding against cycles. */
-  private viaAlias<T>(decl: VariableDeclaration, f: (init: Node) => T): T | undefined {
+  private viaAlias<T>(decl: VariableDeclaration, f: (init: Node) => T, use: Node): T | undefined {
     const key = decl.compilerNode;
     if (this.unfolding.has(key) || this.unfolding.size > 32) return undefined;
     this.unfolding.add(key);
+    const outer = this.outerUse;
+    this.outerUse = outer ?? use;
     try {
       return f(decl.getInitializerOrThrow());
     } finally {
+      this.outerUse = outer;
       this.unfolding.delete(key);
     }
   }
@@ -504,9 +540,9 @@ class Normalizer {
   private receiverKey(raw: Node): string {
     const e = unwrap(raw);
     if (Node.isIdentifier(e)) {
-      const alias = constAlias(e);
+      const alias = constAlias(e, this.outerUse ?? e);
       if (alias) {
-        const k = this.viaAlias(alias, (init) => this.receiverKey(init));
+        const k = this.viaAlias(alias, (init) => this.receiverKey(init), e);
         if (k) return k;
       }
       const decl = e.getSymbol()?.getDeclarations()[0];
@@ -575,9 +611,9 @@ class Normalizer {
       };
     }
     if (Node.isIdentifier(e)) {
-      const alias = constAlias(e);
+      const alias = constAlias(e, this.outerUse ?? e);
       if (alias) {
-        const r = this.viaAlias(alias, (init) => this.cond(init));
+        const r = this.viaAlias(alias, (init) => this.cond(init), e);
         if (r) return r;
       }
     }
@@ -715,9 +751,9 @@ class Normalizer {
   private identifier(id: Identifier): Rendered {
     if (id.getText() === "undefined" && !id.getSymbol()?.getDeclarations().some((d) => !d.getSourceFile().isDeclarationFile()))
       return { text: "undefined", literal: true };
-    const alias = constAlias(id);
+    const alias = constAlias(id, this.outerUse ?? id);
     if (alias) {
-      const r = this.viaAlias(alias, (init) => this.render(init));
+      const r = this.viaAlias(alias, (init) => this.render(init), id);
       if (r) return r;
     }
     const decl = id.getSymbol()?.getDeclarations()[0];
@@ -732,7 +768,7 @@ class Normalizer {
           holder.getInitializer() &&
           holder.getVariableStatement()?.getDeclarationKind() === "const" &&
           isStableBinding(decl) &&
-          isUnfoldable(holder.getInitializerOrThrow())
+          isUnfoldable(holder.getInitializerOrThrow(), { use: this.outerUse ?? id, decl: holder })
         )
           return { text: this.property(holder.getInitializerOrThrow(), prop, false), literal: false };
         // A destructured parameter (`{ ready, hold }: Order`) is one receiver without a subject.

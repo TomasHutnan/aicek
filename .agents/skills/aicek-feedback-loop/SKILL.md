@@ -19,7 +19,7 @@ aicek is a deterministic gate: same code and config, same verdict, no LLM. Tests
 ## Fix the cause
 - A handler reimplements a policy (`CHG-002`, `DUP-001`, `DUP-002`): replace the inline condition with a call to the policy function named in the finding (`subject`), using its verdict as the guard. Never copy its condition, never "fix" a drifted copy by editing the copy to match. Add the import if missing.
 - `CHG-002` "ignores the result" / "runs before the check": keep the call, make its result decide, and move work on the subject after it.
-- `CHG-003` (the experiment shows an entry point the policy edit does not reach): run `aicek probe --site <file:line>` (site from `PROBE ... edit=` or the finding) to see which entry point fails and with which test. Fix by routing that entry point through the policy.
+- `CHG-003` (the probe shows an entry point the policy edit does not reach): run `aicek probe --site <file:line>` (site from `PROBE ... edit=` or the finding) to see which entry point fails and with which test. Fix by routing that entry point through the policy.
 - `CON`/convention findings (ast-grep, dependency-cruiser): fix the code to the rule, not the rule.
 - `TST-005/006`, `CRAP`/`COV-001`: add a test that asserts behaviour; do not add an empty one.
 

@@ -231,9 +231,9 @@ export function checkedNotes(base: AicekConfig | null, head: AicekConfig | null)
         const sh = policySeverity(h, code);
         if (sb !== sh) notes.push(`${name} ${code}: before ${sb}; after ${sh}`);
       }
-      const tb = b.experiment?.tests;
-      const th = h.experiment?.tests;
-      if (tb !== th) notes.push(`${name} experiment (CHG-003): before ${tb ?? "not run"}; after ${th ?? "not run"}`);
+      const tb = b.probe?.tests;
+      const th = h.probe?.tests;
+      if (tb !== th) notes.push(`${name} probe (CHG-003): before ${tb ?? "not run"}; after ${th ?? "not run"}`);
     }
   }
   const convs = sortBytes([...new Set([...Object.keys(base.conventions), ...Object.keys(head.conventions)])]);

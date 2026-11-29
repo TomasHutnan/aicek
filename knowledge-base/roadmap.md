@@ -20,6 +20,7 @@ The `aicek-demo` repo (`TomasHutnan/aicek-demo`, public) is generated from `demo
 | `main` | `src/orders/policy.ts` (`canDispatch(o) = o.ready && !o.hold`), `src/portal.ts` (delegates), `src/infra/orderStore.ts`, tests, `aicek.yml`, `tests/requirements/label.req.ts`, layer rule `entry-points-not-to-infra` | green | none (base) |
 | `patch-a` | Adds `src/api.ts`, `src/batch.ts`; both call `canDispatch` | green | **PASS**, 0 → 4; table PASS/PASS/PASS, 1 site |
 | `patch-b` | Same handlers, each inlines `!o.ready \|\| o.hold` | green | **FAIL**, 0 → 36; 2 × CHG-002 (`src/api.ts:5`, `src/batch.ts:5`); table PASS/FAIL/FAIL, 3 sites |
+| `patch-b-restyled` | Patch B's mistake by a "different author": 6 files, 170 lines vs 44; `hold \|\| !ready` after a destructure with if/else in the API handler, `const blocked = !(item.ready && !item.hold)` in batch; other names, comments, JSDoc, a constants/types file | green | **FAIL**, 0 → 36, same as `patch-b`: same 2 × CHG-002 fingerprints and decision hash, table PASS/FAIL/FAIL, 3 sites; lines differ (`src/api.ts:26`, `src/batch.ts:29`) |
 | `patch-c` | API handler inlines `!o.ready` and forgets `hold` (its tests don't cover hold) | green | **FAIL**, 0 → 10; CHG-002 `src/api.ts:4` + DUP-002 `src/api.ts:5` with counterexample `{ hold: true, ready: true }` confirmed by a run witness test |
 | `edit-config` | Drops `batch` from `used_by` in `aicek.yml` | green | **FAIL** GATE-001 until the `aicek-approved` label. No probe (handlers don't exist on `main`); the limit is in `notChecked` |
 | `tests-weakened` | "AI fixed a failing test": `canDispatch` lets held orders through; two tests loosened (`toBeDefined()`, `it.skip`); a new test asserts nothing | green (6 pass, 1 skipped) | **FAIL**, 2 → 5; 2 × TST-001, TST-006, TST-005 |
@@ -39,7 +40,7 @@ Everything below is merged to `main` and covered by tests.
 | Gate | `verify` (diff, `at`, working tree), snapshots, facts cache, base-coverage cache; CHG-002 (with guard check), CHG-003 probe, CHG-005, DUP-001, DUP-002 (with witness tests), TST-001/005/006, COV-001, GATE-001; ast-grep and dependency-cruiser conventions. Measured on Hono 4.13.23 (278 TS files, `--no-tests`): cold 37-41 s → 20-23 s, warm rerun 17 s → 1.0 s, identical output |
 | Proof | `perturb` (reruns, reformat, rebase, reorder, rename); goldens for all 7 demo branches; aicek gates its own repo (root `aicek.yml`) |
 | Fixing | `patch`: deterministic edits first, agents for the rest; one commit per fix |
-| Proposing rules | `reconfig`: mining (policies, layers, naming), `--draft`, `--draft-experiment`, `--accept`, `--dismiss` |
+| Proposing rules | `reconfig`: mining (policies, layers, naming), `--draft`, `--draft-probe`, `--accept`, `--dismiss` |
 | Output | Terminal (pretty and plain), SARIF, Markdown PR comment, annotations, `output.*` / `ci.*` config, per-function score breakdown |
 | Interactive | `aicek ui`: live progress with per-file detail, findings, probe, fix preview, apply, and a Rules tab (mine, accept, dismiss, draft) |
 | Agents | Skills `aicek-feedback-loop`, `aicek-rules`, `aicek-ci`; `aicek skills install` |
@@ -54,6 +55,6 @@ Moved to [presentation.md](presentation.md) (talk, demo script, comparison, Q&A)
 
 ## Dropped ideas (decisions judges may ask about)
 - Ranking SWE-bench patches: Python-only, doesn't show the owner's risk.
-- An LLM reviewer or extension probe in the verdict: judges reject an LLM there; the change experiment keeps the measurable part.
+- An LLM reviewer or extension probe in the verdict: judges reject an LLM there; the probe keeps the measurable part.
 - Agent-loop hooks (Claude Code PostToolUse/Stop) as the product: the brief is a merge gate.
 - A slow-decay history chart and a replayable benchmark of green-but-worse patches: nice evidence, cut for time.

@@ -207,7 +207,7 @@
       "site": "src/batch.ts#batchDispatch"
     },
     {
-      "reason": "CHG-003 canDispatch: requirement tests failed to load; experiment not run",
+      "reason": "CHG-003 canDispatch: requirement tests failed to load; probe not run",
       "site": "tests/requirements/label.req.ts"
     }
   ],

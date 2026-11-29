@@ -24,7 +24,7 @@ fix: review the config change, then approve it with the aicek-approved label (ve
 <summary>Not checked (2)</summary>
 
 - `src/api.ts#apiDispatch`: canDispatch: used\_by handler not found
-- `tests/requirements/label.req.ts`: CHG-003 canDispatch: requirement tests failed to load; experiment not run
+- `tests/requirements/label.req.ts`: CHG-003 canDispatch: requirement tests failed to load; probe not run
 
 </details>
 
