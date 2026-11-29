@@ -20,7 +20,7 @@ describe("verify parsing", () => {
   it("parses --pretty, --plain and --max-findings", () => {
     expect(parseCli(["--pretty", "verify", "--max-findings", "3"])).toMatchObject({ global: { style: "pretty" }, maxFindings: 3 });
     expect(parseCli(["--plain", "verify"])).toMatchObject({ global: { style: "plain" } });
-    expect(parseCli(["verify"]).global).not.toHaveProperty("style");
+    expect(parseCli(["verify"])).not.toHaveProperty("global.style");
     expect(() => parseCli(["--pretty", "--plain", "verify"])).toThrow(/mutually exclusive/);
     expect(() => parseCli(["verify", "--max-findings", "0"])).toThrow();
   });
