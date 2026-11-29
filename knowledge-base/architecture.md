@@ -45,7 +45,7 @@ flowchart LR
 | Module | Responsibility | Depends on |
 | :--- | :--- | :--- |
 | `src/cli.ts` | Command tree, flags, exit codes | commander |
-| `src/config/` | Load, validate and hash `aicek.yml`; typed entries; derived protected set (base ∪ head) | yaml, zod |
+| `src/config/` | Load, validate and hash `aicek.yml`; typed entries; derived protected set (base ∪ head); `resolved.ts` (`aicek config` output and `$GITHUB_OUTPUT` lines). `output.*` / `ci.*` feed renderers only (`src/report/`: terminal, markdown, sarif, `annotations.ts`), never the Report contract | yaml, zod |
 | `src/source/` | Refs, changed files, snapshot directories, tree hash, checked set | git via execa |
 | `src/facts/` | AST facts, condition normaliser, complexity | ts-morph |
 | `src/engine.ts` | Rule registry, pipeline steps 1–10, merge of findings / probes / notChecked from every stage. Slots: `DEFAULT_REGISTRY` (kinds `policy-delegation` CHG-002, `condition-clone` DUP-001, `ast-grep`, `dependency-cruiser`), `POLICY_STAGE` (dup/sites for the score, policy notChecked; `notChecked(config, facts, dir?)` takes the head directory for the CHG-002 guard limits), `PROBE_STAGE` (CHG-003). A planned rule without a kind goes to `notChecked`. `state` rules also run on base for `only_new` | picomatch |

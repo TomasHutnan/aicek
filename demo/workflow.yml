@@ -18,6 +18,10 @@ jobs:
     container:
       image: ghcr.io/tomashutnan/aicek@sha256:76f1df0784a6c474a85b340211ac469deef2ca9186e5e0c89059aff61fa30e6e   # v0.2.0
       options: --user root
+    # The comment job decides from these; it never runs aicek or PR code.
+    outputs:
+      pr_comment: ${{ steps.cfg.outputs.pr_comment }}
+      verify_exit: ${{ steps.verify.outputs.verify_exit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,8 +38,18 @@ jobs:
             rm -rf ./node_modules
           done
           echo "::error::npm ci failed 3 times"; exit 1
-      - env:                              # untrusted values go through env, never into the script text
+      # Which outputs the repo owner wants: ci.* and output.formats from aicek.yml at the BASE branch (so a PR
+      # can't switch off its own comment or upload); a PR that adds the config has no base copy and uses its own.
+      - id: cfg
+        env:
           BASE_REF: ${{ github.base_ref }}
+        shell: bash
+        run: aicek config --from "origin/${BASE_REF}" --github-output >/dev/null
+      - id: verify
+        env:                              # untrusted values go through env, never into the script text
+          BASE_REF: ${{ github.base_ref }}
+          ANNOTATIONS: ${{ steps.cfg.outputs.annotations }}
+          VERIFY_FORMATS: ${{ steps.cfg.outputs.verify_formats }}
           APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'aicek-approved') }}
         shell: bash
         run: |
@@ -43,14 +57,19 @@ jobs:
           rm -f .aicek/report.md         # never post a report.md committed on the PR branch
           args=("origin/${BASE_REF}..HEAD")
           if [ "$APPROVED" = "true" ]; then args+=(--approve-head); fi
-          aicek verify "${args[@]}" --format text,json,sarif,md   # md = .aicek/report.md, the PR comment body
+          if [ "$ANNOTATIONS" = "true" ]; then args+=(--annotations); fi
+          # verify_formats = output.formats plus md/sarif when ci.pr_comment / ci.sarif_upload need them
+          code=0
+          aicek verify "${args[@]}" --format "$VERIFY_FORMATS" || code=$?
+          echo "verify_exit=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
       - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        if: always()
+        if: always() && steps.cfg.outputs.sarif_upload == 'true' && hashFiles('.aicek/report.sarif') != ''
         with:
           sarif_file: .aicek/report.sarif
       # The PR comment is posted by a separate job (below) that never runs PR code: it only gets report.md.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && hashFiles('.aicek/report.md') != ''
+        if: always() && steps.cfg.outputs.pr_comment != 'never' && hashFiles('.aicek/report.md') != ''
         with:
           name: aicek-report-md
           path: .aicek/report.md
@@ -62,7 +81,8 @@ jobs:
   # variable and the AICEK_APP_PRIVATE_KEY secret.
   comment:
     needs: gate
-    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
+    # ci.pr_comment: always | on-failure (only when verify exited 1) | never, passed on by the gate job.
+    if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository && (needs.gate.outputs.pr_comment == 'always' || (needs.gate.outputs.pr_comment == 'on-failure' && needs.gate.outputs.verify_exit == '1')) }}
     runs-on: ubuntu-latest
     permissions: {}
     steps:
