@@ -42,7 +42,7 @@ Every check is deterministic: AST and truth-table analysis, test runs on a snaps
 | Tool | Used for | Note |
 | :--- | :--- | :--- |
 | commander, picocolors, Ink 8 + React 19 | CLI, styled output, interactive `aicek ui` | Ink only on the interactive path (lazy import, enforced by an architecture rule) |
-| SARIF 2.1.0 | Inline annotations in GitHub code scanning | `report.sarif`, uploaded by the workflow |
+| SARIF 2.1.0 | Inline annotations in GitHub code scanning | `report.sarif`, uploaded by the workflow (if enabled) |
 | GitHub Actions + the ai-cek GitHub App | CI gate, sticky PR comment, approval-label reset | Image pinned by digest; the app's key never meets PR code |
 | Docker (GHCR) | The pinned runtime for CI | `ghcr.io/tomashutnan/aicek@sha256:…` |
 | npm tarball on GitHub Releases | `npm ci` + `npm run aicek` locally | Package `ai-cek`, command `aicek` |
