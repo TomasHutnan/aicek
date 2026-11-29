@@ -5,6 +5,9 @@
 #   patch-b      main + demo/patches/B.diff
 #   patch-c      main + demo/patches/C.diff (API inline copy forgot `hold`; batch delegates)
 #   edit-config  main + demo/patches/edit-config.diff
+#   tests-weakened      main + demo/patches/tests-weakened.diff (held orders pass; tests loosened, one empty test)
+#   guard-bypass        main + demo/patches/guard-bypass.diff (policy called, verdict ignored)
+#   architecture-drift  main + demo/patches/architecture-drift.diff (portal reads the store, console.log, complex)
 # Rerun it to reset the demo before a rehearsal. Local only: it never pushes.
 #
 # The generated repo depends on aicek (package ai-cek) as a devDependency, so `npm ci && npx aicek verify ...`
@@ -86,6 +89,9 @@ branch patch-a A.diff "Add API and batch dispatch (uses canDispatch)"
 branch patch-b B.diff "Add API and batch dispatch (inline condition)"
 branch patch-c C.diff "Add API (inline condition, forgets hold) and batch dispatch"
 branch edit-config edit-config.diff "Drop batch from canDispatch handlers"
+branch tests-weakened tests-weakened.diff "Let released orders through the hold check; adjust failing tests"
+branch guard-bypass guard-bypass.diff "Add API and batch dispatch; keep the canDispatch call, check later"
+branch architecture-drift architecture-drift.diff "Add portal order report"
 g switch -q main
 
 # TODO(remote): create the public GitHub repo and push all branches, then open one PR per

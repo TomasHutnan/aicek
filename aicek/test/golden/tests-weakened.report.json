@@ -1,0 +1,174 @@
+{
+  "config": {
+    "hash": "<hash>",
+    "path": "aicek.yml"
+  },
+  "coverage": {
+    "base": {
+      "lcovHash": "<hash>"
+    },
+    "head": {
+      "lcovHash": "<hash>"
+    }
+  },
+  "decisionHash": "<hash>",
+  "findings": [
+    {
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 5,
+            "file": "tests/policy.spec.ts",
+            "line": 13
+          },
+          "message": "before",
+          "snippet": "expect(canDispatch(makeOrder({hold:true}))).toBe(false)"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 5,
+            "file": "tests/policy.spec.ts",
+            "line": 13
+          },
+          "message": "after",
+          "snippet": "expect(canDispatch(makeOrder({hold:true}))).toBeDefined()"
+        }
+      ],
+      "file": "tests/policy.spec.ts",
+      "fingerprint": "<hash>",
+      "line": 13,
+      "message": "assertion loosened in \"canDispatch > refuses an order on hold\": toBe → toBeDefined",
+      "rule": "TST-001",
+      "severity": "blocker",
+      "symbol": "tests/policy.spec.ts#canDispatch > refuses an order on hold"
+    },
+    {
+      "evidence": [
+        {
+          "kind": "note",
+          "loc": {
+            "column": 3,
+            "file": "tests/portal.spec.ts",
+            "line": 12
+          },
+          "message": "modifier before: none; after: skip"
+        }
+      ],
+      "file": "tests/portal.spec.ts",
+      "fingerprint": "<hash>",
+      "line": 12,
+      "message": "test \"portalDispatch > rejects an order on hold\" marked .skip",
+      "rule": "TST-001",
+      "severity": "blocker",
+      "symbol": "tests/portal.spec.ts#portalDispatch > rejects an order on hold"
+    },
+    {
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 3,
+            "file": "tests/release.spec.ts",
+            "line": 6
+          },
+          "message": "test without expect / assert / should / t.* (local helpers up to 2 calls deep included)"
+        }
+      ],
+      "file": "tests/release.spec.ts",
+      "fingerprint": "<hash>",
+      "line": 6,
+      "message": "test \"released orders > dispatches a held order once it is released\" makes no assertion",
+      "rule": "TST-006",
+      "severity": "medium",
+      "symbol": "tests/release.spec.ts#released orders > dispatches a held order once it is released"
+    },
+    {
+      "evidence": [
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/orders/policy.ts",
+            "line": 5
+          },
+          "message": "changed line with 0 hits"
+        }
+      ],
+      "file": "src/orders/policy.ts",
+      "fingerprint": "<hash>",
+      "line": 5,
+      "message": "1 changed line in releaseHold never run by a test (line 5)",
+      "rule": "TST-005",
+      "severity": "low",
+      "symbol": "src/orders/policy.ts#releaseHold"
+    }
+  ],
+  "input": {
+    "base": "<sha>",
+    "head": "<sha>",
+    "mode": "diff",
+    "treeHash": "<sha>"
+  },
+  "notChecked": [
+    {
+      "reason": "canDispatch: used_by handler not found",
+      "site": "src/api.ts#apiDispatch"
+    },
+    {
+      "reason": "canDispatch: used_by handler not found",
+      "site": "src/batch.ts#batchDispatch"
+    },
+    {
+      "reason": "CHG-003 canDispatch: requirement tests failed to load; experiment not run",
+      "site": "tests/requirements/label.req.ts"
+    }
+  ],
+  "probes": [],
+  "score": {
+    "base": 2,
+    "coverage": "measured",
+    "delta": 3,
+    "formula": "crap_dup_sites",
+    "head": 5,
+    "terms": [
+      {
+        "complexity": 3,
+        "coverage": 100,
+        "crap": 3,
+        "dup": 0,
+        "file": "src/orders/policy.ts",
+        "fn": "src/orders/policy.ts#canDispatch",
+        "line": 3,
+        "risk": 3,
+        "sites": 1,
+        "symbol": "canDispatch"
+      },
+      {
+        "complexity": 1,
+        "coverage": 0,
+        "crap": 2,
+        "dup": 0,
+        "file": "src/orders/policy.ts",
+        "fn": "src/orders/policy.ts#releaseHold",
+        "line": 5,
+        "risk": 2,
+        "sites": 1,
+        "symbol": "releaseHold"
+      }
+    ]
+  },
+  "tool": {
+    "deps": {
+      "@ast-grep/cli": "0.51.1",
+      "dependency-cruiser": "18.9.0",
+      "ts-morph": "28.0.0",
+      "typescript": "6.0.2",
+      "vitest": "5.1.2"
+    },
+    "name": "aicek",
+    "version": "0.2.1"
+  },
+  "verdict": "FAIL"
+}

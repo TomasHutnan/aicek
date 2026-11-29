@@ -15,7 +15,7 @@ import {
 const here = (p: string) => new URL(p, import.meta.url);
 const demo = (p: string) => readFileSync(here(`../../../demo/${p}`), "utf8");
 
-// Head configs: patch-a/patch-b keep main's aicek.yml; edit-config drops the batch line (demo/patches/edit-config.diff).
+// Head configs: every branch except edit-config keeps main's aicek.yml; edit-config drops the batch line (demo/patches/edit-config.diff).
 const BASE_YML = demo("base/aicek.yml");
 const BATCH_LINE = "      batch:  src/batch.ts#batchDispatch\n";
 const EDIT_YML = BASE_YML.replace(BATCH_LINE, "");
@@ -25,6 +25,9 @@ const CASES = [
   { name: "patch-b", yml: BASE_YML },
   { name: "patch-c", yml: BASE_YML },
   { name: "edit-config", yml: EDIT_YML },
+  { name: "tests-weakened", yml: BASE_YML },
+  { name: "guard-bypass", yml: BASE_YML },
+  { name: "architecture-drift", yml: BASE_YML },
 ] as const;
 
 const goldenUrl = (name: string) => here(`./${name}.report.json`);
