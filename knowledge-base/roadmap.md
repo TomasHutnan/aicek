@@ -50,9 +50,6 @@ Everything below is merged to `main` and covered by tests.
 
 **Needs the user (publishing):** pushing a `v*` tag publishes the image and the tarball; the demo repo is regenerated with `scripts/make-demo-repo.sh` and force-pushed; GHCR package visibility. The demo CI job runs as root because the runner's mounts aren't writable by the image's `node` user.
 
-## Demo script and pitch
-Moved to [presentation.md](presentation.md) (talk, demo script, comparison, Q&A).
-
 ## Dropped ideas (decisions judges may ask about)
 - Ranking SWE-bench patches: Python-only, doesn't show the owner's risk.
 - An LLM reviewer or extension probe in the verdict: judges reject an LLM there; the probe keeps the measurable part.

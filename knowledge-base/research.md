@@ -37,7 +37,7 @@ We found no tool that derives layout, dependency and call-obligation rules by ro
 
 **Reuse:** Semgrep's good/bad example testing is our self-test step.
 
-## From the team's external research notes (`sources/external-research.txt`)
+## From the team's early external research notes (raw notes removed; this is what we kept)
 - **Taken:** one rule file with ID, severity, path scope and fix hint; rule kinds pattern (ast-grep), boundary (dependency-cruiser) and command; diff + reverse-dependency scoping; a baseline so old violations don't block (our `only_new`); listing what can't be checked deterministically (our `notChecked`).
 - **Skipped:** agent hooks and token benchmarks (our brief is a merge gate), the 100M-LOC framing, an AGENTS.md → rules compiler.
 - **Don't cite without checking:** most 2026 references in those notes (the ETH AGENTS.md study, OpenAI/InfoQ/Devoxx, LintEval), the Meta/Google/Uber statistics, Claude Code hook internals.
