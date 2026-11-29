@@ -44,7 +44,7 @@ function snapshot(branch: string): Side {
 
 beforeAll(() => {
   repo = join(tempDir("aicek-golden-repo-"), "demo");
-  execFileSync("bash", [join(root, "scripts/make-demo-repo.sh"), repo], { stdio: "pipe" });
+  execFileSync("bash", [join(root, "scripts/make-demo-repo.sh"), "--skip-lock", repo], { stdio: "pipe" });
   for (const b of ["main", "patch-a", "patch-b"]) sides.set(b, snapshot(b));
 }, 120_000);
 afterAll(cleanupTemps);

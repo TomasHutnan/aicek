@@ -95,11 +95,11 @@ describe("engine helpers", () => {
     const ids = (mode: "diff" | "at") => planRules(config, { mode, gateSev: "blocker", gate }).map((p) => `${p.instance.id}@${p.source}`);
     expect(ids("diff")).toEqual([
       "CHG-002@policies.canDispatch", "DUP-001@policies.canDispatch", "DUP-002@policies.canDispatch",
-      "no-console@conventions.no-console", "layers@conventions.layers",
+      "no-console@conventions.no-console", "layers@conventions.layers", "service-naming@conventions.service-naming",
       "TST-001@builtins.test_tampering", "TST-006@builtins.empty_tests", "TST-005@builtins.diff_coverage",
       "GATE-001@builtins.gate_integrity",
     ]);
-    expect(ids("at")).toEqual(ids("diff").slice(0, 5));
+    expect(ids("at")).toEqual(ids("diff").slice(0, 6));
     expect(planRules(config, { mode: "diff", gateSev: null, gate }).map((p) => p.instance.id)).not.toContain("GATE-001");
   });
 

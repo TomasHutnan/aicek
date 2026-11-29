@@ -74,7 +74,7 @@ export function makeDemo(): DemoRepo {
   if (!existsSync(join(nm, ".bin", "vitest"))) throw new Error(`run \`npm ci\` in ${join(ROOT, "demo", "base")} first`);
   const top = mkdtempSync(join(tmpdir(), "aicek-engine-"));
   const repo = join(top, "repo");
-  execFileSync("bash", [join(ROOT, "scripts", "make-demo-repo.sh"), repo], { stdio: "ignore" });
+  execFileSync("bash", [join(ROOT, "scripts", "make-demo-repo.sh"), "--skip-lock", repo], { stdio: "ignore" });
   symlinkSync(nm, join(repo, "node_modules"));
   const tmp = join(top, "tmp");
   const work = join(top, "work");
