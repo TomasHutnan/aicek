@@ -57,7 +57,7 @@ jobs:
           rm -f .aicek/report.md         # never post a report.md committed on the PR branch
           args=("origin/${BASE_REF}..HEAD")
           if [ "$APPROVED" = "true" ]; then args+=(--approve-head); fi
-          if [ "$ANNOTATIONS" = "true" ]; then args+=(--annotations); fi
+          if [ "$ANNOTATIONS" = "true" ]; then args+=(--annotations); else args+=(--no-annotations); fi   # base config decides, not the PR
           # verify_formats = output.formats plus md/sarif when ci.pr_comment / ci.sarif_upload need them
           code=0
           aicek verify "${args[@]}" --format "$VERIFY_FORMATS" || code=$?

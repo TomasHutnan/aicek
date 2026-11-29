@@ -282,7 +282,8 @@ async function runVerify(p: Extract<ParsedCommand, { cmd: "verify" }>): Promise<
   if (p.global.json) {
     process.stdout.write(reportText(result.report));
   } else if (p.formats?.includes("md") && !formats.includes("text")) {
-    process.stdout.write(renderMarkdown(result.report));   // `--format md` alone prints the comment body
+    const md = result.config.config.output.markdown;   // same options as the written report.md
+    process.stdout.write(renderMarkdown(result.report, { maxFindings: md.max_findings, maxEvidenceBlocks: md.max_evidence_blocks, ownerTable: md.owner_table, notChecked: md.not_checked }));   // `--format md` alone prints the comment body
   } else if (formats.includes("text")) {
     // evidence/fix/notChecked are resolved too; the renderer on feat/terminal will take them.
     const { color } = resolveTerminal(result.config.config, { flag: p.global.color, env: process.env, isTTY: process.stdout.isTTY === true });
@@ -299,9 +300,11 @@ async function runConfigCmd(p: Extract<ParsedCommand, { cmd: "config" }>): Promi
   const repoRoot = await repoRootOf(process.cwd());
   let content: string | undefined;
   if (p.from) content = (await readFileAt(repoRoot, p.from, p.global.config)) ?? undefined;
+  // An older base config may pin an older aicek; only a config read from that revision skips the version check.
+  const fromRev = content !== undefined;
   if (content === undefined) content = readFileSync(join(repoRoot, p.global.config), "utf8");
   const raw = /^requires:\s*aicek\s+(\d+\.\d+\.\d+)/m.exec(content);
-  const loaded = loadConfig(p.global.config, { content, ...(p.from && raw?.[1] ? { toolVersion: raw[1] } : {}) });
+  const loaded = loadConfig(p.global.config, { content, ...(fromRev && raw?.[1] ? { toolVersion: raw[1] } : {}) });
   if (p.githubOutput) {
     const file = process.env["GITHUB_OUTPUT"];
     if (!file) throw new ConfigError("--github-output needs $GITHUB_OUTPUT");
