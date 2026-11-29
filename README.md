@@ -16,9 +16,11 @@ Needs Node 22 or later and git.
 ```bash
 git clone https://github.com/TomasHutnan/aicek-demo && cd aicek-demo
 npm ci
-npx aicek verify main..patch-b     # FAIL, score 36: the handlers copy the rule instead of calling canDispatch
-npx aicek ui main..patch-b         # the same, as an interactive terminal view
+npm run aicek -- verify main..patch-b     # FAIL, score 36: the handlers copy the rule instead of calling canDispatch
+npm run aicek -- ui main..patch-b         # the same, as an interactive terminal view
 ```
+
+Use `npm run aicek -- …`, not `npx aicek`: an unrelated package on npm is called `aicek`, and `npx` downloads it when the local install is missing. `npm run` only uses this repo's `node_modules`.
 
 The demo app has one owned rule, `canDispatch`. The portal, API and batch handlers must all decide through it.
 Every branch passes its tests; aicek tells them apart.
@@ -52,12 +54,13 @@ Flags, exit codes and output: [knowledge-base/cli.md](knowledge-base/cli.md).
 
 ## Use it in your own repo
 
-1. Add an `aicek.yml` (start with `npx aicek reconfig`; format in [config-format.md](knowledge-base/config-format.md)).
+1. Add an `aicek.yml` (after step 2, start with `npm run aicek -- reconfig`; format in [config-format.md](knowledge-base/config-format.md)).
 2. Install aicek in one of these ways. Each release has the tarball `ai-cek-<version>.tgz` and the image `ghcr.io/tomashutnan/aicek:<version>`. The npm package is `ai-cek`, the command is `aicek`.
    ```bash
    # as a devDependency, from a GitHub release
    npm install --save-dev https://github.com/TomasHutnan/telit-4-ae/releases/download/v<version>/ai-cek-<version>.tgz
-   npx aicek verify main..HEAD
+   npm pkg set scripts.aicek=aicek
+   npm run aicek -- verify main..HEAD
 
    # without installing
    npx --package https://github.com/TomasHutnan/telit-4-ae/releases/download/v<version>/ai-cek-<version>.tgz aicek verify main..HEAD
@@ -67,7 +70,7 @@ Flags, exit codes and output: [knowledge-base/cli.md](knowledge-base/cli.md).
    ```
    Run `npm ci` in the analysed repo first: without its test tooling installed aicek has no coverage and no probe, and says so in the report.
 3. In CI, run the same command. [demo/workflow.yml](demo/workflow.yml) is the full GitHub Actions job: the image pinned by digest, SARIF upload, one sticky PR comment, the `aicek-approved` label. The demo repo's CI uses that pinned image, not the npm install.
-4. `npx aicek skills install` teaches Claude Code, Codex and OpenCode to run the gate and fix the cause.
+4. `npm run aicek -- skills install` teaches Claude Code, Codex and OpenCode to run the gate and fix the cause.
 
 ## Determinism
 

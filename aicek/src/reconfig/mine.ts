@@ -1,5 +1,5 @@
 /**
- * Deterministic mining (reconfig.md#1-mining-no-llm): facts in, proposals out. No LLM, network or clock;
+ * Deterministic mining (reconfig.md#1-mining-deterministic-no-llm): facts in, proposals out. No LLM, network or clock;
  * the same facts and config give the same list in the same order.
  *
  * - policies: groups of >= 2 equivalent (or negated-equivalent) conditions in different functions; one of them

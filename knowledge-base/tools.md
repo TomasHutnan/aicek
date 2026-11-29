@@ -1,6 +1,6 @@
 # Tools and detections: overview
 
-What aicek detects, which tool does each check, and why. A summary: the details live in [rules.md](rules.md) (rules and limits), [architecture.md](architecture.md#dependencies) (versions) and [score.md](score.md).
+What aicek detects, which tool does each check, and why. This page is the summary; rules and limits are in [rules.md](rules.md), versions in [architecture.md](architecture.md#dependencies), the score in [score.md](score.md).
 
 ## What aicek detects (implemented)
 Every check is deterministic: AST and truth-table analysis, test runs on a snapshot, no LLM in `verify`.
@@ -12,7 +12,7 @@ Every check is deterministic: AST and truth-table analysis, test runs on a snaps
 | **CHG-002** | A handler that must delegate to the policy doesn't, or calls it without using the result (`void`, `\|\| true`, work before the check, work on the "no" path) | Call graph from the handler (depth 3) + guard analysis of how the result decides | "Calls the policy" isn't enough: the verdict has to decide |
 | **CHG-003** | An entry point that an edit to the policy doesn't reach (**the owner's table**: portal PASS, api FAIL, batch FAIL) | **Probe:** inject the next requirement into the policy, run the requirement tests per handler in a throw-away copy | Measures the cost of the next change by running it |
 | **CHG-005** | A changed function over the CRAP limit (complexity × missing coverage) | ts-morph complexity + V8 coverage (LCOV) | Risky to change, and feeds the score |
-| **ARC-001 / layers** | An import that breaks the owner's layer map, import cycles | dependency-cruiser with the owner's rule file | Architecture decisions survive refactors by an agent |
+| **Layer conventions** (rule ID = the config key, e.g. `layers`) | An import that breaks the owner's layer map, import cycles | dependency-cruiser with the owner's rule file | Architecture decisions survive refactors by an agent |
 | **Conventions** | Any owner pattern rule (`no-console`, "no raw SQL outside `repo/`") | ast-grep rule files on the snapshot | Project rules as code, without writing a plugin |
 | **TST-001** | A test made weaker: assertion removed or loosened (`toEqual` → `toMatchObject`), `skip` / `only` / `todo` added | AST diff of test files, base vs head | The classic "fix the test, not the bug" |
 | **TST-006** | A new or changed test that asserts nothing | Test facts (assertion count) | Coverage without checking |
@@ -45,7 +45,7 @@ Every check is deterministic: AST and truth-table analysis, test runs on a snaps
 | SARIF 2.1.0 | Inline annotations in GitHub code scanning | `report.sarif`, uploaded by the workflow |
 | GitHub Actions + the ai-cek GitHub App | CI gate, sticky PR comment, approval-label reset | Image pinned by digest; the app's key never meets PR code |
 | Docker (GHCR) | The pinned runtime for CI | `ghcr.io/tomashutnan/aicek@sha256:…` |
-| npm tarball on GitHub Releases | `npm ci` + `npx aicek` locally | Package `ai-cek`, command `aicek` |
+| npm tarball on GitHub Releases | `npm ci` + `npm run aicek` locally | Package `ai-cek`, command `aicek` |
 
 ## Where LLMs are used (never in the verdict)
 
@@ -58,10 +58,10 @@ Every check is deterministic: AST and truth-table analysis, test runs on a snaps
 Mining in `reconfig` (policies, layers, naming conventions) is deterministic, and dismissals are recorded in `aicek.yml` with a reason.
 
 ## How we know it works
-- **Goldens:** the expected `report.json` for each of the 7 demo branches, byte-compared in CI.
+- **Goldens:** the expected `report.json` for each of the 7 demo branches, compared field by field in the test suite (hashes and SHAs masked).
 - **`aicek perturb`:** reruns, reformatting, rebasing, reordering and renaming give the same decision hash.
 - **aicek gates its own repo:** every PR here runs aicek (its own layers, "no clock in verify", "no npx", TST-001, GATE-001).
 - **Pre-merge review:** a second model (Gemini) reviews every branch read-only; its findings are verified before fixing.
 
 ## Not detected yet
-Planned in [rules.md](rules.md): near-identical new functions (DUP-007, jscpd), mutation testing on changed lines (TST-002, Stryker), duplicated constants and dependencies (DUP-003/004), mined co-occurrence rules (CON-001). jscpd and Stryker are not installed.
+Planned, not built ([rules.md](rules.md#planned-not-implemented)): near-identical new functions (jscpd), mutation testing on changed lines (Stryker), duplicated constants and dependencies, mined co-occurrence rules. jscpd and Stryker are not installed.
