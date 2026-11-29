@@ -14,5 +14,5 @@
 
 [1mScore[22m [1m0[22m [2m(0 from 0)[22m  [2mΣ CRAP × (1 + copy) × sites[22m
 
-[2mreport  .aicek/report.json · sha256 0180… · decision 91d1…[22m
+[2mreport  .aicek/report.json · sha256 0180… · decision 91d15a5fdc4e52c0adc4c10b579d99c587f0aa2fcd760e45d236875f061bdccb[22m
 [1mnext    [22m[36maicek patch -B[39m [2mfix all blockers[22m   [36maicek patch -n1[39m [2mfix #1[22m

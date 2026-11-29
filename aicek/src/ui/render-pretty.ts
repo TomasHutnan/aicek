@@ -200,7 +200,7 @@ export function notCheckedBlock(vm: VerifyViewModel, width: number): Line[] {
 /** score formula, report location and the next commands. */
 export function footerLines(vm: VerifyViewModel): Line[] {
   const lines: Line[] = [];
-  lines.push([muted(`report  ${vm.report.path}${vm.report.sha ? ` · sha256 ${vm.report.sha}…` : ""} · decision ${vm.report.decision}…`)]);
+  lines.push([muted(`report  ${vm.report.path}${vm.report.sha ? ` · sha256 ${vm.report.sha}…` : ""} · decision ${vm.report.decision}`)]);
   if (vm.next.length > 0) {
     const next: Line = [{ text: "next    ", bold: true }];
     vm.next.forEach((n, i) => {

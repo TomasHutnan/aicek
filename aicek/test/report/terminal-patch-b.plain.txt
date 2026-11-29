@@ -19,5 +19,5 @@ PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=3 portal=PASS api=FAI
 SCORE 36 base=0 delta=+36 formula=sum(CRAP*(1+dup)*sites)
   term: apiDispatch src/api.ts:4 crap=3 dup=1 copies=canDispatch sites=3 risk=18
   term: batchDispatch src/batch.ts:4 crap=3 dup=1 copies=canDispatch sites=3 risk=18
-REPORT .aicek/report.json sha256=0180... decision=9f71...
+REPORT .aicek/report.json sha256=0180... decision=9f7174af0aed24b5f7b9186e4df16a666b262c9c7050a463895fcc79201e2b84
 NEXT aicek patch -B | aicek patch -n1

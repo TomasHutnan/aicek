@@ -1,8 +1,8 @@
-run  variant                  verdict  score  report        decision      vs run 1
-1    exact rerun              FAIL     36     aaaaaaaaaaaa  bbbbbbbbbbbb  PASS same report, same decision
-2    exact rerun              FAIL     36     aaaaaaaaaaaa  bbbbbbbbbbbb  PASS same report, same decision
-3    reformatted              FAIL     36     eeeeeeeeeeee  bbbbbbbbbbbb  PASS same decision, report differs
-4    local variables renamed  PASS     36     ffffffffffff  bbbbbbbbbbbb  FAIL variant changed nothing
+run  variant                  verdict  score  report        decision                                                          vs run 1
+1    exact rerun              FAIL     36     aaaaaaaaaaaa  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  PASS same report, same decision
+2    exact rerun              FAIL     36     aaaaaaaaaaaa  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  PASS same report, same decision
+3    reformatted              FAIL     36     eeeeeeeeeeee  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  PASS same decision, report differs
+4    local variables renamed  PASS     36     ffffffffffff  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  FAIL variant changed nothing
 
 exact reruns share one report hash: yes
 every run shares one decision hash: yes

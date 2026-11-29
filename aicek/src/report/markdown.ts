@@ -187,7 +187,7 @@ function renderMarkdownUncapped(r: Report, opts: MarkdownOptions): string {
     MD_MARKER,
     `## ${r.verdict === "PASS" ? "✅ PASS" : "❌ FAIL"} · aicek change-risk score ${fmtNum(r.score.head)}`,
     "",
-    `**Score** ${score} · formula ${code(formula)} · decision ${code(r.decisionHash.slice(0, 12))}`,
+    `**Score** ${score} · formula ${code(formula)} · decision ${code(r.decisionHash)}`,
     "",
     `**Findings** ${countText}`,
     "",

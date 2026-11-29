@@ -5,4 +5,4 @@ PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=1 portal=PASS api=PAS
 SCORE 4 base=0 delta=+4 formula=sum(CRAP*(1+dup)*sites)
   term: apiDispatch src/api.ts:5 crap=2 dup=0 sites=1 risk=2
   term: batchDispatch src/batch.ts:5 crap=2 dup=0 sites=1 risk=2
-REPORT .aicek/report.json sha256=0180... decision=918b...
+REPORT .aicek/report.json sha256=0180... decision=918beafd3309475743152c4f57b9d8d6675427bda1e5d6d924982ed8266701b5

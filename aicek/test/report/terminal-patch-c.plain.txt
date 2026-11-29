@@ -24,5 +24,5 @@ NOT_CHECKED 2
 SCORE 10 base=0 delta=+10 formula=sum(CRAP*(1+dup)*sites)
   term: apiDispatch src/api.ts:4 crap=2 dup=1 copies=canDispatch sites=2 risk=8
   term: batchDispatch src/batch.ts:5 crap=2 dup=0 sites=1 risk=2
-REPORT .aicek/report.json sha256=0180... decision=fbfa...
+REPORT .aicek/report.json sha256=0180... decision=fbfaac134428b27b9a8c9667e5683b384ee05452404deda7a92ed9b5089d6e7d
 NEXT aicek patch -B | aicek patch -n1

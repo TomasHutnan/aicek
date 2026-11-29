@@ -1,10 +1,10 @@
 [1m[30m[41m FAIL [49m[39m[22m [1m4 runs[22m[2m · 2 of 3 checks hold[22m
 
-[2mrun[22m  [2mvariant                [22m  [2mverdict[22m  [2mscore[22m  [2mreport      [22m  [2mdecision    [22m  [2mvs run 1[22m
-1    exact rerun              [31mFAIL   [39m  36     [2maaaaaaaaaaaa[22m  [2mbbbbbbbbbbbb[22m  [32m✓ same report, same decision[39m
-2    exact rerun              [31mFAIL   [39m  36     [2maaaaaaaaaaaa[22m  [2mbbbbbbbbbbbb[22m  [32m✓ same report, same decision[39m
-3    reformatted              [31mFAIL   [39m  36     [2meeeeeeeeeeee[22m  [2mbbbbbbbbbbbb[22m  [32m✓ same decision, report differs[39m
-4    local variables renamed  [32mPASS   [39m  36     [2mffffffffffff[22m  [2mbbbbbbbbbbbb[22m  [31m✗ variant changed nothing[39m
+[2mrun[22m  [2mvariant                [22m  [2mverdict[22m  [2mscore[22m  [2mreport      [22m  [2mdecision                                                        [22m  [2mvs run 1[22m
+1    exact rerun              [31mFAIL   [39m  36     [2maaaaaaaaaaaa[22m  [2mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[22m  [32m✓ same report, same decision[39m
+2    exact rerun              [31mFAIL   [39m  36     [2maaaaaaaaaaaa[22m  [2mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[22m  [32m✓ same report, same decision[39m
+3    reformatted              [31mFAIL   [39m  36     [2meeeeeeeeeeee[22m  [2mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[22m  [32m✓ same decision, report differs[39m
+4    local variables renamed  [32mPASS   [39m  36     [2mffffffffffff[22m  [2mbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb[22m  [31m✗ variant changed nothing[39m
 
 [2mexact reruns share one report hash: [22m[32myes[39m
 [2mevery run shares one decision hash: [22m[32myes[39m
