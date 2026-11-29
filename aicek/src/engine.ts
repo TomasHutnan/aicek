@@ -663,8 +663,12 @@ export async function verify(opts: VerifyOptions & { selfCheck?: boolean; format
   }
   const outDirRel = outputDir(first.config.config);
   const outDir = join(opts.repoRoot, outDirRel);
-  const written = writeOutputs(outDir, first.report, opts.formats ?? first.config.config.output.formats);
-  await writeWitnessFiles(opts.repoRoot, outDirRel, first.witnesses);
+  const out = first.config.config.output;
+  const written = writeOutputs(outDir, first.report, opts.formats ?? out.formats, {
+    sarif: { minSeverity: out.sarif.min_severity },
+    markdown: { maxFindings: out.markdown.max_findings, maxEvidenceBlocks: out.markdown.max_evidence_blocks, ownerTable: out.markdown.owner_table, notChecked: out.markdown.not_checked },
+  });
+  await writeWitnessFiles(opts.repoRoot, outDirRel, out.witness ? first.witnesses : []);
   if (written.reportSha !== first.reportSha) throw new ToolError("report.json hash differs from the built report");
   return { ...first, outDir, outDirRel, written, ...(selfCheck ? { selfCheck } : {}) };
 }

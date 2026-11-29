@@ -30,7 +30,13 @@ describe("config schema", () => {
     expect(config.metrics.score).toEqual({ formula: "crap_dup_sites", max_increase: null, w_entropy: 0 });
     expect(config.metrics.coverage).toBeUndefined();
     expect(config.builtins).toEqual({ test_tampering: "blocker", gate_integrity: "blocker", empty_tests: "medium", diff_coverage: "low", protected: [] });
-    expect(config.output).toEqual({ formats: ["text", "json", "sarif"], dir: ".aicek/" });
+    expect(config.output).toEqual({
+      formats: ["text", "json", "sarif"], dir: ".aicek/",
+      terminal: { color: "auto", evidence: true, fix: true, not_checked: true },
+      markdown: { max_findings: 50, max_evidence_blocks: 10, owner_table: true, not_checked: true },
+      sarif: { min_severity: "info" }, witness: true,
+    });
+    expect(config.ci).toEqual({ pr_comment: "always", sarif_upload: true, annotations: false });
   });
 
   it("rejects unknown keys with a line number", () => {

@@ -99,6 +99,32 @@ const outputSchema = z
   .strictObject({
     formats: z.array(z.enum(["text", "json", "sarif", "md", "html"])).min(1).default(["text", "json", "sarif"]),
     dir: z.string().min(1).default(".aicek/"),
+    terminal: z
+      .strictObject({
+        color: z.enum(["auto", "always", "never"]).default("auto"),
+        evidence: z.boolean().default(true),
+        fix: z.boolean().default(true),
+        not_checked: z.boolean().default(true),
+      })
+      .prefault({}),
+    markdown: z
+      .strictObject({
+        max_findings: z.number().int().nonnegative().default(50),
+        max_evidence_blocks: z.number().int().nonnegative().default(10),
+        owner_table: z.boolean().default(true),
+        not_checked: z.boolean().default(true),
+      })
+      .prefault({}),
+    sarif: z.strictObject({ min_severity: severitySchema.default("info") }).prefault({}),
+    witness: z.boolean().default(true),
+  })
+  .prefault({});
+
+const ciSchema = z
+  .strictObject({
+    pr_comment: z.enum(["always", "on-failure", "never"]).default("always"),
+    sarif_upload: z.boolean().default(true),
+    annotations: z.boolean().default(false),
   })
   .prefault({});
 
@@ -115,6 +141,7 @@ export const configSchema = z.strictObject({
   builtins: builtinsSchema,
   gate: gateSchema,
   output: outputSchema,
+  ci: ciSchema,
 });
 
 /** The validated config with all defaults applied. */

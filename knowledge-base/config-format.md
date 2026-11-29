@@ -73,10 +73,21 @@ gate:
   fail_on: blocker                    # this severity or higher fails
   only_new: true                      # in diff mode, findings already present at base don't fail
 
-# 6. OUTPUT
+# 6. OUTPUT: what is written and shown. All keys optional; the values below are the defaults
+#    (formats and dir as in the demo repo). None of it changes the verdict, score, findings or decision hash.
 output:
-  formats: [text, json, sarif]       # also: md (report.md, the PR comment body); html is not implemented
   dir: .aicek/
+  formats: [text, json, sarif]       # files written; text = terminal. Also md (report.md, the PR comment body); html is not implemented
+  terminal: { color: auto, evidence: true, fix: true, not_checked: true }
+  markdown: { max_findings: 50, max_evidence_blocks: 10, owner_table: true, not_checked: true }
+  sarif:    { min_severity: info }   # findings below it are left out of report.sarif
+  witness:  true                     # write <dir>/witness/*.test.ts
+
+# 7. CI: which integrations the demo workflow (and any workflow using `aicek config --github-output`) runs.
+ci:
+  pr_comment: always                 # always | on-failure | never
+  sarif_upload: true
+  annotations: false                 # ::error/::warning workflow commands from verify
 ```
 
 ## Field reference
@@ -144,10 +155,45 @@ The team draft's own `where` / `must` / `except` vocabulary is **reserved for v2
 - `only_new`: compares fingerprints with the base snapshot, which diff mode extracts anyway, **as a multiset**. Three identical findings at head against two at base means one is new. No baseline file is needed for PRs; a committed `.aicek/baseline.json` for `verify at` is a later option. **Pre-existing findings are dropped from `report.findings`** (not shown, not numbered, not in the decision hash), so the report lists only the findings this change introduces.
 
 ### `output`
-- `formats`: any of `text` (terminal view), `json` (`report.json`, always written), `sarif` (`report.sarif`), `md` (`report.md`: the GitHub-flavoured PR comment body with the `<!-- aicek-report -->` marker, rendered only from the report; layout in [cli.md](cli.md#output-files)), `html` (not implemented). `dir` is where they go.
+Everything is optional; omitted keys take the defaults in the example. **Output options never change the verdict, score, findings, fingerprints or decision hash**: they only decide what is written and how it is rendered from the finished report. The one visible trace is the DUP-002 confirmation text, which names the witness file the test ran from, whether or not `witness` writes it.
+
+| Key | Meaning |
+| :--- | :--- |
+| `dir` | Where the files go (repo-relative) |
+| `formats` | Any of `text` (terminal view), `json`, `sarif` (`report.sarif`), `md` (`report.md`: the GitHub-flavoured PR comment body with the `<!-- aicek-report -->` marker, layout in [cli.md](cli.md#output-files)), `html` (not implemented). **`report.json` is always written**, whatever `formats` says, because `patch`, `probe` and the terminal summary read it; `json` in the list only documents the intent. `formats` controls the other files and whether the terminal view is printed |
+| `terminal.color` | `auto` (colour when stdout is a TTY and `NO_COLOR` is unset or empty), `always`, `never` |
+| `terminal.evidence` | `false` drops the `why:` evidence lines under each finding (the `cost:` line stays) |
+| `terminal.fix` | `false` drops the `fix:` lines and the `next:` hint |
+| `terminal.not_checked` | `false` drops the `not checked (N)` list from the terminal view (the report keeps it) |
+| `markdown.max_findings` | Rows of the findings table, then `+N more in report.json`. Integer >= 0, default 50 |
+| `markdown.max_evidence_blocks` | Blockers that get a `<details>` evidence block. Integer >= 0, default 10 |
+| `markdown.owner_table` | `false` leaves out the owner's table sections |
+| `markdown.not_checked` | `false` leaves out the not-checked section (also the `Not checked: 0` line) |
+| `sarif.min_severity` | Lowest severity kept in `report.sarif` (`blocker`, `high`, `medium`, `low`, `info`). Default `info`: everything, as before. Rules in the SARIF are those of the kept results |
+| `witness` | `false`: no `<dir>/witness/*.test.ts` files are written (a stale directory is still removed). The witness test still runs and the DUP-002 finding still carries the confirmation |
+
+**Status:** `terminal.color` is applied now; `evidence`, `fix` and `not_checked` are validated and resolved (`aicek/src/config/terminal-options.ts`) but take effect when the terminal renderer on `feat/terminal` is wired to them.
+
+**Precedence:** CLI flags, then `aicek.yml`, then the defaults above. `--format` replaces `output.formats`; `--color` / `--no-color` replace `terminal.color`; `--annotations` / `--no-annotations` replace `ci.annotations`. `terminal.color: always` beats `NO_COLOR`; an explicit choice wins over the environment hint.
+
+### `ci`
+Switches for the CI integration. The CLI does not post comments or upload anything itself; the workflow reads these values with `aicek config --github-output` ([cli.md](cli.md#aicek-config)) and branches on them.
+
+| Key | Meaning |
+| :--- | :--- |
+| `pr_comment` | `always` (sticky comment on every run), `on-failure` (only when verify exited 1, so a PASS posts nothing; an already posted comment stays as it was), `never` |
+| `sarif_upload` | `false`: the workflow skips the code-scanning upload |
+| `annotations` | `true`: `verify` prints GitHub `::error` / `::warning` workflow commands for findings (blocker and high as errors, medium as warnings; low and info none), positioned by the finding's AST line. Default `false`: off, so local runs and other CI systems never see stray command lines |
+
+`aicek config --github-output` also derives `verify_formats`: `formats` plus `md` when `pr_comment` is not `never` and plus `sarif` when `sarif_upload` is true, so the workflow's `--format` always produces what its later steps need.
+
+**Which config the workflow trusts:** the demo workflow reads `ci.*` from the **base** branch's `aicek.yml` (`aicek config --from origin/<base>`), falling back to the checkout only when the base has none (a PR that adds the config). Otherwise a PR could switch its own comment and upload off.
+
+**GATE-001 and the output keys (decision):** `output` and `ci` are **not exempt**; any edit to `aicek.yml` is still held. The tempting argument for an exemption (they cannot change the verdict) is true for the verdict but not for what reviewers see: `ci.pr_comment: never`, `markdown.max_findings: 0` or `sarif.min_severity: blocker` hide findings from the people who approve the PR, and `output.dir` moves where reports go. Cost of keeping it: a cosmetic output edit needs the same `aicek-approved` label as a rule edit. That is cheap next to a PR that quietly mutes its own report. The config hash is therefore still over the whole document as written, `output` and `ci` included.
 
 ## Resolved in the implementation
 Decisions made while writing the schema (`aicek/src/config/schema.ts`):
+- **`output` and `ci`** are described under their own headings above. Their defaults reproduce the behaviour before they existed; `sarif.min_severity` defaults to `info` (not `low`) for that reason.
 - **Config hash** is sha256 over the RFC 8785 canonical JSON of the document **as written**, before defaults. Comments, formatting and key order don't change it; any value edit does. `requires` pins the tool version, so defaults can't drift under the hash.
 - **Every object is strict:** an unknown key is a config error with its line. YAML aliases are rejected.
 - **`conventions.<name>.severity` is required;** there is no default.
