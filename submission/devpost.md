@@ -16,7 +16,7 @@ Challenge 4, "Green CI Lies": AI assistants write code that passes every test wh
 
 In our demo the owner's rule is `canDispatch`. Patch A adds API and batch handlers that call it. Patch B adds handlers with the condition inlined. Both pass all tests. aicek passes A (score 4) and blocks B (score 36) with two CHG-002 findings and the owner's table: the portal passes the next requirement, the API and batch handlers fail it. A third version of B, written by a "different author" with 4 times the code, gives the identical decision hash.
 
-Beyond duplicates, aicek flags weakened tests (TST-001), changed lines no test runs, layer violations, and any PR that edits the gate itself (GATE-001, held until a human adds the `aicek-approved` label). `aicek patch -B` fixes patch B with deterministic edits and no LLM (score 36 to 4). `aicek ui` is an interactive terminal session with a range picker. `aicek reconfig` mines the repo for rule proposals that a human accepts. Skills teach Claude Code, Codex and OpenCode to run the gate and fix the cause.
+Beyond duplicates, aicek flags weakened tests (TST-001), changed lines no test runs, layer violations, and any PR that edits the gate itself (GATE-001, held until a human adds the `aicek-approved` label). `aicek patch -B` fixes patch B with deterministic edits and no LLM (score 36 to 4). `aicek ui` is an interactive terminal session with a range picker. `aicek reconfig` mines the repo for rule proposals that a human accepts. Skills teach Claude Code, Codex and OpenCode to run the gate and fix the cause, and `aicek mcp` exposes the same verdict to any coding agent as read-only MCP tools (`verify`, `explain`, `config`).
 
 ## How we built it
 TypeScript 6 on Node 24. ts-morph gives the AST, symbols and node positions (every line in a finding comes from an AST node). A condition normaliser and truth tables decide whether two conditions are logically equivalent, so a copied rule is found by meaning, not by text. The probe injects the owner's next requirement into the policy in a throw-away copy and runs the requirement tests per entry point with vitest; that is the owner's table. dependency-cruiser and ast-grep run the owner's layer and pattern rules. The score is CRAP (complexity against coverage) multiplied by the copy factor and the edit sites the analysis proves, and every function's term is printed.
@@ -40,12 +40,11 @@ TypeScript 6 on Node 24. ts-morph gives the AST, symbols and node positions (eve
 A passing test suite says little about whether the change fits the project. The checks that matter are the owner's own decisions written as rules (one policy, these layers, these naming rules), checked by analysis that can be reproduced. Probing the next change (run it, count the places that break) is more convincing evidence than any similarity score. And a gate must also police its own fixer: agents under pressure to get green will loosen tests or edit the config.
 
 ## What's next
-- An MCP server (`aicek mcp`) so coding agents can call the gate directly, coming in v0.2.3.
 - More deterministic rules: near-identical new functions (jscpd), mutation testing on changed lines (Stryker), duplicated constants and dependencies.
-- Languages beyond TypeScript.
+- Languages beyond TypeScript: the rules read language-neutral facts, so each language needs one adapter (parser to facts, code edits, test runner).
 
 ## Built with
-TypeScript 6, Node.js 24, ts-morph, vitest, dependency-cruiser, ast-grep, Ink, React, zod, commander, execa, canonicalize (RFC 8785), SARIF 2.1.0, Docker, GitHub Actions, GitHub App, GitHub Container Registry, npm
+TypeScript 6, Node.js 24, ts-morph, vitest, dependency-cruiser, ast-grep, Ink, React, zod, commander, execa, canonicalize (RFC 8785), SARIF 2.1.0, Docker, GitHub Actions, GitHub App, GitHub Container Registry, npm, Model Context Protocol (MCP SDK)
 
 ## Try it out
 - Repo: https://github.com/TomasHutnan/telit-4-ae
@@ -72,4 +71,10 @@ TypeScript 6, Node.js 24, ts-morph, vitest, dependency-cruiser, ast-grep, Ink, R
 | 7 | `07-ui-running.png` | `aicek ui`: live progress with the robot logo |
 | 8 | `08-ui-range.png` | `aicek ui`: pick or switch the range to check |
 | 9 | `09-ui-findings.png` | `aicek ui`: findings with evidence and a fix |
-| 10+ | GitHub screenshots from [SCREENSHOTS.md](SCREENSHOTS.md) | The gate in CI: red check, sticky comment, annotations, held config change, our own repo catching our agents |
+| 10 | `10-gh-comment-patch-b.png` | In the PR: the ai-cek bot's sticky comment on patch B, FAIL 36 with the owner's table |
+| 11 | `11-gh-annotation-patch-b.png` | SARIF puts the finding on the exact line of the diff, with the fix |
+| 12 | `12-gh-alert-patch-b.png` | The same finding as a code-scanning alert on the PR |
+| 13 | `13-gh-comment-patch-a.png` | Patch A in CI: PASS, score 4, every entry point passes the next requirement |
+| 14 | `14-gh-comment-edit-config.png` | A PR that edits the gate's config is held by GATE-001 until a human approves |
+| 15 | `15-ci-dogfood-pr2.png` | aicek on its own repo: our coding agent loosened assertions (toEqual -> toMatchObject), blocked by TST-001 |
+| 16 | `16-ci-dogfood-pr22.png` | aicek on its own repo: another agent deleted two tests, blocked by TST-001 |

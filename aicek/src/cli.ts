@@ -105,6 +105,7 @@ export type ParsedCommand =
   | { cmd: "skills-install"; global: GlobalOptions; dir: string; agents: string; force: boolean }
   | { cmd: "skills-list"; global: GlobalOptions }
   | { cmd: "help"; output: string }
+  | { cmd: "mcp"; global: GlobalOptions; repo: string }
   | { cmd: "version"; output: string };
 
 /** `a..b` → {base, head}. Rejects three-dot ranges and empty sides. */
@@ -305,6 +306,14 @@ export function parseCli(argv: readonly string[]): ParsedCommand {
       if (de.length % 2 !== 0) throw new InvalidArgumentError('usage: aicek reconfig --draft-probe <policy> "<prose of the next requirement>"');
       const probeDrafts = Array.from({ length: de.length / 2 }, (_, i) => ({ policy: de[2 * i]!, prose: de[2 * i + 1]! }));
       result = { cmd: "reconfig", global: global(), target: t, accept: o.accept, acceptAll: o.acceptAll, dismiss: o.dismiss, ...(o.reason !== undefined ? { reason: o.reason } : {}), showDismissed: o.showDismissed, drafts: o.draft, probeDrafts };
+    });
+
+  program
+    .command("mcp")
+    .description("serve verify, explain and config as MCP tools over stdio (read-only, no LLM)")
+    .option("--repo <dir>", "repository to verify (default: the current directory)", ".")
+    .action((o: { repo: string }) => {
+      result = { cmd: "mcp", global: global(), repo: o.repo };
     });
 
   const skills = program.command("skills").description("install the agent skills that teach coding agents to use aicek");
@@ -708,6 +717,11 @@ export async function main(argv: readonly string[]): Promise<ExitCode> {
         return await runSkillsInstall(parsed);
       case "skills-list":
         return await runSkillsList();
+      case "mcp": {
+        const { runMcpServer } = await import("./mcp/server.js");   // lazy: the SDK loads only for `aicek mcp`
+        await runMcpServer({ repo: parsed.repo, configPath: parsed.global.config });
+        return EXIT.PASS;
+      }
       default:
         diag(`${(parsed as { cmd: string }).cmd}: not implemented`, g);
         return EXIT.ERROR;

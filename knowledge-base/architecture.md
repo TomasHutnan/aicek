@@ -64,6 +64,7 @@ All paths under `aicek/src/`.
 | `reconfig/` | Miners, drafters, self-tests, accept and dismiss |
 | `perturb/` | Variant repos for the reproducibility proof |
 | `skills/` | `aicek skills install/list` (lazy import, rule `skills-cli-only`) |
+| `mcp/` | `aicek mcp`: MCP stdio server; tools call `engine.verify` and `config/`, never `patch`/`reconfig` (rule `verify-path-no-llm-modules`). Loaded only by `await import()` from `cli.ts` |
 
 `patch`, `reconfig` and the OpenAI client are kept out of the verify path by a dependency-cruiser rule (`verify-path-no-llm-modules`), which aicek also runs on its own repo.
 
@@ -233,6 +234,7 @@ Exact versions, no `^`; the lockfile is committed; install with `npm ci`; `"type
 | yaml | 2.9.1 | Config parsing with positions | |
 | commander, execa, picomatch, canonicalize, picocolors | 15.1.0, 10.2.1, 4.0.7, 5.1.0, 1.1.1 | CLI, child processes (fixed env), globs, RFC 8785 JSON, colours | |
 | ink, react | 8.0.0, 19.3.1 | `aicek ui` | Runtime dependencies (the image prunes devDependencies). Ink 8 needs React >= 19.3 |
+| @modelcontextprotocol/sdk | 1.32.2 | `aicek mcp` (stdio server) | Accepts zod `^3.25 \|\| ^4.0`, dedupes to our zod 4.6.7. Low-level `Server` with JSON-schema tool definitions; lazy-loaded |
 | dependency-cruiser | 18.9.0 | Layer and cycle rules | Runtime dependency; resolved from aicek's own `node_modules/.bin` |
 | @ast-grep/cli | 0.51.1 | Pattern conventions, `ast-grep scan` | Not `@ast-grep/napi` (it can't run rule files). 0.51.1 because 0.51.2+ was under two weeks old when pinned |
 | openai | 7.65.0 | PERUN client for `reconfig` drafting | Bare model IDs (`gpt-oss-120b`) |

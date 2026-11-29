@@ -7,7 +7,7 @@ import { listSkills } from "../../src/skills/index.js";
 
 /** Keeps the skills from rotting: every `aicek ...` command line and flag they show must exist in the CLI's help. */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".agents", "skills");
-const COMMANDS = ["verify", "ui", "config", "probe", "perturb", "patch", "reconfig", "skills"];
+const COMMANDS = ["verify", "ui", "config", "probe", "perturb", "patch", "reconfig", "skills", "mcp"];
 
 function help(...args: string[]): string {
   const p = parseCli([...args, "--help"]);

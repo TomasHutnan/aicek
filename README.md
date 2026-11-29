@@ -36,6 +36,19 @@ The probe makes the cost visible: aicek injects the next requirement into the po
 
 ![patch -B](docs/images/patch-B.svg)
 
+**In the pull request.** CI reruns the same command. The `ai-cek` bot posts one sticky comment with the verdict, the findings and the owner's table, and SARIF puts each finding on its line in the diff.
+
+<p align="center">
+  <img src="docs/images/gh-comment-patch-b.png" alt="ai-cek bot comment on patch-b: FAIL, score 36, owner's table" width="49%">
+  <img src="docs/images/gh-comment-patch-a.png" alt="ai-cek bot comment on patch-a: PASS, score 4" width="49%">
+</p>
+
+![SARIF annotation at src/api.ts:5](docs/images/gh-annotation-patch-b.png)
+
+A PR that edits the gate's own config is held until a human adds the `aicek-approved` label:
+
+<p align="center"><img src="docs/images/gh-comment-edit-config.png" alt="ai-cek bot comment on edit-config: held by GATE-001" width="70%"></p>
+
 **Interactive.** `aicek ui` shows live progress, findings, evidence and a fix preview, and lets you pick or switch the range with `r`.
 
 ![aicek ui](docs/images/ui-running.svg)
@@ -129,6 +142,9 @@ Every PR to this repo is checked against the root [aicek.yml](aicek.yml) by [.gi
 
 In both cases the tests were green and only aicek objected.
 
+![PR #2 gate log: TST-001, toEqual -> toMatchObject](docs/images/ci-dogfood-pr2.png)
+![PR #22 gate log: TST-001, logo tests removed](docs/images/ci-dogfood-pr22.png)
+
 ## Use it in your own repo
 
 1. Add an `aicek.yml` (after step 2, start with `npm run aicek -- reconfig`; format in [config-format.md](knowledge-base/config-format.md)).
@@ -161,6 +177,7 @@ In both cases the tests were green and only aicek objected.
 | `aicek perturb <base>..<head>` | Reproducibility demo: rerun verify on exact and harmless variants and compare the hashes |
 | `aicek reconfig` | Propose rules for `aicek.yml` by mining the repo or drafting from prose; every config change waits for a human |
 | `aicek config` | Print the resolved config |
+| `aicek mcp [--repo <dir>]` | MCP server over stdio: `verify`, `explain`, `config` as read-only tools for coding agents (same engine and report as `verify`) |
 | `aicek skills install \| list` | Install the agent skills (feedback loop, rules, CI) into a repo |
 
 Flags, exit codes and output: [cli.md](knowledge-base/cli.md).
