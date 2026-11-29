@@ -25,9 +25,9 @@ export function renderReplay(r: ReplayView, t: Term): string {
   const cells: Span[] = [];
   Object.entries(r.row.results).forEach(([c, v], i) => {
     if (i > 0) cells.push({ text: "   " });
-    cells.push(v === "PASS" ? { text: `${GLYPHS.ok} ${c}`, tone: "ok" } : { text: `${GLYPHS.fail} ${c}`, tone: "danger", bold: true });
+    cells.push(v === "PASS" ? { text: `${GLYPHS.ok} ${sanitize(c)}`, tone: "ok" } : { text: `${GLYPHS.fail} ${sanitize(c)}`, tone: "danger", bold: true });
   });
-  const rows = [{ spans: cells }, ...r.failures.map((f) => ({ spans: [{ text: f.column, tone: "danger" as const }, { text: "  " }, repo(f.input), muted(` (expected ${f.expected}, actual ${f.actual})  `), repo(f.test, "muted")] }))];
+  const rows = [{ spans: cells }, ...r.failures.map((f) => ({ spans: [{ text: sanitize(f.column), tone: "danger" as const }, { text: "  " }, repo(f.input), muted(` (expected ${sanitize(f.expected)}, actual ${sanitize(f.actual)})  `), repo(f.test, "muted")] }))];
   const lines: Line[] = [head, ...gutterRows(rows, t.width, 0)];
   const failed = Object.values(r.row.results).some((v) => v !== "PASS");
   if (failed) lines.push(nextLine([{ command: "aicek verify", label: "the full report with this probe" }]));

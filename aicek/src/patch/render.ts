@@ -18,8 +18,8 @@ export function plainEntry(e: PatchEntry): string {
     case "fixed": return `fixed   ${label(e)}  ${(e.commit ?? "").slice(0, 7)} (${e.method ?? "edits"})\n`;
     case "skip": return `skip    ${label(e)}: ${why(e)}\n`;
     case "reject": return `reject  ${label(e)}: ${why(e)}\n`;
-    case "edits": return `edits   ${label(e)}\n${(e.edits ?? []).map((x) => `   ${sanitize(x.file)}:${x.line}:${x.column}-${x.endLine}:${x.endColumn} -> ${JSON.stringify(x.replacement)}\n`).join("")}`;
-    case "task": return `task    ${label(e)} -> ${e.agent}\n${(e.prompt ?? "").split("\n").map((l) => `   | ${sanitize(l)}`).join("\n")}\n`;
+    case "edits": return `edits   ${label(e)}\n${(e.edits ?? []).map((x) => `   ${sanitize(x.file)}:${x.line}:${x.column}-${x.endLine}:${x.endColumn} -> ${sanitize(JSON.stringify(x.replacement))}\n`).join("")}`;
+    case "task": return `task    ${label(e)} -> ${sanitize(e.agent ?? "")}\n${(e.prompt ?? "").split("\n").map((l) => `   | ${sanitize(l)}`).join("\n")}\n`;
   }
 }
 
@@ -91,11 +91,11 @@ function entryRows(e: PatchEntry, width: number): Line[] {
           }
         }
       } else {
-        for (const x of e.edits ?? []) rows.push([lab("edit", "muted"), pathSpan(`${x.file}:${x.line}`), muted(` col ${x.column}-${x.endColumn}  → `), repo(JSON.stringify(x.replacement), "code")]);
+        for (const x of e.edits ?? []) rows.push([lab("edit", "muted"), pathSpan(`${x.file}:${x.line}`), muted(` col ${x.column}-${x.endColumn}  → `), repo(sanitize(JSON.stringify(x.replacement)), "code")]);
       }
       break;
     case "task":
-      wrapped(lab("agent", "muted"), [{ text: e.agent ?? "", tone: "code" }, muted(" would get this prompt")]);
+      wrapped(lab("agent", "muted"), [{ text: sanitize(e.agent ?? ""), tone: "code" }, muted(" would get this prompt")]);
       for (const l of (e.prompt ?? "").split("\n")) rows.push([muted(trunc(sanitize(l), width - 4))]);
       break;
   }
