@@ -131,3 +131,5 @@ A candidate equivalent to the body or its negation is not DUP-002 (DUP-001 / CHG
 - **Mutation through another reference is not seen:** after `const r = o.ready; const p = o; p.ready = false`, `r` still unfolds to `Order.ready`. So does a mutation of shared state by a call that doesn't get `o`.
 
 **Out of scope, stated in the report:** whether a requirement was understood, whether a name is meaningful, whether an abstraction is "right".
+
+**Witness limits (DUP-002):** no witness, and a notChecked entry instead, when a container field's nested values are all absent (the input would omit the container), or when the policy, receiver type or parameter name collides with a name the witness file uses (`policy`, `copy`, `input`, `actual`, `describe`, `expect`, `it`). Both fail the witness self-check, so they can't produce a false confirmation.
