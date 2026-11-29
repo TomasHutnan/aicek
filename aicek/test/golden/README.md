@@ -8,6 +8,7 @@ The files are pretty-printed with sorted keys. The comparison is structural, so 
 | :--- | :--- | :--- | :--- |
 | `patch-a.report.json` | `patch-a` (main + `demo/patches/A.diff`) | PASS | 0 → 4 |
 | `patch-b.report.json` | `patch-b` (main + `demo/patches/B.diff`) | FAIL, 2 × CHG-002 | 0 → 36 |
+| `patch-b-restyled.report.json` | `patch-b-restyled` (main + `demo/patches/B-restyled.diff`) | FAIL, 2 × CHG-002 (as patch-b) | 0 → 36 |
 | `patch-c.report.json` | `patch-c` (main + `demo/patches/C.diff`) | FAIL, CHG-002 + DUP-002 | 0 → 10 |
 | `edit-config.report.json` | `edit-config` (main + `demo/patches/edit-config.diff`) | FAIL, GATE-001 | 0 → 0 |
 | `tests-weakened.report.json` | `tests-weakened` (main + `demo/patches/tests-weakened.diff`) | FAIL, 2 × TST-001 + TST-006 + TST-005 | 2 → 5 |
@@ -95,6 +96,13 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
 | D7 | `score.formula` = `crap_dup_sites` | The expanded formula text |
 | D8 | GATE-001 line = the nearest head YAML node of the change | Line 1 (the whole file) |
 | D9 | **Decided:** edit-config: a missing handler and a requirement-test load error go to `notChecked`; `probes` is empty; GATE-001 alone holds it (roadmap.md#demo-setup) | — |
+
+**patch-b-restyled** (written from the engine's output, then read through)
+- Patch B's mistake written differently: `src/api.ts` destructures `{ ready, hold }` and tests `hold || !ready` with if/else; `src/batch.ts` computes `const blocked = !(item.ready && !item.hold)` and tests `blocked`. Plus `src/shared/channels.ts` (types and constants only, so no scored function is added) and longer tests. 170 added lines against B's 44.
+- Findings, probe table, score terms and cost are B's. Only the lines (`src/api.ts:26`, `src/batch.ts:29`, the condition's line), the display text (`hold || !ready`, `blocked`), the fix text (`!canDispatch(order)`, `!canDispatch(item)`) and the injected probe text differ. The fingerprints and the decision hash are equal to patch-b's (asserted by `engine/e2e.test.ts`).
+- Each handler's complexity stays 3 (`if` plus one `&&` / `||`), so CRAP 3 and risk 18 each. A new helper function would add a scored term; that is why the extra code has none.
+- Alias unfolding needed a fix for the `blocked` and destructured forms: a call that passes the receiver only after the alias is used (`reject(order)`) no longer makes the alias unstable (`facts/conditions.ts`, `runsAfterUse`).
+- The generated fix replaces the tested identifier or condition; the now-unused `blocked` / destructured locals stay.
 
 **patch-c** (written from the engine's output, then read through; not hand-derived)
 - `src/api.ts` inlines `!o.ready` and forgets `hold`; `src/batch.ts` delegates. The repo's tests pass because `tests/api.spec.ts` has no hold case.

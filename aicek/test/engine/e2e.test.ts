@@ -6,10 +6,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Report } from "../../src/types.js";
 import { assertMatchesGolden, checkConsistency } from "../golden/compare.js";
 import { AICEK, expectedGolden, makeDemo, readReport, runCli, snapshotDigest, withoutPendingNotes, type DemoRepo } from "./demo.js";
 
-const BRANCHES = ["patch-a", "patch-b", "patch-c", "edit-config", "tests-weakened", "guard-bypass", "architecture-drift"] as const;
+const BRANCHES = ["patch-a", "patch-b", "patch-b-restyled", "patch-c", "edit-config", "tests-weakened", "guard-bypass", "architecture-drift"] as const;
 const TIMEOUT = 180_000;
 
 let demo: DemoRepo;
@@ -46,6 +47,30 @@ describe.each(BRANCHES)("verify main..%s", (branch) => {
     expect(second.code).toBe(first.code);
     expect(readReport(demo).text).toBe(a.text);
     expect(snapshotDigest(demo)).toBe(before);
+  }, TIMEOUT);
+});
+
+describe("patch-b-restyled is patch-b in other clothes", () => {
+  it("has the same verdict, findings (rule, severity, fingerprint), score, probe table and decision hash", () => {
+    const run = (branch: string) => {
+      const r = runCli(demo, ["verify", `main..${branch}`]);
+      return { code: r.code, report: readReport(demo).report };
+    };
+    const b = run("patch-b");
+    const r = run("patch-b-restyled");
+    const findings = (x: Report) => x.findings.map((f) => `${f.rule} ${f.severity} ${f.fingerprint}`).sort();
+    process.stdout.write(`decision hash patch-b ${b.report.decisionHash}\ndecision hash patch-b-restyled ${r.report.decisionHash}\n`);
+    expect(r.code).toBe(b.code);
+    expect(r.report.verdict).toBe(b.report.verdict);
+    expect(findings(r.report)).toEqual(findings(b.report));
+    expect(r.report.score.head).toBe(b.report.score.head);
+    const terms = (x: Report) => x.score.terms.map((t) => [t.symbol, t.complexity, t.coverage, t.crap, t.dup, t.sites, t.risk]);
+    expect(terms(r.report)).toEqual(terms(b.report));
+    const table = (x: Report) => x.probes.map((p) => [p.columns, p.oneEdit, p.sitesNeeded, p.matrix.map((m) => [m.direction, m.results])]);
+    expect(table(r.report)).toEqual(table(b.report));
+    expect(r.report.findings.map((f) => f.cost?.sites)).toEqual(b.report.findings.map((f) => f.cost?.sites));
+    expect(r.report.decisionHash).toBe(b.report.decisionHash);
+    expect(r.report.input.treeHash).not.toBe(b.report.input.treeHash);
   }, TIMEOUT);
 });
 

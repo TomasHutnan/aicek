@@ -23,6 +23,7 @@ const EDIT_YML = BASE_YML.replace(BATCH_LINE, "");
 const CASES = [
   { name: "patch-a", yml: BASE_YML },
   { name: "patch-b", yml: BASE_YML },
+  { name: "patch-b-restyled", yml: BASE_YML },
   { name: "patch-c", yml: BASE_YML },
   { name: "edit-config", yml: EDIT_YML },
   { name: "tests-weakened", yml: BASE_YML },
@@ -76,6 +77,10 @@ describe("golden reports", () => {
     expect(a).toMatchObject({ base: 0, head: 2 * risk(2, 100, 0, 1) });
     expect(b).toMatchObject({ base: 0, head: 2 * risk(3, 100, 1, 3) });
     expect([a.head, b.head, e.head]).toEqual([4, 36, 0]);
+    // patch-b-restyled: other shapes and 4x the lines, but the same complexity per handler, so the same score and terms.
+    const br = loadGolden(goldenUrl("patch-b-restyled")).score;
+    expect(br).toMatchObject({ base: 0, head: 2 * risk(3, 100, 1, 3) });
+    expect(br.terms.map((t) => ({ ...t, line: 0 }))).toEqual(b.terms.map((t) => ({ ...t, line: 0 })));
     // patch-c: the drifted copy is an edit site, so apiDispatch is CRAP 2 × (1 + 1) × 2 sites; batchDispatch delegates.
     expect(loadGolden(goldenUrl("patch-c")).score).toMatchObject({ base: 0, head: risk(2, 100, 1, 2) + risk(2, 100, 0, 1) });
   });
