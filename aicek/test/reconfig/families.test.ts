@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import picomatch from "picomatch";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { reconfig } from "../../src/reconfig/index.js";
@@ -138,18 +139,66 @@ describe("familiesOf", () => {
 });
 
 describe("globToRegex", () => {
-  const re = (g: string) => new RegExp(globToRegex(g)!);
-  it("translates the usual test globs", () => {
-    expect(re("src/**/*.test.ts").test("src/a/b/c.test.ts")).toBe(true);
-    expect(re("src/**/*.test.ts").test("src/c.test.ts")).toBe(true);
-    expect(re("src/**/*.test.ts").test("src/a/c.ts")).toBe(false);
-    expect(re("tests/**").test("tests/x/y.ts")).toBe(true);
-    expect(re("**/*.{spec,test}.ts").test("a/b.spec.ts")).toBe(true);
-    expect(re("a/*.ts").test("a/b/c.ts")).toBe(false);
+  const paths = ["src/a.test.ts", "src/x/a.test.ts", "src/x/y/a.test.ts", "src/a.ts", "src/x/a.ts", "tests/a.ts", "tests/x/y.ts", "tests", "test", "a.spec.ts", "x/a.spec.ts", "x/a.test.ts", "src/ab.ts", "src/a.b.ts", "src/.hidden.test.ts", "a", "ab", "src/a1.ts"];
+  const supported = ["src/**/*.test.ts", "tests/**", "**/*.spec.ts", "**/*.{spec,test}.ts", "src/*.ts", "src/?.ts", "src/a?.ts", "**", "tests/**/*.ts", "src/{a,ab}.ts", "a", "src/**/a.ts"];
+  it.each(supported)("matches like picomatch: %s", (glob) => {
+    const re = new RegExp(globToRegex(glob)!);
+    for (const p of paths) expect(re.test(p), `${glob} on ${p}`).toBe(picomatch.isMatch(p, glob, { dot: true }));
   });
-  it("gives no regex for character classes and negations, and none with a quantified group (unsafe for dependency-cruiser)", () => {
-    expect(globToRegex("src/[ab]/*.ts")).toBeNull();
-    expect(globToRegex("!src/x.ts")).toBeNull();
-    expect(globToRegex("src/**/*.test.ts")).not.toContain(")?");
+  it.each(["src/[ab]/*.ts", "!src/x.ts", "src/{a.ts", "src/a}.ts", "src/{a}.ts", "src/a**b.ts", "src/**a.ts", "src/@(a|b).ts", "src/+(a).ts", "src/{a,b/c}.ts", "src/\\*.ts", ""])("refuses what it cannot express exactly: %s", (glob) => {
+    expect(globToRegex(glob)).toBeNull();
+  });
+  it("never uses a quantified group (unsafe for dependency-cruiser)", () => {
+    for (const g of supported) expect(globToRegex(g)).not.toMatch(/\)[?*+]/);
+  });
+});
+
+describe("tests globs that cannot be a regex", () => {
+  const cfg = (tests: string) => CONFIG.replace('tests: ["src/**/*.test.ts"]', `tests: ${tests}`);
+  const plug = (n: string) => [`src/plug/${n}/index.ts`, `import { u } from "../../utils/a.js";\nexport const ${n} = u;\n`] as [string, string];
+  const make = (tests: string): string => {
+    const repo = initRepo();
+    write(repo, {
+      "aicek.yml": cfg(tests),
+      "src/utils/a.ts": "export const u = 1;\n", "src/utils/b.ts": "export const b = 1;\n", "src/utils/c.ts": "export const c = 1;\n",
+      ...files(["a", "b", "c"].map(plug)),
+      "src/plug/a/index.test.ts": "export const t = 1;\n",
+    });
+    gitc(repo, "add", "-A");
+    commit(repo, "x");
+    return repo;
+  };
+  it("are not guessed: a glob class like *.[jt]s means no rule is proposed whose scope holds test files", async () => {
+    const f = await run(make('["src/**/*.test.[jt]s"]'));
+    expect(f.proposals.filter((p) => p.id.startsWith("convention:siblings"))).toEqual([]);
+    expect(f.notProposed.some((n) => n.reason.includes("cannot be written as a dependency-cruiser regex"))).toBe(true);
+  });
+  it("still propose when no test file sits under the rule's scope", async () => {
+    const f = await run(make('["tests/**/*.spec.[jt]s"]'));
+    expect(f.proposals.map((p) => p.id)).toContain("convention:siblings-plug-independent");
+  });
+});
+
+describe("class naming agrees with its rule", () => {
+  it("mines only top-level classes and the rule only matches them", async () => {
+    const repo = initRepo();
+    write(repo, {
+      "aicek.yml": CONFIG,
+      "src/svc/a.ts": "export class AlphaService {}\nexport function f() { class Helper {} return Helper; }\n",
+      "src/svc/b.ts": "export class BetaService {}\nnamespace N { export class Inner {} }\nvoid N;\n",
+      "src/svc/c.ts": "export class GammaService {}\n",
+    });
+    gitc(repo, "add", "-A");
+    commit(repo, "x");
+    const f = await run(repo);
+    const p = f.proposals.find((x) => x.id === "convention:naming-svc-service")!;
+    expect(p.support).toBe(3);
+    const yml = rule(repo, p.name, "yml");
+    expect(yml).toContain("kind: program");
+    const bin = join(process.cwd(), "node_modules/.bin/ast-grep");
+    writeFileSync(join(repo, "src/svc/d.ts"), "export class Wrong {}\nfunction g() { class Nested {} return Nested; }\n");
+    const r = spawnSync(bin, ["scan", "--rule", join(repo, ".aicek/reconfig/rules", `${p.name}.yml`), "--json=compact", "src"], { cwd: repo, encoding: "utf8" });
+    const hits = (JSON.parse(r.stdout) as { text: string }[]).map((m) => m.text);
+    expect(hits).toEqual(["Wrong"]);
   });
 });

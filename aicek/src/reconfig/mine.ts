@@ -55,35 +55,68 @@ export interface MineInput {
 /** MineInput plus the config's test files: layer rules must not fire on them (the gate scans every file of `source`). */
 interface MineCtx extends MineInput {
   testFiles: string[];
-  testRes: string[];
+  testRes: string[] | null;
 }
 
 /**
- * A glob as a short regex that dependency-cruiser accepts (picomatch's own regex is rejected as "unsafe"):
- * `**` crosses directories, `*` and `?` stay inside one, `{a,b}` alternates. Null for classes and negations.
+ * A glob as a short regex that dependency-cruiser accepts (picomatch's own regex is rejected as "unsafe"). Only what
+ * test globs need is supported: `**` as `**` / `**\/` / `/**` segments, `*` and `?` inside one segment, `{a,b}` of >= 2
+ * literal items. Anything else (classes, negations, extglobs, `a**b`, unbalanced or single-item braces) gives null:
+ * the caller must not guess.
  */
 export function globToRegex(glob: string): string | null {
-  if (/[[\]()!+@]/.test(glob)) return null;
+  if (/[[\]()!+@\\]/.test(glob) || glob === "") return null;
   let re = "";
-  for (let i = 0; i < glob.length; i++) {
+  let i = 0;
+  const atStart = (): boolean => i === 0 || glob[i - 1] === "/";
+  while (i < glob.length) {
     const c = glob[i]!;
     if (c === "*" && glob[i + 1] === "*") {
-      const slash = glob[i + 2] === "/";
-      re += slash ? "(|.*/)" : ".*";   // no quantified group: safe-regex rejects `(.*/)?`
-      i += slash ? 2 : 1;
-    } else if (c === "*") re += "[^/]*";
-    else if (c === "?") re += "[^/]";
-    else if (c === "{") re += "(";
-    else if (c === "}") re += ")";
-    else if (c === ",") re += glob.slice(0, i).split("{").length > glob.slice(0, i).split("}").length ? "|" : ",";
-    else re += escapeRe(c);
+      const after = glob[i + 2];
+      if (!atStart() || (after !== undefined && after !== "/")) return null;   // a**b
+      if (after === "/") {
+        re += "(|.*/)";   // no quantified group: safe-regex rejects `(.*/)?`
+        i += 3;
+      } else {
+        // trailing `**`: after `x/` anything; the bare `x/**` also matches `x` itself
+        re = re.endsWith("/") && glob.length > 3 ? `${re.slice(0, -1)}(|/.*)` : `${re}.*`;
+        i += 2;
+      }
+    } else if (c === "*") {
+      re += "[^/]*";
+      i++;
+    } else if (c === "?") {
+      re += "[^/]";
+      i++;
+    } else if (c === "{") {
+      const close = glob.indexOf("}", i);
+      if (close < 0) return null;
+      const items = glob.slice(i + 1, close).split(",");
+      if (items.length < 2 || items.some((x) => /[{*?/]/.test(x))) return null;
+      re += `(${items.map(escapeRe).join("|")})`;
+      i = close + 1;
+    } else if (c === "}" || c === ",") {
+      if (c === "}") return null;
+      re += ",";
+      i++;
+    } else {
+      re += escapeRe(c);
+      i++;
+    }
   }
   return `^${re}$`;
 }
 
-/** `from` clause of a dependency-cruiser rule: the path, minus test files when some sit under `scopeDirs`. */
-function fromClause(ctx: MineCtx, path: string, scopeDirs: string[]): string {
+/** The config's test globs as regexes, or null when one cannot be expressed exactly (then no test exclusion is possible). */
+function testRegexes(tests: string[]): string[] | null {
+  const res = tests.map(globToRegex);
+  return res.every((r): r is string => r !== null) ? res : null;
+}
+
+/** `from` clause of a dependency-cruiser rule: the path, minus test files when some sit under `scopeDirs`; null when that exclusion cannot be expressed. */
+function fromClause(ctx: MineCtx, path: string, scopeDirs: string[]): string | null {
   const hit = ctx.testFiles.some((f) => scopeDirs.some((d) => f.startsWith(`${d}/`)));
+  if (hit && ctx.testRes === null) return null;
   return `{ path: ${JSON.stringify(path)}${hit ? `, pathNot: ${JSON.stringify(ctx.testRes)}` : ""} }`;
 }
 
@@ -131,7 +164,7 @@ export function mine(input: MineInput): MineResult {
   const taken = new Set([...Object.keys(config.policies), ...Object.keys(config.conventions)]);
   const out: MineResult = { proposals: [], notProposed: [] };
   minePolicies(facts, config, inSource, taken, out);
-  const ctx: MineCtx = { ...input, testFiles: facts.files.filter((f) => isTest(f)), testRes: config.tests.map(globToRegex).filter((r): r is string => r !== null) };
+  const ctx: MineCtx = { ...input, testFiles: facts.files.filter((f) => isTest(f)), testRes: testRegexes(config.tests) };
   mineLayers(ctx, inSource, taken, out);
   mineSiblings(ctx, inSource, taken, out);
   mineNaming(input, inSource, taken, out);
@@ -371,6 +404,11 @@ function mineLayers(input: MineCtx, inSource: (f: string) => boolean, taken: Set
     const label = bs.length <= LAYER_NAME_TARGETS ? bs.map(slug).join("-") : `${bs.length}-modules`;
     const name = unique(`layer-${slug(g.a)}-no-${label}`, taken);
     const rulePath = `rules/${name}.cjs`;
+    const from = fromClause(input, `^${escapeRe(g.a)}/`, [g.a]);
+    if (from === null) {
+      out.notProposed.push({ site: `${g.a}/`, reason: `layer ${name}: the config's tests globs cannot be written as a dependency-cruiser regex, so test files could not be excluded` });
+      continue;
+    }
     const list = bs.map((b) => `${b}/`).join(", ");
     const content = [
       `/** Proposed by aicek reconfig: ${g.a}/ never imports ${list} (0 imports in ${g.files.length} files; they import ${g.a}/). */`,
@@ -380,7 +418,7 @@ function mineLayers(input: MineCtx, inSource: (f: string) => boolean, taken: Set
       `      name: ${JSON.stringify(name)},`,
       `      comment: ${JSON.stringify(`${g.a}/ must not depend on ${list}`)},`,
       '      severity: "error",',
-      `      from: ${fromClause(input, `^${escapeRe(g.a)}/`, [g.a])},`,
+      `      from: ${from},`,
       `      to: { path: ${JSON.stringify(dirsRe(bs))} },`,
       "    },",
       "  ],",
@@ -480,6 +518,11 @@ function mineSiblings(input: MineCtx, inSource: (f: string) => boolean, taken: S
     const rulePath = `rules/${name}.cjs`;
     // Without shared children the rule covers every future child; otherwise it names the independent ones.
     const group = c.shared.length === 0 ? "([^/]+)" : `(${c.indep.map(escapeRe).join("|")})`;
+    const from = fromClause(input, `^${escapeRe(d)}/${group}/`, [d]);
+    if (from === null) {
+      out.notProposed.push({ site: `${d}/`, reason: `siblings ${name}: the config's tests globs cannot be written as a dependency-cruiser regex, so test files could not be excluded` });
+      continue;
+    }
     const content = [
       `/** Proposed by aicek reconfig: the ${c.indep.length} modules ${d}/<name>/ never import each other${c.shared.length > 0 ? ` (shared: ${c.shared.join(", ")})` : ""}. */`,
       "module.exports = {",
@@ -488,7 +531,7 @@ function mineSiblings(input: MineCtx, inSource: (f: string) => boolean, taken: S
       `      name: ${JSON.stringify(name)},`,
       `      comment: ${JSON.stringify(`${d}/<name>/ modules must not import each other`)},`,
       '      severity: "error",',
-      `      from: ${fromClause(input, `^${escapeRe(d)}/${group}/`, [d])},`,
+      `      from: ${from},`,
       `      to: { path: ${JSON.stringify(`^${escapeRe(d)}/${group}/`)}, pathNot: ${JSON.stringify(`^${escapeRe(d)}/$1/`)} },`,
       "    },",
       "  ],",
@@ -716,6 +759,13 @@ function mineClassNaming(input: MineInput, inSource: (f: string) => boolean, tak
       "      - kind: class_declaration",
       "      - kind: abstract_class_declaration",
       "    field: name",
+      "    # top-level classes only, like the facts the proposal was mined from",
+      "    inside:",
+      "      any:",
+      "        - kind: program",
+      "        - kind: export_statement",
+      "          inside:",
+      "            kind: program",
       "  not:",
       `    regex: ${JSON.stringify(`${token}$`)}`,
       "files:",
