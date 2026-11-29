@@ -16,7 +16,6 @@ import { join } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
 import { TOOL_VERSION } from "../version.js";
 import { lcovCanonical, lcovHash, type LcovBranch, type LcovData, type LcovFile, type LcovFunction } from "./lcov.js";
-import type { CoverageResult } from "./coverage.js";
 
 const FORMAT = 1;
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
@@ -28,6 +27,14 @@ async function installedPackages(dir: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+/** Same shape as `CoverageResult` in coverage.ts (structural; kept here so the two files don't import each other). */
+interface CoverageResult {
+  lcovPath: string | null;
+  lcovHash: string | null;
+  lcov: LcovData | null;
+  notes: string[];
 }
 
 export interface CoverageCacheEntry {
