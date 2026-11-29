@@ -5,6 +5,7 @@
  */
 import { policySeverity } from "../../config/schema.js";
 import type { Evidence, Finding, RuleKind } from "../../types.js";
+import { chainKeys, groupByChain } from "./chain.js";
 import { generateFix } from "./fix.js";
 import { equivalenceEvidence, hintEvidence, policyRuleConfigSchema, selectedPolicies, siteNormCode, withFingerprints, type PolicyRuleConfig } from "./delegation.js";
 import { policySites, type PolicySites } from "./policy.js";
@@ -15,11 +16,17 @@ export const DUP_001 = "DUP-001";
 export function conditionCloneFindings(p: PolicySites, dir?: string): Finding[] {
   const severity = policySeverity(p.config, DUP_001);
   const labels = p.handlers.map((h) => h.label);
-  const drafts = p.copies
-    .filter((s) => s.role === "outside")
-    .map((s) => {
+  const outside = p.copies.filter((s) => s.role === "outside");
+  // One decision re-tested in an if / else-if (or ternary) chain is one site: the first test leads.
+  const groups = groupByChain(outside, (s) => s.cond, chainKeys(dir, outside.map((s) => s.cond)));
+  const all = p.copies.filter((s) => s.role !== "outside");
+  const sites = 1 + all.length + groups.length;
+  const drafts = groups
+    .map((g) => {
+      const s = g[0]!;
       const evidence: Evidence[] = [
         equivalenceEvidence(p, s, "copy"),
+        ...g.slice(1).map((r): Evidence => ({ kind: "note", message: `the same decision is re-tested at line ${r.cond.loc.line} of the same chain`, loc: { ...r.cond.loc } })),
         { kind: "note", message: `outside every used_by handler (${labels.length ? labels.join(", ") : "none resolved"})` },
         ...hintEvidence(p),
       ];
@@ -34,7 +41,7 @@ export function conditionCloneFindings(p: PolicySites, dir?: string): Finding[] 
           ...(s.cond.inFunction !== null ? { symbol: s.cond.inFunction } : {}),
           message: `condition copies the shared ${p.policy}`,
           evidence,
-          cost: { sites: p.editSites },
+          cost: { sites },
           fix: gen.fix,
           ...(gen.edits ? { edits: gen.edits } : {}),
         },

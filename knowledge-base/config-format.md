@@ -98,6 +98,7 @@ A policy is a business decision with one home. One entry switches on these check
 | :--- | :--- | :--- |
 | CHG-002 | blocker | A `used_by` handler doesn't delegate to the policy. Evidence: its inline copy, the equivalence, the probe row |
 | DUP-001 | high | A copy of the policy's condition sits **outside** every `used_by` handler (a new entry point, a helper) |
+| DUP-002 | blocker | A condition that overlaps the policy but is equivalent neither to it nor to its negation: a drifted copy ([rules.md](rules.md#dup-a-second-way-to-do-what-the-project-already-does-the-core-risk)). Evidence: a counterexample and, with tests enabled, a witness test that was run and failed |
 | CHG-003 | blocker | The experiment shows an entry point that an edit at the policy doesn't reach, **and no static finding explains it** (a static blind spot, e.g. dynamic dispatch) |
 
 | Field | Meaning |

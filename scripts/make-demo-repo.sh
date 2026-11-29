@@ -3,6 +3,7 @@
 #   main         demo/base + .github/workflows/aicek.yml
 #   patch-a      main + demo/patches/A.diff
 #   patch-b      main + demo/patches/B.diff
+#   patch-c      main + demo/patches/C.diff (API inline copy forgot `hold`; batch delegates)
 #   edit-config  main + demo/patches/edit-config.diff
 # Rerun it to reset the demo before a rehearsal. Local only: it never pushes.
 set -euo pipefail
@@ -36,6 +37,7 @@ branch() { # name, patch, message
 }
 branch patch-a A.diff "Add API and batch dispatch (uses canDispatch)"
 branch patch-b B.diff "Add API and batch dispatch (inline condition)"
+branch patch-c C.diff "Add API (inline condition, forgets hold) and batch dispatch"
 branch edit-config edit-config.diff "Drop batch from canDispatch handlers"
 g switch -q main
 

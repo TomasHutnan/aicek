@@ -25,7 +25,7 @@ function concrete(name: string) {
 const snap = (n: string) => new URL(`./${n}.md`, import.meta.url).pathname;
 
 describe("markdown report: golden snapshots", () => {
-  for (const name of ["patch-a", "patch-b", "edit-config"]) {
+  for (const name of ["patch-a", "patch-b", "patch-c", "edit-config"]) {
     it(`renders ${name} deterministically`, async () => {
       const md = renderMarkdown(concrete(name));
       expect(renderMarkdown(concrete(name))).toBe(md);

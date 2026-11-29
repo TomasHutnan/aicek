@@ -17,8 +17,10 @@ The judges cited a "krab/crab" metric. We read it as **CRAP** (*Change Risk Anti
 ## Our extension: the declared risk built in
 ```
 risk(m) = CRAP(m) × (1 + dup(m)) × sites(m)
-  dup(m)   = 1 if m contains a copy of a policy's condition (a CHG-002 or DUP-001 finding), else 0
+  dup(m)   = 1 if m contains a copy of a policy's condition (a CHG-002, DUP-001 or DUP-002 finding), else 0
   sites(m) = edit sites of the policy m copies (policy + copies); 1 when m copies nothing
+             A drifted copy (DUP-002) is a copy too: it must be updated on every policy change, so it counts as a site.
+             Re-tests of one decision in an if / else-if or ternary chain count once.
 score    = Σ risk(m) over the scored functions  +  w_entropy × Δ approach entropy
 ```
 **Scored functions** (the same rule for base and head, so base → head is a fair comparison):
