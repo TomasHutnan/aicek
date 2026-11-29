@@ -1,6 +1,6 @@
 /** Shared pieces of the convention adapters (ast-grep, dependency-cruiser). */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
+import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import picomatch from "picomatch";
 import { z } from "zod";
@@ -116,7 +116,7 @@ export function stderrSummary(stderr: string): string {
 /** Runs a child; a timeout becomes NotCheckedError, any other ToolError (can't start) propagates (exit 2). */
 export async function runAnalyser(name: string, ...args: Parameters<typeof run>): Promise<Awaited<ReturnType<typeof run>>> {
   try {
-    reportDetail({ detail: `${name} running` });
+    reportDetail({ detail: `${basename(String(args[0]))} running` });
     return await run(...args);
   } catch (e) {
     if (e instanceof ToolError && e.timedOut) throw new NotCheckedError(`${name}: ${e.message}`);
