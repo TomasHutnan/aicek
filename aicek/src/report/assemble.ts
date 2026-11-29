@@ -107,7 +107,7 @@ export function failsGate(severity: Severity, failOn: GateOptions["failOn"]): bo
   return severity !== "info" && severityRank(severity) <= severityRank(failOn);
 }
 
-export function computeVerdict(findings: readonly Finding[], score: Report["score"], gate: GateOptions): Report["verdict"] {
+export function computeVerdict(findings: readonly Finding[], score: Pick<Report["score"], "delta">, gate: GateOptions): Report["verdict"] {
   if (findings.some((f) => failsGate(f.severity, gate.failOn))) return "FAIL";
   if (gate.maxIncrease !== null && score.delta > gate.maxIncrease) return "FAIL";
   return "PASS";
@@ -117,7 +117,7 @@ export function computeVerdict(findings: readonly Finding[], score: Report["scor
  * sha256 over the canonical {verdict, score (without its `coverage` mode), decisions}, where decisions is the sorted multiset of
  * [rule, severity, fingerprint]. Independent of lines, evidence, snippets, tree hash and finding order.
  */
-export function decisionHash(report: Pick<Report, "verdict" | "score" | "findings">): string {
+export function decisionHash(report: Pick<Report, "verdict" | "findings"> & { score: Pick<Report["score"], "base" | "head" | "delta" | "formula"> }): string {
   const decisions = report.findings
     .map((f) => [f.rule, f.severity, f.fingerprint] as const)
     .sort((a, b) => byteCompare(a[0], b[0]) || byteCompare(a[1], b[1]) || byteCompare(a[2], b[2]));

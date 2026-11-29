@@ -156,3 +156,11 @@ describe("exit codes", () => {
     expect(exitCodeFor(undefined)).toBe(2);
   });
 });
+
+describe("decisionHash and score terms", () => {
+  it("ignores the breakdown (terms are explanation, not decision)", () => {
+    const r = reportB();
+    expect(r.score.terms.length).toBe(2);
+    expect(decisionHash({ ...r, score: { base: r.score.base, head: r.score.head, delta: r.score.delta, formula: r.score.formula } })).toBe(r.decisionHash);
+  });
+});

@@ -1,7 +1,7 @@
 <!-- aicek-report -->
 ## ❌ FAIL · aicek change-risk score 10
 
-**Score** base 0 → head 10 (+10) · formula `Σ CRAP(m) × (1 + dup(m)) × sites(m)` · decision `51f0c251f0c2`
+**Score** base 0 → head 10 (+10) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c2`
 
 **Findings** 2 blocker · 0 high · 0 medium · 0 low
 
@@ -31,6 +31,16 @@ inside the api handler
 confirmed by running .aicek/witness/3a607ec13b08.test.ts: on { hold: true, ready: true } the copy at src/api.ts:5 lets it through, canDispatch rejects it
 fix: if (!canDispatch(o)) return reject(o);
 ```
+
+</details>
+
+<details>
+<summary>Score breakdown</summary>
+
+| Function | Location | CRAP | Copy | Sites | Risk |
+| :-- | :-- | --: | :-- | --: | --: |
+| `apiDispatch` | `src/api.ts:4` | 2 | `canDispatch` | 2 | 8 |
+| `batchDispatch` | `src/batch.ts:5` | 2 | – | 1 | 2 |
 
 </details>
 

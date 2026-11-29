@@ -35,6 +35,8 @@ Positions were verified with ts-morph 28 (`getLineAndColumnAtPos`) on `git archi
 - Findings that don't occur: TST-001 (tests are only added), DUP-001 (the only copies sit inside `used_by` handlers), CHG-005 (CRAP ≤ 3 < 30), conventions (no `console.log`; `src/orders/` imports no entry point), and no INFO finding because coverage runs.
 - GATE-001's protected set: `aicek.yml`, `tests/requirements/label.req.ts`, `rules/no-console.yml`, `.dependency-cruiser.cjs` and `.github/workflows/**`. Patches A and B touch none of these. Policy and handler files are not protected, or else A would fail.
 
+**`score.terms`** (added with the score breakdown; hand-checked against the demo code and then confirmed by the e2e run). One term per scored head function, sorted by id, `coverage` 100 (LCOV hits every line): patch-a `apiDispatch` and `batchDispatch` at line 5, CRAP 2, risk 2 + 2 = 4; patch-b both at line 4, CRAP 3, dup 1 (`copies: canDispatch`), sites 3, risk 18 + 18 = 36; patch-c `apiDispatch` line 4 risk 8 (dup 1, sites 2) + `batchDispatch` line 5 risk 2 = 10; edit-config `[]`. The terms' risks sum to `score.head` (`checkConsistency`). `decisionHash` does not cover `terms`, so the only difference to the earlier goldens is the new field.
+
 **patch-a**
 - Diff: added `src/api.ts`, `src/batch.ts`, `tests/api.spec.ts`, `tests/batch.spec.ts`.
 - Findings `[]` and verdict PASS: every handler calls `canDispatch` (one hop), with no inline decision.

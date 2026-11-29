@@ -18,14 +18,15 @@ CI runs the same command as your terminal: `aicek verify origin/<base>..HEAD`. S
    [ "$APPROVED" = "true" ] && args+=(--approve-head)
    aicek verify "${args[@]}" --format "$VERIFY_FORMATS" || code=$?
    ```
-   `APPROVED` is `contains(github.event.pull_request.labels.*.name, 'aicek-approved')`. Record the exit code as a job output (`verify_exit`), then `exit "$code"`. Add `--annotations` only when `annotations` is `true`; `--no-tests` only for a repo whose suite is too slow (state it in a comment, it skips CHG-003 and coverage).
+   `APPROVED` is `github.event.action == 'labeled' && github.event.label.name == 'aicek-approved'`: only the run triggered by a human adding the label approves, for that event's head commit (check out `github.event.pull_request.head.sha`). Add a per-PR `concurrency` group with `cancel-in-progress`, and trigger on `edited` so a base-branch change reruns. Record the exit code as a job output (`verify_exit`), then `exit "$code"`. Add `--annotations` only when `annotations` is `true`; `--no-tests` only for a repo whose suite is too slow (state it in a comment, it skips CHG-003 and coverage).
 5. Upload SARIF when `sarif_upload == 'true'` and `.aicek/report.sarif` exists (`github/codeql-action/upload-sarif`, needs `security-events: write`). Upload `.aicek/report.md` as an artifact when `pr_comment != 'never'`.
 6. Comment in a separate job: `needs: gate`, `if: !cancelled()`, same-repo PRs only, `permissions: {}`, never checks out or runs PR code. It downloads `report.md`, gets a short-lived token from a GitHub App (`actions/create-github-app-token`, `permission-pull-requests: write`; repo variable `AICEK_APP_ID`, secret `AICEK_APP_PRIVATE_KEY`), then edits the comment containing `<!-- aicek-report -->` or creates it. `pr_comment: on-failure` posts only when `verify_exit == '1'`.
-7. Pin every action by commit SHA with the version in a comment, as the reference files do.
-8. Trigger on `pull_request` types `opened, synchronize, reopened, labeled, unlabeled`, so adding the label reruns the gate.
+7. Reset the approval in a third job, `reset-approval`: on `synchronize` / `reopened` with the label present (same-repo PRs), mint the app token and remove `aicek-approved` (404 means already gone). The removal triggers `unlabeled`, so the gate reruns unapproved.
+8. Pin every action by commit SHA with the version in a comment, as the reference files do.
+9. Trigger on `pull_request` types `opened, synchronize, reopened, labeled, unlabeled`, so adding the label reruns the gate.
 
 ## The approval label
-`aicek-approved` is how a human accepts a reviewed change to `aicek.yml`, rule files or requirement tests (`GATE-001`). Create the label, restrict who may apply it (repo permissions), and tell the author that only reviewers add it. An agent must never add it or pass `--approve-head` itself. While the label is present, every run approves the config at head (`--approve-head`), including config changes pushed after the review. Reviewers: remove the label and re-apply it after reviewing each new push.
+`aicek-approved` is how a human accepts a reviewed change to `aicek.yml`, rule files or requirement tests (`GATE-001`). Create the label, restrict who may apply it (repo permissions), and tell the author that only reviewers add it. An agent must never add it or pass `--approve-head` itself. The label approves only the commit it was added on: any later run is unapproved, and `reset-approval` removes the label after new commits, a reopen or a base change, so the reviewer looks at the new head and labels it again. GitHub can't tell a reviewer from a PR author with triage rights, so restrict who may label.
 
 ## Troubleshooting
 | Symptom | Cause and fix |

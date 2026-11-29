@@ -9,11 +9,12 @@
  * - full scan (`at`, `tree`): every head function; base is 0.
  * Sums run over functions sorted by id (byte-wise). base and head are rounded to 4 decimals and
  * delta = round(head − base), so the report never shows float noise like 0.30000000000000004.
- * The entropy term (w_entropy × Δ approach entropy) is not computed yet: it is 0.
+ * head and base are the sum of the rounded per-function risks, so the report's `terms` add up to `head` exactly.
+ * The entropy term (w_entropy × Δ approach entropy) is not implemented.
  */
 import type { AicekConfig } from "../config/schema.js";
 import { fingerprint } from "../report/assemble.js";
-import type { ChangedFile, Finding, FunctionFact, InputMode, Report, Severity } from "../types.js";
+import type { ChangedFile, Finding, FunctionFact, InputMode, Report, ScoreTerm, Severity } from "../types.js";
 import { byteCompare } from "../util/sort.js";
 import { functionCoverage, type CoverageSource, type LcovData } from "./lcov.js";
 
@@ -47,6 +48,7 @@ export interface FunctionScore {
   coverageReason?: string;      // only when coverageSource is "missing"
   crap: number;
   dup: 0 | 1;
+  copies?: string;              // policy name when dup = 1
   sites: number;
   risk: number;
   bodyHash: string;
@@ -63,6 +65,8 @@ export interface ScoreInput {
   dupSites: ReadonlyMap<string, number>;
   /** The same for base functions; default empty. */
   dupSitesBase?: ReadonlyMap<string, number>;
+  /** Head function id → name of the policy it copies (for `terms[].copies`); optional. */
+  dupPolicies?: ReadonlyMap<string, string>;
   formula?: string;             // metrics.score.formula; default "crap_dup_sites"
   /** false: coverage was not measured (no metrics.coverage, or --no-tests); every function counts cov = 100 %. Default true. */
   coverageMeasured?: boolean;
@@ -74,7 +78,7 @@ export interface ScoreDetail {
   head: FunctionScore[];        // sorted by id
 }
 
-function scoreFn(fn: FunctionFact, lcov: LcovData | null, dupSites: ReadonlyMap<string, number>, measured: boolean): FunctionScore {
+function scoreFn(fn: FunctionFact, lcov: LcovData | null, dupSites: ReadonlyMap<string, number>, measured: boolean, policies: ReadonlyMap<string, string> = new Map()): FunctionScore {
   const cov: { pct: number; source: CoverageSource | "not-measured"; reason?: string } = measured
     ? functionCoverage(lcov, fn)
     : { pct: 100, source: "not-measured" };
@@ -92,6 +96,7 @@ function scoreFn(fn: FunctionFact, lcov: LcovData | null, dupSites: ReadonlyMap<
     ...(cov.reason !== undefined ? { coverageReason: cov.reason } : {}),
     crap: c,
     dup,
+    ...(dup === 1 && policies.has(fn.id) ? { copies: policies.get(fn.id)! } : {}),
     sites,
     risk: risk(c, dup, sites),
     bodyHash: fn.bodyHash,
@@ -160,11 +165,31 @@ export function scoreDetail(input: ScoreInput): ScoreDetail {
   const sel = scoredFunctions(input);
   const measured = input.coverageMeasured !== false;
   const base = sel.base.map((f) => scoreFn(f, input.coverageBase, input.dupSitesBase ?? new Map(), measured));
-  const head = sel.head.map((f) => scoreFn(f, input.coverageHead, input.dupSites, measured));
-  const sum = (xs: FunctionScore[]): number => roundScore(xs.reduce((acc, x) => acc + x.risk, 0));
+  const head = sel.head.map((f) => scoreFn(f, input.coverageHead, input.dupSites, measured, input.dupPolicies));
+  const sum = (xs: FunctionScore[]): number => roundScore(xs.reduce((acc, x) => acc + roundScore(x.risk), 0));
   const b = sum(base);
   const h = sum(head);
-  return { score: { base: b, head: h, delta: roundScore(h - b), formula: input.formula ?? "crap_dup_sites", coverage: measured ? "measured" : "not-measured" }, base, head };
+  const terms = head.map(toTerm);
+  const termSum = roundScore(terms.reduce((acc, t) => acc + t.risk, 0));
+  if (termSum !== h) throw new Error(`score terms sum to ${termSum}, head score is ${h}`);
+  return { score: { base: b, head: h, delta: roundScore(h - b), formula: input.formula ?? "crap_dup_sites", coverage: measured ? "measured" : "not-measured", terms }, base, head };
+}
+
+/** The report's per-function term (all numbers rounded to 4 decimals). */
+export function toTerm(f: FunctionScore): ScoreTerm {
+  return {
+    fn: f.id,
+    file: f.file,
+    line: f.line,
+    symbol: f.id.slice(f.id.indexOf("#") + 1),
+    complexity: f.complexity,
+    coverage: f.coverageSource === "not-measured" ? null : roundScore(f.coverage),
+    crap: roundScore(f.crap),
+    dup: f.dup,
+    ...(f.copies !== undefined ? { copies: f.copies } : {}),
+    sites: f.sites,
+    risk: roundScore(f.risk),
+  };
 }
 
 /** `Report.score` for the input. */

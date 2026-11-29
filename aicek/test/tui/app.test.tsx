@@ -95,7 +95,8 @@ describe("session screen (patch-b report)", () => {
     await tick();
     f = t.lastFrame()!;
     expect(f).toContain("[Score]");
-    expect(f).toContain("Σ CRAP(m) × (1 + dup(m)) × sites(m)");
+    expect(f).toContain("Σ CRAP × (1 + copy) × sites");
+    expect(f).toContain("18 = CRAP 3 × 2 (copies canDispatch) × 3 sites");
     expect(f).toContain("aicek patch -B");
     t.unmount();
   });

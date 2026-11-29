@@ -1,7 +1,7 @@
 <!-- aicek-report -->
 ## ❌ FAIL · aicek change-risk score 36
 
-**Score** base 0 → head 36 (+36) · formula `Σ CRAP(m) × (1 + dup(m)) × sites(m)` · decision `51f0c251f0c2`
+**Score** base 0 → head 36 (+36) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c2`
 
 **Findings** 2 blocker · 0 high · 0 medium · 0 low
 
@@ -27,6 +27,16 @@ fix: if (!canDispatch(o)) return reject(o);
 inline `!o.ready || o.hold` ≡ ¬canDispatch (src/orders/policy.ts:3)
 fix: if (!canDispatch(o)) return reject(o);
 ```
+
+</details>
+
+<details>
+<summary>Score breakdown</summary>
+
+| Function | Location | CRAP | Copy | Sites | Risk |
+| :-- | :-- | --: | :-- | --: | --: |
+| `apiDispatch` | `src/api.ts:4` | 3 | `canDispatch` | 3 | 18 |
+| `batchDispatch` | `src/batch.ts:4` | 3 | `canDispatch` | 3 | 18 |
 
 </details>
 
