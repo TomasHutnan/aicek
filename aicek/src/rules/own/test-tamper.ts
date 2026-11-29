@@ -1,5 +1,5 @@
 /**
- * TST-001: a test removed or weakened (rules.md#tst-tests-tests). Compares base and head TestFacts of the
+ * TST-001: a test removed or weakened (rules.md#tst-tests). Compares base and head TestFacts of the
  * changed test files:
  * - a test removed (no head test with the same id, nor one with the same assertions);
  * - a modifier added (`skip`, `only`, `todo`, `fails`);
