@@ -172,7 +172,7 @@ describe.skipIf(!haveDemoDeps)("runCoverage on the demo (patch B)", () => {
       coverageHead: r.lcov,
       dupSites: new Map([[api.id, 3], [batch.id, 3]]),
     });
-    expect(score).toMatchObject({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "measured" });
+    expect({ ...score, terms: undefined }).toEqual({ base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "measured" });
 
     const again = await runCoverage(snap, config, { cacheRoot, side: "head" });
     expect(again.lcovHash).toBe(r.lcovHash);
