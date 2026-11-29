@@ -1,6 +1,6 @@
 # aicek.yml for aicek itself: the gate checks its own development. Format: knowledge-base/config-format.md.
 version: 1
-requires: aicek 0.2.2
+requires: aicek 0.2.3
 language: typescript
 source:  ["aicek/src/**/*.ts"]
 tests:   ["aicek/test/**/*.test.ts"]
