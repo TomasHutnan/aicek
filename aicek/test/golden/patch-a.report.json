@@ -24,7 +24,11 @@
       "sitesNeeded": 1
     }
   ],
-  "score": { "base": 0, "delta": 4, "coverage": "measured", "formula": "crap_dup_sites", "head": 4 },
+  "score": { "base": 0, "delta": 4, "coverage": "measured", "formula": "crap_dup_sites", "head": 4,
+    "terms": [
+      { "complexity": 2, "coverage": 100, "crap": 2, "dup": 0, "file": "src/api.ts", "fn": "src/api.ts#apiDispatch", "line": 5, "risk": 2, "sites": 1, "symbol": "apiDispatch" },
+      { "complexity": 2, "coverage": 100, "crap": 2, "dup": 0, "file": "src/batch.ts", "fn": "src/batch.ts#batchDispatch", "line": 5, "risk": 2, "sites": 1, "symbol": "batchDispatch" }
+    ] },
   "tool": {
     "deps": {
       "@ast-grep/cli": "0.51.1",

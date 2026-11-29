@@ -2,5 +2,7 @@ PASS score=4 base=0 delta=+4 blocker=0 high=0 medium=0 low=0 info=0 range=b07a7c
 
 PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=1 portal=PASS api=PASS batch=PASS
 
-SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
+SCORE 4 base=0 delta=+4 formula=sum(CRAP*(1+dup)*sites)
+  term: apiDispatch src/api.ts:5 crap=2 dup=0 sites=1 risk=2
+  term: batchDispatch src/batch.ts:5 crap=2 dup=0 sites=1 risk=2
 REPORT .aicek/report.json sha256=0180... decision=918b...

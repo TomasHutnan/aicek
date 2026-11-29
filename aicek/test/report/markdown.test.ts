@@ -7,7 +7,7 @@ import { finalizeReport } from "../../src/report/assemble.js";
 import { MD_MARKER, MD_MAX_CHARS, MD_MAX_FINDINGS, escapeMd, renderMarkdown } from "../../src/report/markdown.js";
 import { writeOutputs } from "../../src/report/write.js";
 import { parseCli } from "../../src/cli.js";
-import { GATE, partialA, partialB, reportB } from "./fixtures.js";
+import { GATE, partialA, partialB, reportB, reportWithTerms } from "./fixtures.js";
 import type { Finding } from "../../src/types.js";
 
 const golden = (n: string) => new URL(`../golden/${n}.report.json`, import.meta.url);
@@ -132,5 +132,25 @@ describe("markdown output file and flag", () => {
 
   it("--format accepts md", () => {
     expect(parseCli(["verify", "--format", "text,md"])).toMatchObject({ formats: ["text", "md"] });
+  });
+});
+
+describe("score breakdown", () => {
+  it("is a collapsed table with the factors per function", () => {
+    const md = renderMarkdown(reportB());
+    expect(md).toContain("<summary>Score breakdown</summary>");
+    expect(md).toContain("| Function | Location | CRAP | Copy | Sites | Risk |");
+    expect(md).toContain("| `apiDispatch` | `src/api.ts:4` | 3 | `canDispatch` | 3 | 18 |");
+  });
+  it("sums copy-free functions when there are many, caps rows and escapes hostile text", () => {
+    const md = renderMarkdown(reportWithTerms(12, 7));
+    expect(md).toContain("| 7 functions without copies | | | – | | 7 |");
+    expect(md.match(/^\| `copy\d+`/gm)?.length).toBe(10);
+    expect(md).toContain("+2 more in report.json");
+    const evil = renderMarkdown(reportWithTerms(1, 0, true));
+    expect(evil).not.toMatch(/<script/);
+  });
+  it("is left out when nothing is scored", () => {
+    expect(renderMarkdown(loadGolden(golden("edit-config")))).not.toContain("Score breakdown");
   });
 });

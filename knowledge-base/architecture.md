@@ -172,13 +172,25 @@ interface ProbeResult {
 
 // Report (.aicek/report.json)
 interface NotChecked { site: string; reason: string }
+interface ScoreTerm {            // one scored head function; numbers rounded to 4 decimals (score.md#breakdown)
+  fn: string;                    // FunctionFact.id
+  file: string; line: number;    // line of the function name (AST)
+  symbol: string;                // the id after `#`
+  complexity: number;
+  coverage: number | null;       // percent 0–100; null when coverage was not measured
+  crap: number;
+  dup: 0 | 1;
+  copies?: string;               // policy name; only when dup = 1
+  sites: number;
+  risk: number;                  // crap × (1 + dup) × sites
+}
 interface Report {
   tool: { name: "aicek"; version: string; deps: Record<string, string> };   // deps: the analysers verify ran (ts-morph, typescript, dependency-cruiser, @ast-grep/cli, the repo's vitest)
   config: { path: string; hash: string; approved?: string };
   input: { mode: "diff" | "at" | "tree"; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base), never the refs as typed
   coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode runs coverage in both snapshots
   verdict: "PASS" | "FAIL";
-  score: { base: number; head: number; delta: number; formula: string; coverage: "measured" | "not-measured" };   // not-measured: no metrics.coverage or --no-tests; every function counts cov = 100 % (score.md). Not part of decisionHash
+  score: { base: number; head: number; delta: number; formula: string; coverage: "measured" | "not-measured"; terms: ScoreTerm[] };   // not-measured: no metrics.coverage or --no-tests; every function counts cov = 100 % (score.md). `terms` = head side, sorted by fn, and round(Σ terms.risk) = head (asserted in code). base is a single number (no baseTerms). `coverage` and `terms` are not part of decisionHash (it covers verdict, base, head, delta, formula and findings)
   findings: Finding[];           // sorted severity → file → line → rule; index + 1 = finding number
   probes: ProbeResult[];         // printed even when there are no findings
   notChecked: NotChecked[];

@@ -4,7 +4,7 @@
  */
 import { GLYPHS } from "../ui/glyphs.js";
 import { sanitize } from "../ui/sanitize.js";
-import { findingBody, findingHead, footerLines, notCheckedBlock, probeBlock, type Line } from "../ui/render-pretty.js";
+import { findingBody, findingHead, footerLines, notCheckedBlock, probeBlock, scoreBlock, type Line } from "../ui/render-pretty.js";
 import type { Span } from "../ui/theme.js";
 import type { VerifyViewModel } from "../ui/view-model.js";
 import type { DiffLine, Preview, StageName } from "./types.js";
@@ -61,6 +61,8 @@ export function scoreBody(vm: VerifyViewModel): Body {
   const lines: Line[] = [
     [{ text: "score ", tone: "muted" }, { text: s.head, bold: true }, ...(s.delta !== undefined ? [muted(`  base ${s.base}  delta `), { text: s.delta, tone: s.deltaSign > 0 ? ("danger" as const) : s.deltaSign < 0 ? ("ok" as const) : ("muted" as const) }] : [])],
     [muted("counts ")].concat(vm.counts.flatMap((c, i) => [...(i > 0 ? [muted(" · ")] : []), { text: `${c.n} ${c.severity}` }])),
+    [],
+    ...scoreBlock(vm, 100),   // the per-function breakdown, same rows as `verify`
     [],
     ...footerLines(vm),
   ];

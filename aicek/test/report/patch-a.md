@@ -1,11 +1,21 @@
 <!-- aicek-report -->
 ## ✅ PASS · aicek change-risk score 4
 
-**Score** base 0 → head 4 (+4) · formula `Σ CRAP(m) × (1 + dup(m)) × sites(m)` · decision `51f0c251f0c2`
+**Score** base 0 → head 4 (+4) · formula `Σ CRAP × (1 + copy) × sites` · decision `51f0c251f0c2`
 
 **Findings** 0 blocker · 0 high · 0 medium · 0 low
 
 No findings.
+
+<details>
+<summary>Score breakdown</summary>
+
+| Function | Location | CRAP | Copy | Sites | Risk |
+| :-- | :-- | --: | :-- | --: | --: |
+| `apiDispatch` | `src/api.ts:5` | 2 | – | 1 | 2 |
+| `batchDispatch` | `src/batch.ts:5` | 2 | – | 1 | 2 |
+
+</details>
 
 **Owner's table** · one edit at `src/orders/policy.ts:3`
 

@@ -266,13 +266,37 @@ export interface NotChecked {
   reason: string;               // "unknown direction", "more than 12 atoms", …
 }
 
+/** One scored head function (score.md#breakdown). All numbers are rounded to 4 decimals. */
+export interface ScoreTerm {
+  fn: string;                   // FunctionFact.id
+  file: string;
+  line: number;                 // line of the function name (AST)
+  symbol: string;               // the id after `#` (nested: `outer.inner`)
+  complexity: number;
+  coverage: number | null;      // percent 0–100; null when coverage was not measured
+  crap: number;
+  dup: 0 | 1;
+  copies?: string;              // policy name; present only when dup = 1 and the policy is known
+  sites: number;
+  risk: number;                 // crap × (1 + dup) × sites
+}
+
+export interface Score {
+  base: number;                 // single number: the base side has no breakdown
+  head: number;                 // = round(Σ terms[].risk)
+  delta: number;
+  formula: string;
+  coverage: "measured" | "not-measured";   // not-measured: every function counts cov = 100 %. Not part of decisionHash
+  terms: ScoreTerm[];           // head side, sorted by fn (byte-wise). Not part of decisionHash
+}
+
 export interface Report {
   tool: { name: "aicek"; version: string; deps: Record<string, string> };   // the analysers verify ran, exact versions
   config: { path: string; hash: string; approved?: string };   // approved = --approve hash
   input: { mode: InputMode; base?: string; head: string; treeHash: string };   // base/head: resolved commit SHAs (base = merge-base)
   coverage: { base?: { lcovHash: string | null }; head: { lcovHash: string | null } };   // diff mode: both snapshots
   verdict: "PASS" | "FAIL";
-  score: { base: number; head: number; delta: number; formula: string; coverage: "measured" | "not-measured" };   // not-measured: every function counts cov = 100 %
+  score: Score;
   findings: Finding[];          // sorted (severity → file → line → rule); index + 1 = finding number
   probes: ProbeResult[];        // printed even when there are no findings
   notChecked: NotChecked[];

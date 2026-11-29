@@ -6,7 +6,7 @@ import type { Report } from "../../src/types.js";
 import { displayWidth } from "../../src/ui/sanitize.js";
 import { renderTerminal, selectMode, terminalWidth, useColor, type TerminalOptions } from "../../src/ui/index.js";
 import { loadGolden } from "../golden/compare.js";
-import { GATE, partialB, REPORT_SHA, reportA, reportB } from "./fixtures.js";
+import { GATE, partialB, REPORT_SHA, reportA, reportB, reportWithTerms } from "./fixtures.js";
 
 const here = (p: string) => new URL(p, import.meta.url);
 const ANSI = /\u001b\[[0-9;]*m/g;
@@ -237,6 +237,44 @@ describe("pretty wrapping of long and wide text", () => {
     expect(displayWidth("é")).toBe(1);
   });
   it("renders the plain SCORE line as sum(...)", () => {
-    expect(renderTerminal(reportB(), PLAIN)).toContain("SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)");
+    expect(renderTerminal(reportB(), PLAIN)).toContain("SCORE 36 base=0 delta=+36 formula=sum(CRAP*(1+dup)*sites)");
+  });
+});
+
+describe("score breakdown block", () => {
+  const strip = (s: string): string => s.replace(ANSI, "");
+  it("patch B: one row per handler with the factors and the location", () => {
+    const out = strip(renderTerminal(reportB(), { ...PRETTY, color: false }));
+    expect(out).toContain("Score 36 (+36 from 0)  Σ CRAP × (1 + copy) × sites");
+    expect(out).toMatch(/│ apiDispatch {4}18 = CRAP 3 × 2 \(copies canDispatch\) × 3 sites {3}src\/api\.ts:4\n/);
+    expect(out).toMatch(/└ batchDispatch {2}18 = CRAP 3 × 2 \(copies canDispatch\) × 3 sites {3}src\/batch\.ts:4\n/);
+    expect(renderTerminal(reportB(), PLAIN)).toContain("  term: apiDispatch src/api.ts:4 crap=3 dup=1 copies=canDispatch sites=3 risk=18\n");
+  });
+  it("more than 5 copy-free functions are summed in one line; at most 10 rows, then +N more", () => {
+    const r = reportWithTerms(12, 7);
+    const pretty = strip(renderTerminal(r, { ...PRETTY, color: false }));
+    expect(pretty.match(/^[│└] copy\d+ /gm)?.length).toBe(10);
+    expect(pretty).toContain("+ 7 functions without copies: 7");
+    expect(pretty).toContain("+2 more in .aicek/report.json");
+    expect(pretty).not.toContain("plain0");
+    const plain = renderTerminal(r, PLAIN);
+    expect(plain.match(/^ {2}term: /gm)?.length).toBe(10);
+    expect(plain).toContain("  terms_without_copies: 7 risk=7\n");
+    expect(plain).toContain("  ... +2 more terms in .aicek/report.json\n");
+  });
+  it("up to 5 copy-free functions are listed individually", () => {
+    const out = renderTerminal(reportWithTerms(1, 5), PLAIN);
+    expect(out.match(/^ {2}term: plain\d/gm)?.length).toBe(5);
+    expect(out).not.toContain("terms_without_copies");
+  });
+  it("repo text in terms is sanitised", () => {
+    for (const mode of [PRETTY, PLAIN]) expect(renderTerminal(reportWithTerms(2, 0, true), mode)).not.toMatch(/\u001b\[2J/);
+    expect(strip(renderTerminal(reportWithTerms(2, 0, true), PRETTY))).toContain("ev\\x1b[2Jil");
+    expect(renderTerminal(reportWithTerms(2, 0, true), PLAIN)).toContain("ev\\x1b[2Jil");
+    expect(renderTerminal(reportWithTerms(2, 0, true), PLAIN)).toContain("copies=p\\x1b[31mol");
+  });
+  it("is deterministic", () => {
+    const r = reportWithTerms(12, 7);
+    expect(renderTerminal(r, PLAIN)).toBe(renderTerminal(structuredClone(r), PLAIN));
   });
 });

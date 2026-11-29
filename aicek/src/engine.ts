@@ -33,7 +33,7 @@ import { writeOutputs, type WrittenOutputs } from "./report/write.js";
 import { gateIntegrity, gateSeverity, approvedHash, GATE_RULE, type GateRuleConfig } from "./rules/own/gate.js";
 import { delegationRule } from "./rules/own/delegation.js";
 import { conditionCloneRule } from "./rules/own/condition-clone.js";
-import { driftRule, dupSitesWithDrift } from "./rules/own/drift.js";
+import { driftRule, dupPolicyWithDrift, dupSitesWithDrift } from "./rules/own/drift.js";
 import { policyNotChecked, policySitesIn, within } from "./rules/own/policy.js";
 import { runWitnesses, writeWitnessFiles, type WitnessFile, type WitnessStageInput, type WitnessStageOutput } from "./probe/witness.js";
 import { replaySite, runProbe, type ProbeSite, type ReplayOutput } from "./probe/index.js";
@@ -115,6 +115,8 @@ export const PENDING_REASON = "not available in this build; not checked";
 export interface PolicyStage {
   /** FunctionFact id → edit sites of the policy whose condition it copies (score.md dup/sites). */
   dupSites(config: AicekConfig, facts: Facts, dir?: string): ReadonlyMap<string, number>;
+  /** FunctionFact id → name of the policy it copies (score breakdown); optional. */
+  dupPolicies?(config: AicekConfig, facts: Facts, dir?: string): ReadonlyMap<string, string>;
   /** Limits of policy resolution (missing handler, unsupported condition, …), sorted. */
   notChecked(config: AicekConfig, facts: Facts, dir?: string): NotChecked[];
 }
@@ -140,7 +142,7 @@ export interface ProbeStageOutput {
 
 export type ProbeStage = (input: ProbeStageInput) => Promise<ProbeStageOutput>;
 
-export const POLICY_STAGE: PolicyStage | null = { dupSites: dupSitesWithDrift, notChecked: policyNotChecked };
+export const POLICY_STAGE: PolicyStage | null = { dupSites: dupSitesWithDrift, dupPolicies: dupPolicyWithDrift, notChecked: policyNotChecked };
 
 /** CHG-003 severity when the config doesn't override it (config-format.md). */
 const CHG_003 = "CHG-003";
@@ -589,9 +591,11 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
   const hasPolicies = Object.keys(config.policies).length > 0;
   let dupSites: ReadonlyMap<string, number> = new Map();
   let dupSitesBase: ReadonlyMap<string, number> = new Map();
+  let dupPolicies: ReadonlyMap<string, string> = new Map();
   if (stages.policy) {
     notChecked.push(...stages.policy.notChecked(config, headFacts, input.head.dir));
     dupSites = stages.policy.dupSites(config, headFacts, input.head.dir);
+    dupPolicies = stages.policy.dupPolicies?.(config, headFacts, input.head.dir) ?? new Map();
     if (input.base) dupSitesBase = stages.policy.dupSites(config, baseFacts, input.base.dir);
   } else if (hasPolicies) {
     notChecked.push({ site: "policies", reason: `policy sites for the score (dup, sites) ${PENDING_REASON}` });
@@ -662,6 +666,7 @@ async function buildReportScoped(opts: VerifyOptions): Promise<BuiltReport> {
     coverageHead: covHead.lcov,
     dupSites,
     dupSitesBase,
+    dupPolicies,
     formula: config.metrics.score.formula,
     coverageMeasured: measured,
   });

@@ -19,11 +19,13 @@ Every output is configurable in `aicek.yml` (`output:` and `ci:`, [config-format
 | `aicek patch [selection]` | No (the agents) | Agents fix findings, then `verify` reruns on the result |
 | `aicek reconfig` | Proposal step yes | `aicek reconfig [at <commit>] [--draft "<prose>"] [--draft-experiment <policy> "<next requirement>"] [--accept <id>... \| --accept-all]`: mines proposals into `.aicek/reconfig/` (`proposals.json`, `proposed-aicek.yml`, `rules/`); `--accept` writes chosen ones into `aicek.yml`; `--draft` uses the LLM, validated deterministically; `--draft-experiment` drafts a policy's `experiment` (requirement + `.req.ts` tests, checked by running them: fail on head, pass once the requirement is injected). `--dismiss <id>... --reason "<text>"` records proposals / near-misses (`near-miss:<hex>`) as dismissed in `aicek.yml` (`reconfig.dismissed`) so later runs stop showing them; `--show-dismissed` lists them with their reasons. Exit 1 on a rejected draft or unknown id, 2 on `--dismiss` without `--reason` or with the same id in `--accept` ([reconfig.md](reconfig.md#dismissing)) |
 
+| `aicek skills install [--dir <repo>] [--agents claude,codex,opencode] [--force]` / `aicek skills list` | Yes (file copy only) | Installs the agent skills ([below](#skills)) / lists them |
+
 ### `verify` flags
 - `--verify`: run twice in-process and compare report hashes; a mismatch is exit 2.
 - `--fail-on high`: overrides `gate.fail_on`.
 - `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
-- `--approve-head`: the same, for the head config's hash. CI passes it only when the PR has the `aicek-approved` label.
+- `--approve-head`: the same, for the head config's hash. CI passes it only in the run triggered by a human adding the `aicek-approved` label, for that event's head commit; every other run is unapproved, and the `reset-approval` job removes the label after new commits, a reopen or a base change, so an approval covers exactly the head a human reviewed.
 - `--no-tests`: do not run the repo's tests: coverage is not measured (cov = 100 % in CRAP, no COV-001) and the probe is skipped like `--no-probe`, with notChecked reason `CHG-003 skipped (--no-tests)`. `perturb` accepts and forwards it. The terminal header then adds `coverage not measured` (plain: `coverage=not-measured`).
 - `--pretty` / `--plain` (global): force the terminal mode ([Terminal output](#terminal-output)). `--max-findings <n>`: print only the first n findings (default: all).
 - `--no-probe`: skips CHG-003 for a fast static-only run; each skipped experiment is listed in `notChecked`.
@@ -93,6 +95,27 @@ A session for people, built on the same view model as the terminal output ([Term
 - Agents: Claude Code headless (`claude -p <task> --permission-mode acceptEdits`), or `opencode run --model perun/gpt-oss-120b` on the PERUN API (key from the environment: `set -a; . ./.env; set +a` before a local run) (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
 - The same pattern as AlphaEvolve and GenProg: a non-deterministic generator, a deterministic evaluator.
 
+## `skills`
+Three skills teach a coding agent to drive aicek instead of `patch --agent`; `patch --agent` stays the built-in option.
+
+| Skill | Teaches |
+| :--- | :--- |
+| `aicek-feedback-loop` | Run `verify --plain`, read the output contract, fix the cause (delegate to the policy), rerun until PASS; what never to do (edit config, weaken tests, approve); report `notChecked` honestly |
+| `aicek-rules` | Write `aicek.yml` (policies, conventions, builtins), `reconfig` proposals, validate on a failing and a passing branch; every config change waits for a human (GATE-001) |
+| `aicek-ci` | The GitHub Actions layout (digest-pinned image, gate/comment jobs, `ci.*` from the base branch, SARIF, `aicek-approved` label), exit 2 troubleshooting |
+
+**Source of truth:** `.agents/skills/aicek-*/` in this repo (`SKILL.md` + `reference.md`). `npm run build` copies them to `aicek/dist/bundled-skills` (`aicek/scripts/bundle-skills.mjs`); the Dockerfile copies `.agents/skills` to `/opt/.agents/skills` so the same script works in the image. From a checkout without a build, the command reads `.agents/skills` directly.
+
+**`aicek skills install`:** copies each skill file to `<dir>/.agents/skills/<name>/` (`--dir` default: the current directory) and, per agent in `--agents` (default all), makes the relative symlink `<name> -> ../../.agents/skills/<name>`:
+- `claude`: `.claude/skills/<name>` (Claude Code reads project skills there).
+- `opencode`: `.opencode/skills/<name>` (the repo convention in AGENTS.md).
+- `codex`: no link; it reads `.agents/skills` directly, so the command prints a note.
+Not verified here: neither the Codex nor the OpenCode CLI is installed in the development environment, so their discovery paths come from their documentation as remembered, not from a run. Claude Code is the tested path.
+
+Existing identical files and links are left (`same`); a different file, a wrong symlink or a real directory where a link belongs is a `conflict`: **nothing is written** and the exit code is 1. `--force` overwrites different files and replaces wrong links, never a real directory. Output is one line per file or link (`wrote`, `replaced`, `linked`, `same`, `conflict`, `note`), sorted, then a summary line; same input gives the same output. Exit 0 installed or already in place, 1 refused, 2 bad argument (unknown agent, no such directory). `src/skills/` is imported only (lazily) by `cli.ts` (dependency-cruiser rule `skills-cli-only`), so it is never on the verify path.
+
+**Rot guard:** `aicek/test/skills/docs.test.ts` parses every `aicek ...` command and flag in the skills' markdown and checks it against `aicek <cmd> --help`.
+
 ## Workflow
 1. The developer runs `verify` and fixes the issues by hand, or runs `patch`.
 2. The developer reviews the commits and opens the PR when satisfied.
@@ -113,6 +136,7 @@ Implemented in `aicek/src/ui/`. Pipeline: `report.json` (Report) → `buildViewM
 - Line 1 is the verdict, score and counts (survives `head`); the last lines are `REPORT` and `NEXT` (survive `tail`).
 - `file:line` is always one whitespace-delimited token. The symbol is separate: `src/api.ts:4 (apiDispatch)`, never `path#symbol (path:4)`.
 - Short SHAs (7 hex) in the header; full ones stay in `report.json`. No timestamps, durations or absolute paths.
+- The score block after the findings, probe and not-checked blocks shows where every point comes from (rows by risk, at most 10, `+N more in .aicek/report.json`; more than 5 functions without copies are summed in one line: `+ 7 functions without copies: 23` in pretty, `  terms_without_copies: 7 risk=23` in plain). The full list is `report.score.terms` ([score.md](score.md#resolved-in-the-implementation-aiceksrcscore)).
 - The probe result is printed once, in its own block; a finding's `cost` names only the edit sites.
 - Plain ASCII mapping of aicek's own text: `Σ`→`sum`, `×`→`*`, `¬`→`!`, `≡`→`==`, `→`→`->`, `…`→`...`, `·`→space. Repo-supplied text (paths, symbols, snippets) passes through and never gets glyphs added, except that one sanitiser (`ui/sanitize.ts`, applied when text enters the view model) replaces control characters (ESC, CR, newline, BS, C1, U+2028/9) with visible escapes such as `\x1b` and `\n`, so repo text can never inject escape codes or fake a line prefix. Pretty wrapping uses display width (wide = 2, combining = 0) and hard-breaks over-long tokens.
 
@@ -146,7 +170,10 @@ Probe canDispatch one edit at src/orders/policy.ts:3 · 1 site needed
 └ CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
   tests/requirements/label.req.ts
 
-score   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
+Score 10 (+10 from 0)  Σ CRAP × (1 + copy) × sites
+│ apiDispatch    8 = CRAP 2 × 2 (copies canDispatch) × 2 sites   src/api.ts:4
+└ batchDispatch  2 = CRAP 2   src/batch.ts:5
+
 report  .aicek/report.json · sha256 0180… · decision 148c…
 next    aicek patch -B fix all blockers   aicek patch -n1 fix #1
 ```
@@ -177,7 +204,9 @@ NOT_CHECKED 2
   - tests/requirements/label.req.ts CHG-003 canDispatch: no single-site edit makes api pass; not counted in sites needed
   - tests/requirements/label.req.ts CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
 
-SCORE sum(CRAP(m) * (1 + dup(m)) * sites(m)) (aicek.yml -> metrics.score)
+SCORE 10 base=0 delta=+10 formula=sum(CRAP*(1+dup)*sites)
+  term: apiDispatch src/api.ts:4 crap=2 dup=1 copies=canDispatch sites=2 risk=8
+  term: batchDispatch src/batch.ts:5 crap=2 dup=0 sites=1 risk=2
 REPORT .aicek/report.json sha256=0180... decision=148c...
 NEXT aicek patch -B | aicek patch -n1
 ```
@@ -187,7 +216,7 @@ NEXT aicek patch -B | aicek patch -n1
 - `.aicek/report.json`: canonical JSON (sorted keys, relative paths, no timestamps). The source for everything else; `patch` reads it.
 - `.aicek/report.sarif`: for VS Code and GitHub code scanning; `output.sarif.min_severity` leaves lower findings out.
 - `.aicek/witness/<fp12>.test.ts`: one vitest file per confirmed DUP-002 counterexample (`fp12` = first 12 hex characters of the finding's fingerprint, lengthened for all witnesses of a run when two share that prefix). Imports are relative to that location, so `npx vitest run .aicek/witness/<fp12>.test.ts` reproduces the failure. The directory is replaced on every `verify`, and not written at all with `output.witness: false` (the witness still runs and the finding still says it was confirmed); it is empty or absent when nothing was confirmed or with `--no-tests`.
-- `.aicek/report.md`: format `md`, the PR comment body, rendered purely from the report (no clock, byte-identical per report; `aicek/src/report/markdown.ts`). GitHub-flavoured, in this order: a hidden first line `<!-- aicek-report -->` (the sticky-comment marker); headline `✅ PASS` / `❌ FAIL`; score line (base → head, delta, formula, first 12 hex of the decision hash); finding counts; findings table `# | Severity | Rule | Location (file:line, a code span, never a link) | Message`, in report order and capped at `output.markdown.max_findings` (50) rows (`+N more in report.json`); one `<details>` evidence block per blocker (first `max_evidence_blocks`, 10), holding the evidence lines and the fix in a code fence; the owner's table per probe (policy, one-edit result PASS/FAIL per entry point, edit sites) plus a `<details>` with the failing requirements; `notChecked` as a `<details>` list (or `Not checked: 0`); `Coverage measured` or `not measured`; a footer with the aicek version, config path@hash and the rerun command (`aicek verify <base>..<head>`). Report text is escaped (`\ | \` * _ [ ] ~ #`; `<`, `>`, `&` as entities) or put in code spans/fences, so it never becomes raw HTML. Without tests there is no probe, hence no owner's table.
+- `.aicek/report.md`: format `md`, the PR comment body, rendered purely from the report (no clock, byte-identical per report; `aicek/src/report/markdown.ts`). GitHub-flavoured, in this order: a hidden first line `<!-- aicek-report -->` (the sticky-comment marker); headline `✅ PASS` / `❌ FAIL`; score line (base → head, delta, formula, first 12 hex of the decision hash); finding counts; findings table `# | Severity | Rule | Location (file:line, a code span, never a link) | Message`, in report order and capped at `output.markdown.max_findings` (50) rows (`+N more in report.json`); one `<details>` evidence block per blocker (first `max_evidence_blocks`, 10), holding the evidence lines and the fix in a code fence; the owner's table per probe (policy, one-edit result PASS/FAIL per entry point, edit sites) plus a `<details>` with the failing requirements; a collapsed `<details>` `Score breakdown` table (`Function | Location | CRAP | Copy | Sites | Risk`, riskiest first, at most 10 rows, `+N more in report.json`, copy-free functions summed in one row when there are more than 5; left out when nothing is scored); `notChecked` as a `<details>` list (or `Not checked: 0`); `Coverage measured` or `not measured`; a footer with the aicek version, config path@hash and the rerun command (`aicek verify <base>..<head>`). Report text is escaped (`\ | \` * _ [ ] ~ #`; `<`, `>`, `&` as entities) or put in code spans/fences, so it never becomes raw HTML. Without tests there is no probe, hence no owner's table.
 - **Sticky PR comment:** the demo workflow first runs `aicek config --from origin/<base> --github-output`, then `aicek verify --format "$verify_formats" [--annotations]`, with the SARIF upload, the `report.md` artifact and the comment obeying `ci.sarif_upload` and `ci.pr_comment` (`on-failure` = only when verify exited 1; the gate job passes the decision to the comment job as job outputs, the comment job never runs aicek). Then a separate `comment` job (`if: always()`, same-repo PRs only, `permissions: {}`, no PR code runs in it; it receives `report.md` as an artifact) gets a short-lived token from the **ai-cek GitHub App** (`actions/create-github-app-token`, `permission-pull-requests: write`; repo variable `AICEK_APP_ID`, secret `AICEK_APP_PRIVATE_KEY`), finds the `ai-cek[bot]` comment containing `<!-- aicek-report -->` and edits it, else creates it. One comment per PR, updated on every push. The job's own `GITHUB_TOKEN` keeps only `contents: read` and `security-events: write`.
 - `.aicek/report.html`: optional.
 - `.aicek/patch-log.json`: what each `patch` iteration did.

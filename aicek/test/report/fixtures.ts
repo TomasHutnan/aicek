@@ -1,6 +1,6 @@
 /** Hand-made reports for the demo's Patch A and Patch B (roadmap.md#demo-setup). */
 import { finalizeReport, type GateOptions, type PartialReport } from "../../src/report/assemble.js";
-import type { Finding, ProbeResult, Report } from "../../src/types.js";
+import type { Finding, ProbeResult, Report, ScoreTerm } from "../../src/types.js";
 
 export const GATE: GateOptions = { failOn: "blocker", maxIncrease: null, onlyNew: true };
 export const FP_API = "7c1e" + "a".repeat(60);
@@ -85,15 +85,36 @@ export function chg002(file: string, symbol: string, fp: string): Finding {
   };
 }
 
+/** A scored handler with 100 % coverage and complexity `c` (CRAP = c). */
+function term(file: string, name: string, line: number, c: number, dup: 0 | 1, sites: number): ScoreTerm {
+  return { fn: `src/${file}.ts#${name}`, file: `src/${file}.ts`, line, symbol: name, complexity: c, coverage: 100, crap: c, dup, ...(dup === 1 ? { copies: "canDispatch" } : {}), sites, risk: c * (1 + dup) * sites };
+}
+
 export const partialA = (): PartialReport =>
-  base("patch-a", { base: 0, head: 4, delta: 4, formula: "crap_dup_sites", coverage: "measured" as const }, structuredClone(probeA), []);
+  base("patch-a", { base: 0, head: 4, delta: 4, formula: "crap_dup_sites", coverage: "measured" as const, terms: [term("api", "apiDispatch", 5, 2, 0, 1), term("batch", "batchDispatch", 5, 2, 0, 1)] }, structuredClone(probeA), []);
 
 /** Findings deliberately out of order: finalizeReport must sort them. */
 export const partialB = (): PartialReport =>
-  base("patch-b", { base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "measured" as const }, structuredClone(probeB), [
+  base("patch-b", { base: 0, head: 36, delta: 36, formula: "crap_dup_sites", coverage: "measured" as const, terms: [term("api", "apiDispatch", 4, 3, 1, 3), term("batch", "batchDispatch", 4, 3, 1, 3)] }, structuredClone(probeB), [
     chg002("src/batch.ts", "batchDispatch", FP_BATCH),
     chg002("src/api.ts", "apiDispatch", FP_API),
   ]);
 
 export const reportA = (): Report => finalizeReport(partialA(), { gate: GATE });
 export const reportB = (): Report => finalizeReport(partialB(), { gate: GATE });
+
+/** Report B with its score replaced by `copies` copying handlers (risk 18 − i) and `plain` copy-free functions (risk 1). */
+export function reportWithTerms(copies: number, plain: number, hostile = false): Report {
+  const mk = (fnId: string, name: string, dup: 0 | 1, risk: number): ScoreTerm => ({
+    fn: fnId, file: fnId.split("#")[0]!, line: 7, symbol: name, complexity: 3, coverage: 100, crap: dup ? 3 : 1, dup,
+    ...(dup ? { copies: hostile ? "p\x1b[31mol" : "canDispatch" } : {}), sites: dup ? 3 : 1, risk,
+  });
+  const pad = (i: number): string => String(i).padStart(3, "0");
+  const terms = [
+    ...Array.from({ length: copies }, (_, i) => mk(`src/c${pad(i)}.ts#${hostile ? "ev\x1b[2Jil" : `copy${i}`}`, hostile ? "ev\x1b[2Jil" : `copy${i}`, 1, 18 - i)),
+    ...Array.from({ length: plain }, (_, i) => mk(`src/p${pad(i)}.ts#plain${i}`, `plain${i}`, 0, 1)),
+  ].sort((a, b) => (a.fn < b.fn ? -1 : 1));
+  const head = Math.round(terms.reduce((a, t) => a + t.risk, 0) * 1e4) / 1e4;
+  const p = partialB();
+  return finalizeReport({ ...p, score: { ...p.score, base: 0, head, delta: head, terms } }, { gate: GATE });
+}
