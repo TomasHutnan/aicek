@@ -86,6 +86,57 @@ describe("reconfig mining", () => {
     expect(naming.evidence.some((e) => e.note === "exception: oddThing")).toBe(true);
   });
 
+  describe("class naming", () => {
+    const classRepo = (config: string, extra: Record<string, string> = {}): string => {
+      const repo = initRepo();
+      write(repo, {
+        "aicek.yml": config,
+        "src/services/OrderService.ts": "export class OrderService {}\n",
+        "src/services/PayService.ts": "export default class PayService {}\n",
+        "src/services/BaseService.ts": "export abstract class BaseService {}\n\nexport const x = 1;\n",
+        "src/other/Odd.ts": "export class Odd {}\nexport class Even {}\nexport class OtherService {}\n",
+        ...extra,
+      });
+      gitc(repo, "add", "-A");
+      commit(repo, "fixture");
+      return repo;
+    };
+
+    it("proposes a class-suffix rule in the ast-grep shape; mixed directories give none", async () => {
+      const res = await run(classRepo(CONFIG));
+      const naming = res.file.proposals.filter((x) => x.name.startsWith("naming-"));
+      expect(naming.map((x) => x.id)).toEqual(["convention:naming-services-service"]);
+      const p = naming[0]!;
+      expect(p.entry).toEqual({ uses: "ast-grep", rule: "rules/naming-services-service.yml", severity: "medium" });
+      expect(p.support).toBe(3);
+      expect(p.opportunities).toBe(3);
+      expect(p.confidence).toBe(1);
+      expect(p.evidence.map((e) => e.loc)).toEqual(["src/services/BaseService.ts:1", "src/services/OrderService.ts:1", "src/services/PayService.ts:1"]);
+      const rule = p.ruleFiles[0]!.content;
+      expect(rule).toContain("kind: type_identifier");
+      expect(rule).toContain("abstract_class_declaration");
+      expect(rule).toContain('regex: "Service$"');
+      expect(rule).toContain('"src/services/*.ts"');
+    });
+
+    it("needs three classes and unanimity", async () => {
+      const two = classRepo(CONFIG, { "src/services/BaseService.ts": "export const x = 1;\n" });
+      expect((await run(two)).file.proposals.some((x) => x.name.startsWith("naming-"))).toBe(false);
+      const odd = classRepo(CONFIG, { "src/services/Helper.ts": "export class Helper {}\n" });
+      expect((await run(odd)).file.proposals.some((x) => x.name.startsWith("naming-"))).toBe(false);
+    });
+
+    it("does not propose what a convention already checks, by name or by rule file", async () => {
+      const rule = 'id: service-naming\nlanguage: typescript\nrule:\n  kind: type_identifier\n  inside:\n    kind: class_declaration\n    field: name\n  not:\n    regex: "Service$"\nfiles: ["src/services/**/*.ts"]\n';
+      const owned = CONFIG.replace("conventions: {}", "conventions:\n  service-naming:\n    uses: ast-grep\n    rule: rules/service-naming.yml\n    severity: blocker");
+      const byRule = await run(classRepo(owned, { "rules/service-naming.yml": rule }));
+      expect(byRule.file.proposals.some((x) => x.name.startsWith("naming-"))).toBe(false);
+      const byName = owned.replace("service-naming:", "naming-services-service:");
+      const res = await run(classRepo(byName, { "rules/service-naming.yml": "id: x\n" }));
+      expect(res.file.proposals.some((x) => x.id === "convention:naming-services-service")).toBe(false);
+    });
+  });
+
   it("proposed-aicek.yml is a valid config, marks proposals and keeps comments; aicek.yml is untouched", async () => {
     const repo = makeRepo();
     await run(repo);

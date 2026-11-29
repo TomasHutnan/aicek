@@ -35,30 +35,42 @@
     {
       "evidence": [
         {
-          "kind": "note",
-          "message": "complexity 10, coverage 0 %: CRAP = 10² × (1 − 0/100)³ + 10"
+          "kind": "location",
+          "loc": {
+            "column": 14,
+            "file": "src/services/OrderReports.ts",
+            "line": 3
+          },
+          "message": "matched",
+          "snippet": "OrderReports"
         }
       ],
-      "file": "src/portal.ts",
+      "file": "src/services/OrderReports.ts",
       "fingerprint": "<hash>",
-      "fix": "split the function or cover it with tests",
-      "line": 11,
-      "message": "CRAP 110 is over the limit 30",
-      "rule": "CHG-005",
-      "severity": "medium",
-      "symbol": "src/portal.ts#portalOrderReport"
+      "line": 3,
+      "message": "Classes in src/services/ must be named *Service",
+      "rule": "service-naming",
+      "severity": "blocker",
+      "symbol": "src/services/OrderReports.ts#<module>"
     },
     {
       "evidence": [
         {
-          "kind": "location",
-          "loc": {
-            "column": 1,
-            "file": "src/portal.ts",
-            "line": 12
-          },
-          "message": "changed line with 0 hits"
-        },
+          "kind": "note",
+          "message": "complexity 8, coverage 0 %: CRAP = 8² × (1 − 0/100)³ + 8"
+        }
+      ],
+      "file": "src/services/OrderReports.ts",
+      "fingerprint": "<hash>",
+      "fix": "split the function or cover it with tests",
+      "line": 4,
+      "message": "CRAP 72 is over the limit 30",
+      "rule": "CHG-005",
+      "severity": "medium",
+      "symbol": "src/services/OrderReports.ts#OrderReports.state"
+    },
+    {
+      "evidence": [
         {
           "kind": "location",
           "loc": {
@@ -112,39 +124,12 @@
             "line": 19
           },
           "message": "changed line with 0 hits"
-        },
-        {
-          "kind": "location",
-          "loc": {
-            "column": 1,
-            "file": "src/portal.ts",
-            "line": 20
-          },
-          "message": "changed line with 0 hits"
-        },
-        {
-          "kind": "location",
-          "loc": {
-            "column": 1,
-            "file": "src/portal.ts",
-            "line": 21
-          },
-          "message": "changed line with 0 hits"
-        },
-        {
-          "kind": "location",
-          "loc": {
-            "column": 1,
-            "file": "src/portal.ts",
-            "line": 22
-          },
-          "message": "changed line with 0 hits"
         }
       ],
       "file": "src/portal.ts",
       "fingerprint": "<hash>",
-      "line": 12,
-      "message": "12 changed lines in portalOrderReport never run by a test (lines 12–17, 19–23, 25)",
+      "line": 13,
+      "message": "6 changed lines in portalOrderReport never run by a test (lines 13–17, 19)",
       "rule": "TST-005",
       "severity": "low",
       "symbol": "src/portal.ts#portalOrderReport"
@@ -154,21 +139,56 @@
         {
           "kind": "location",
           "loc": {
-            "column": 7,
-            "file": "src/portal.ts",
-            "line": 16
+            "column": 1,
+            "file": "src/services/OrderReports.ts",
+            "line": 5
           },
-          "message": "matched",
-          "snippet": "console.log(`unknown order ${id}`)"
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/services/OrderReports.ts",
+            "line": 6
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/services/OrderReports.ts",
+            "line": 7
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/services/OrderReports.ts",
+            "line": 8
+          },
+          "message": "changed line with 0 hits"
+        },
+        {
+          "kind": "location",
+          "loc": {
+            "column": 1,
+            "file": "src/services/OrderReports.ts",
+            "line": 9
+          },
+          "message": "changed line with 0 hits"
         }
       ],
-      "file": "src/portal.ts",
+      "file": "src/services/OrderReports.ts",
       "fingerprint": "<hash>",
-      "line": 16,
-      "message": "Use the project logger instead of console.log",
-      "rule": "no-console",
+      "line": 5,
+      "message": "5 changed lines in OrderReports.state never run by a test (lines 5–9)",
+      "rule": "TST-005",
       "severity": "low",
-      "symbol": "src/portal.ts#portalOrderReport"
+      "symbol": "src/services/OrderReports.ts#OrderReports.state"
     }
   ],
   "input": {
@@ -195,21 +215,33 @@
   "score": {
     "base": 0,
     "coverage": "measured",
-    "delta": 110,
+    "delta": 84,
     "formula": "crap_dup_sites",
-    "head": 110,
+    "head": 84,
     "terms": [
       {
-        "complexity": 10,
+        "complexity": 3,
         "coverage": 0,
-        "crap": 110,
+        "crap": 12,
         "dup": 0,
         "file": "src/portal.ts",
         "fn": "src/portal.ts#portalOrderReport",
-        "line": 11,
-        "risk": 110,
+        "line": 12,
+        "risk": 12,
         "sites": 1,
         "symbol": "portalOrderReport"
+      },
+      {
+        "complexity": 8,
+        "coverage": 0,
+        "crap": 72,
+        "dup": 0,
+        "file": "src/services/OrderReports.ts",
+        "fn": "src/services/OrderReports.ts#OrderReports.state",
+        "line": 4,
+        "risk": 72,
+        "sites": 1,
+        "symbol": "OrderReports.state"
       }
     ]
   },
