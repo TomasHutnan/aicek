@@ -1,0 +1,10 @@
+id: no-npx
+language: typescript
+severity: error
+message: "No npx inside aicek: call node_modules/.bin/* directly (npx may hit the network)."
+rule:
+  pattern: '"npx"'
+files:
+  - "aicek/src/**/*.ts"
+ignores:
+  - "aicek/src/util/exec.ts"   # the guard that refuses npx-like launchers names them
