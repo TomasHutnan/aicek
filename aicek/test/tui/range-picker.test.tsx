@@ -158,6 +158,7 @@ describe("range picker", () => {
     await r.type(KEY.enter);
     expect(r.verify).toHaveBeenCalledTimes(1);
     expect(r.verify.mock.calls[0]![0].target).toEqual({ mode: "diff", base: "origin/main", head: "origin/patch-b" });
+    for (let i = 0; i < 60 && !/\([0-9a-f]{7}\.\./.test(r.frame()); i++) await tick(50);
     expect(r.frame()).toMatch(/origin\/main\.\.origin\/patch-b \([0-9a-f]{7}\.\.[0-9a-f]{7}\)/);
     r.t.unmount();
   });
