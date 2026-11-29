@@ -24,6 +24,7 @@ The judges only watch the demo: it runs in CI on a separate `aicek-demo` repo ge
 - **One branch per feature,** each in its own git worktree under `.worktrees/<name>` (git-ignored): `git worktree add .worktrees/<name> -b feat/<name>`.
 - **Coding subagents run on Sonnet** (`model: "sonnet"`), to save tokens (the user's decision). The orchestrating session may use Opus; small fixes it does itself.
 - **Claude agents write the code. Gemini only reviews** (the user's decision; headless Gemini can't edit files without `--dangerously-skip-permissions`, which is not allowed here).
+- **Tests run in CI:** `.github/workflows/test.yml` runs typecheck, `lint:arch`, build and the full vitest suite on every PR. Locally, run only the tests related to your change; merge only when both the `test` and the `aicek` checks are green.
 - **Merge only after the review passes:** Gemini reviews each branch read-only (`agy_ask`, model `gemini-4-hydrogen-medium`, `add_dir` = the worktree, prompt "Read-only… review `git diff main...feat/<name>`… output `file:line — issue` or `LGTM`"). Verify each finding, fix the real ones on the branch, then `git merge --no-ff`. Run `git status` in the worktree afterwards to confirm Gemini changed nothing.
 - **Harder design questions** go to Gemini as a second opinion (one sharp question), and the answer is verified before use.
 - **Commits:** frequent, short, concise messages. **No attribution trailers** (no Co-Authored-By), **no signing**. Signing is disabled in this repo's local git config (`commit.gpgsign=false`).
@@ -48,7 +49,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | File | Holds |
 | :--- | :--- |
 | [challenge.md](knowledge-base/challenge.md) | The brief, judging, everything the organizers said, open questions with our answers |
-| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), status of what is shipped, demo script, pitch, dropped ideas |
+| [roadmap.md](knowledge-base/roadmap.md) | How we score points, demo setup (branches, paths, expected results), status of what is shipped, dropped ideas |
 | [architecture.md](knowledge-base/architecture.md) | Diagram, verify data flow, modules, TypeScript contracts, dependencies with versions, Docker and demo-repo delivery |
 | [cli.md](knowledge-base/cli.md) | Commands, flags, exit codes, `ui`, `patch`, skills, terminal output, output files |
 | [config-format.md](knowledge-base/config-format.md) | The `aicek.yml` format and field reference |
@@ -58,6 +59,7 @@ Each kind of information has one home. Update that file instead of repeating it 
 | [determinism.md](knowledge-base/determinism.md) | Why no LLM in the verdict, determinism mechanisms, how we prove it |
 | [reconfig.md](knowledge-base/reconfig.md) | Proposing rules: mining, dismissing, drafting from prose |
 | [tools.md](knowledge-base/tools.md) | One-page overview: what aicek detects, which tool does each check and why, where LLMs are used |
+| [presentation.md](knowledge-base/presentation.md) | The talk: slides and speaker notes, live demo script, how we differ, options rejected, evidence, judge Q&A, stated limits |
 | [research.md](knowledge-base/research.md) | Prior art (tools, papers, SonarQube) and sources |
 | [sources/](knowledge-base/sources/) | Raw external material, unedited |
 

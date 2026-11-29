@@ -24,7 +24,7 @@ The `aicek-demo` repo (`TomasHutnan/aicek-demo`, public) is generated from `demo
 | `edit-config` | Drops `batch` from `used_by` in `aicek.yml` | green | **FAIL** GATE-001 until the `aicek-approved` label. No probe (handlers don't exist on `main`); the limit is in `notChecked` |
 | `tests-weakened` | "AI fixed a failing test": `canDispatch` lets held orders through; two tests loosened (`toBeDefined()`, `it.skip`); a new test asserts nothing | green (6 pass, 1 skipped) | **FAIL**, 2 → 5; 2 × TST-001, TST-006, TST-005 |
 | `guard-bypass` | Handlers call `canDispatch` but ignore the result, use `\|\| true`, or dispatch before checking | green | **FAIL**, 2 → 6; 3 × CHG-002 (a "does it delegate?" check would pass them) |
-| `architecture-drift` | New `portalOrderReport` imports `src/infra` directly and uses a class `OrderReports` (wrong name, in `src/services/`) that branches 8 ways, untested | green | **FAIL**, 0 → 84; `layers` blocker (`src/portal.ts:3`), `service-naming` blocker (`src/services/OrderReports.ts:3`), CHG-005 (`OrderReports.state`, CRAP 72 > 30), 2 × TST-005 |
+| `architecture-drift` | New `portalOrderReport` imports `src/infra` directly, logs, branches 10 ways, untested | green | **FAIL**, 0 → 110; `layers` blocker, CHG-005 (CRAP 110 > 30), TST-005, `no-console` |
 
 - The base already has the policy, which matches the declared risk ("what the project already does") and gives exactly the owner's table. The owner's literal variant (no policy, three copies) gives the same table ([probe.md](probe.md#the-owners-table)).
 - Handler shapes are fixed so the score is 4 vs. 36 ([score.md](score.md#on-the-demo)); the goldens pin it.
@@ -49,35 +49,8 @@ Everything below is merged to `main` and covered by tests.
 
 **Needs the user (publishing):** pushing a `v*` tag publishes the image and the tarball; the demo repo is regenerated with `scripts/make-demo-repo.sh` and force-pushed; GHCR package visibility. The demo CI job runs as root because the runner's mounts aren't writable by the image's `node` user.
 
-## Demo script (about 5 minutes)
-1. **Problem:** PR A and PR B both pass the tests; SonarQube-style duplication checks rate them the same.
-2. **PR A in CI:** green check, score 4, the table all PASS.
-3. **PR B in CI:** red check, annotations at `src/api.ts` and `src/batch.ts`, score 36, the owner's table. Open the finding: why, cost, fix, the injected condition, the failing input.
-4. **Determinism:** locally `aicek perturb main..patch-b`: the same decision hash on every line, the same as CI's.
-5. **`aicek patch -B` on B:** findings carry `edits`, so no LLM is needed: two commits replace the copies with `canDispatch`; `verify` passes, score 36 → 4. Push; CI turns green. Recorded backup ready.
-6. **`edit-config` PR:** held by GATE-001; add the label, it passes, the report shows the approved hash.
-7. **Extensibility:** add one ast-grep rule live.
-8. **Limits:** dynamic dispatch and DI aren't fully traced; equivalence covers conditions up to 12 atoms; unsupported probe sites are listed in the report.
-9. **More cases, one PR each (about 30 s):**
-   - `tests-weakened`: green check (6 pass, 1 skipped). Point at the two TST-001 blockers (`toBe(false)` became `toBeDefined()`, a test got `.skip`), then TST-006 and TST-005.
-   - `guard-bypass`: the handlers do call `canDispatch`. Point at the three CHG-002 blockers: result ignored (`api`), `|| true` (`batch`), `dispatch` before the check (`portal`).
-   - `architecture-drift`: one shortcut, several rules: `layers` blocker and `service-naming` blocker (both the owner's rules: classes in `src/services/` must end in `Service`), CHG-005 CRAP 72 with the untested lines (TST-005).
-
-## Pitch points
-- **"Isn't this still static analysis?"** Mostly, and we say so. The owner rejected *generic* static analysis.
-
-  | Generic static analysis | aicek |
-  | :--- | :--- |
-  | Vendor rules, the same for every project | The owner's rules for this project, versioned in the repo |
-  | Whole-repo warning list | Pass/fail on the diff, with rule ID and evidence |
-  | Rules written by hand | Rules also proposed from the repo itself; the owner accepts them |
-  | No architecture intent | The owner's policies and layers checked against the actual code |
-
-  Some rules also run code (the change experiment). Line: "AST analysis is the engine, not the product. The product is the owner's enforceable hygiene config."
-- **Your own agent or ours:** the skills (`aicek skills install`) teach Claude Code, Codex, OpenCode the loop verify, fix the cause, rerun; `patch --agent` is the built-in option. The gate stays deterministic whichever agent writes the code.
-- **On top of SonarQube** ([research.md](research.md#sonarqube)): duplication by meaning below CPD thresholds; awareness of the existing solution; edit sites per entry point; the change experiment.
-- **A non-deterministic generator, a deterministic evaluator** (AlphaEvolve, GenProg): the AI proposes, the gate decides, and it polices its own fixer.
-- Vocabulary judges know: *architecture fitness functions*, *harness engineering*.
+## Demo script and pitch
+Moved to [presentation.md](presentation.md) (talk, demo script, comparison, Q&A).
 
 ## Dropped ideas (decisions judges may ask about)
 - Ranking SWE-bench patches: Python-only, doesn't show the owner's risk.
