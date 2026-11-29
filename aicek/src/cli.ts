@@ -19,6 +19,7 @@ import { loadConfig } from "./config/load.js";
 import { appendFileSync, readFileSync } from "node:fs";
 import { readFileAt } from "./source/git.js";
 import { selectMode, terminalWidth, useColor } from "./ui/index.js";
+import { renderReplay, renderResolvedView } from "./ui/commands.js";
 import { diagLine, paintLines, resolveTerm, type Term } from "./ui/doc.js";
 import type { Tone } from "./ui/theme.js";
 import { renderMarkdown } from "./report/markdown.js";
@@ -381,7 +382,7 @@ async function runConfigCmd(p: Extract<ParsedCommand, { cmd: "config" }>): Promi
     if (!file) throw new ConfigError("--github-output needs $GITHUB_OUTPUT");
     appendFileSync(file, githubOutputLines(loaded.config).join("\n") + "\n");
   }
-  process.stdout.write(renderResolved(loaded.config, p.json));
+  process.stdout.write(p.json ? renderResolved(loaded.config, true) : renderResolvedView(loaded.config, p.global.config, termOf(p.global)));
   return EXIT.PASS;
 }
 
@@ -396,9 +397,7 @@ async function runProbeCmd(p: Extract<ParsedCommand, { cmd: "probe" }>): Promise
   if (p.global.json) {
     process.stdout.write(`${JSON.stringify({ policy: out.policy, row: out.row, failures: out.failures }, null, 2)}\n`);
   } else {
-    const cells = Object.entries(out.row.results).map(([c, r]) => `${c} ${r}`).join(", ");
-    process.stdout.write(`${out.row.site}  ${out.row.direction}  ${out.row.injected}\n${cells}\n`);
-    for (const f of out.failures) process.stdout.write(`  FAIL ${f.column}: ${f.input} (expected ${f.expected}, actual ${f.actual})\n`);
+    process.stdout.write(renderReplay({ policy: out.policy, row: out.row, failures: out.failures }, termOf(p.global)));
   }
   return Object.values(out.row.results).every((r) => r === "PASS") ? EXIT.PASS : EXIT.FAIL;
 }
@@ -416,9 +415,8 @@ async function runPerturbCmd(p: Extract<ParsedCommand, { cmd: "perturb" }>): Pro
     configPath: p.global.config,
   });
   writePerturb(join(repoRoot, ".aicek"), res);
-  const env = { flag: p.global.style, isTTY: process.stdout.isTTY === true, env: process.env, color: p.global.color };
-  const mode = selectMode(env);
-  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res, { mode, color: useColor(mode, env) }));
+  const t = termOf(p.global);
+  process.stdout.write(p.global.json ? `${JSON.stringify(res, null, 2)}\n` : renderPerturb(res, { mode: t.mode, color: t.color }));
   return res.exactReportsMatch && res.allDecisionsMatch && res.variantsEffective ? EXIT.PASS : EXIT.FAIL;
 }
 
@@ -437,7 +435,7 @@ async function runReconfigCmd(p: Extract<ParsedCommand, { cmd: "reconfig" }>): P
     ...(p.experimentDrafts.length > 0 ? { experimentDrafts: p.experimentDrafts } : {}),
     ...(p.drafts.length + p.experimentDrafts.length > 0 ? { client: perunClient() } : {}),
   });
-  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel, { dismissed: res.file.dismissed, show: p.showDismissed }));
+  process.stdout.write(p.global.json ? `${JSON.stringify(res.file, null, 2)}\n` : renderProposals(res.file.proposals, res.file.notProposed, res.outDirRel, { dismissed: res.file.dismissed, show: p.showDismissed }, termOf(p.global)));
   if (res.accepted.length > 0) diag(`accepted ${res.accepted.join(", ")} into ${p.global.config}; GATE-001 will hold the change for review`, p.global, "ok");
   for (const id of res.unknownIds) diag(`unknown proposal ${id}; nothing accepted`, p.global, "warn");
   if (res.dismissedNow.length > 0) diag(`dismissed ${res.dismissedNow.join(", ")} in ${p.global.config} (reconfig.dismissed); GATE-001 will hold the change for review`, p.global, "ok");
@@ -518,6 +516,7 @@ async function runUi(p: Extract<ParsedCommand, { cmd: "ui" }>): Promise<ExitCode
   const outcomeOf = (report: Awaited<ReturnType<typeof verify>>["report"], sha: string, rel: string) => ({ report, reportSha: sha, reportPath: posix.join(rel, REPORT_JSON) });
   const res = await runInteractive({
     color: useColor(selectMode(colorEnv), colorEnv),
+    version: TOOL_VERSION,
     target: p.target.mode === "diff" ? `${p.target.base}..${p.target.head}` : p.target.mode === "at" ? `at ${p.target.commit}` : "the working tree",
     deps: {
       verify: async ({ signal, onProgress }) => {

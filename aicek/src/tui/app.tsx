@@ -11,7 +11,7 @@ import { plainFinding } from "../ui/render-plain.js";
 import type { Span } from "../ui/theme.js";
 import { buildViewModel, type VerifyViewModel } from "../ui/view-model.js";
 import { Lines, LineView } from "./components.js";
-import { HELP, previewBody, STAGE_LABEL, STAGE_ORDER, TABS, tabBody, tabCount, windowLines, type Tab } from "./screens.js";
+import { HELP, previewBody, startHeader, STAGE_LABEL, STAGE_ORDER, TABS, tabBody, tabCount, windowLines, type Tab } from "./screens.js";
 import type { Outcome, Preview, StageName, UiOptions, UiResult } from "./types.js";
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
@@ -224,7 +224,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     const frame = SPINNER[tick % SPINNER.length]!;
     const secs = Math.floor(tick / 10);
     const lines: Line[] = [
-      [{ text: "aicek", bold: true }, muted(`  checking ${opts.target}`), muted(`  ${secs}s`)],
+      ...startHeader({ columns, rows }, opts.version ?? "", opts.target, secs),
       [],
       ...STAGE_ORDER.map((s): Line => {
         const st = stages[s];

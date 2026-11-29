@@ -47,7 +47,7 @@ A session for people, built on the same view model as the terminal output ([Term
 **Not part of the gate.** `verify`, `patch`, `perturb`, CI and the Docker `aicek verify` never load React or Ink: `cli.ts` reaches `src/tui/` only through `await import()` (dependency-cruiser rules `verify-path-no-tui`, `tui-lazy-import-only`, `tui-no-llm-modules`). `src/tui/` gets verify, preview and apply as injected callbacks and imports neither the engine nor `patch/`.
 
 **Screens.**
-1. *Progress* while verify runs: the engine's stages (snapshot, coverage, facts, rules + the rule id, probe, witness, score, report) with a spinner and elapsed seconds (UI-side clock only). `Esc`, `q` or `Ctrl-C` cancels (a second press leaves at once). Exit code **130**.
+1. *Progress* while verify runs: the logo and version (see [Output style](#output-style)), then the engine's stages (snapshot, coverage, facts, rules + the rule id, probe, witness, score, report) with a spinner and elapsed seconds (UI-side clock only). `Esc`, `q` or `Ctrl-C` cancels (a second press leaves at once). Exit code **130**.
 2. *Session*: header (verdict badge, score, counts, range, config hash, version as in the pretty header), a tab line, the panel, a status line and key hints. The panel is windowed to the terminal height and re-laid out on resize (width = min(columns, 100), lines wrapped by `wrapSpans`).
    Panels: **Findings** (one severity-coloured row per finding; Enter expands msg / why / input / proof / cost / fix, the same rows as the pretty view), **Probe** (the owner's table), **Not checked**, **Score** (score, base, delta, counts, formula, report hash, next commands).
 
@@ -88,6 +88,7 @@ A session for people, built on the same view model as the terminal output ([Term
 - Each finding becomes a task: rule, location, evidence, generated fix (`fix`, `edits`) and the owner's `hint`, the files the agent must not touch, and (stretch) the matching excerpt from the reference package.
 - **One commit per fix**: `aicek patch: fix #N <rule> <file:line> (fp <8 hex>)`, so each can be reviewed or reverted. Two findings in one file get cumulative commits (the shared import is added once).
 - **After each pass `verify` reruns in-process** (same mode; diff mode against the report's merge base, head = `HEAD`). `--max-iter N` repeats until the selected fingerprints are gone or a pass commits nothing. Exit code: the final verdict (0 PASS, 1 FAIL).
+- **Terminal output:** see [Output style](#output-style) (plain streams the stable `fixed` / `skip` / `reject` lines; pretty prints header, blocks, rerun verdict and `next`).
 - **Output:** `.aicek/patch-log.json` (canonical JSON, no timestamps): per iteration and finding its fingerprint, method (`edits`, `claude`, `opencode`), commit sha or rejected/skipped reason, and the verdict, score and remaining fingerprints after the rerun.
 - **The agent may not edit the config or weaken tests.** The task lists the protected set (GATE-001's files plus the test globs); if the agent touches one, everything it changed is reverted and the fix is logged as rejected. GATE-001 and TST-001 would also block it on the rerun.
 - Agents: Claude Code headless (`claude -p <task> --permission-mode acceptEdits`), or `opencode run --model perun/gpt-oss-120b` on the PERUN API (key from the environment: `set -a; . ./.env; set +a` before a local run) (see `.agents/skills/perun-inference/`). **Model IDs differ by client:** opencode wants `perun/gpt-oss-120b`; direct API calls (the openai SDK in `reconfig`) want the bare `gpt-oss-120b` and return 400 with the prefix.
@@ -97,6 +98,38 @@ A session for people, built on the same view model as the terminal output ([Term
 1. The developer runs `verify` and fixes the issues by hand, or runs `patch`.
 2. The developer reviews the commits and opens the PR when satisfied.
 3. **CI reruns `./aicek verify base..head` and confirms**, uploads SARIF and comments on the PR. A PR that edits `aicek.yml` is held by GATE-001 until approved.
+
+## Output style
+One style for everything a person reads from the terminal. Every command builds `Span[]` lines (verify through its view model, the others through a small per-command builder next to the command: `patch/render.ts`, `reconfig/render.ts`, `perturb/index.ts`, `ui/commands.ts`) and paints them with the same theme (`ui/theme.ts`), glyph table (`ui/glyphs.ts`), sanitiser (`ui/sanitize.ts`) and mode selection (`ui/mode.ts`, via `resolveTerm` in `ui/doc.ts`). `--pretty` / `--plain` / `--no-color` and `NO_COLOR` / `TERM=dumb` behave the same everywhere ([Modes](#modes)).
+
+| Element | Pretty | Plain |
+| :--- | :--- | :--- |
+| Verdict | badge ` PASS ` (black on green) / ` FAIL ` (black on red), bold, then `score N (delta from base)` and counts | `PASS` / `FAIL` word, `key=value` fields |
+| Severity | blocker red bold, high red, medium yellow, low blue, info dim | upper-case word |
+| Rule ID | bold | as is |
+| Symbols, code, commands, commit shas | cyan | backticks only where the text could be mistaken for prose |
+| `file:line` | one underlined token, nothing else inside it | one whitespace-delimited token |
+| Labels, gutters, hashes, hints | dim | `label:` prefixes |
+| OK / applied / fix | green | fixed in the prefix |
+| Skipped / stale / dismissed | yellow | in the prefix |
+| Failed / rejected | red | in the prefix |
+| Blocks | head line (`✓ ×  !  ›` + `#n RULE file:line (symbol) · fp …`), then rows behind `│`, the last behind `└` | head line, then indented `label: text` rows or one prefixed line |
+| Footer | dim `score` / `report` / `log` / `written` lines, bold `next` with cyan commands and dim explanations | `NEXT a \| b` (verify only) |
+| Errors and notices | stderr, **one line**: `aicek: …` with the prefix red bold (notices: yellow warn, green ok) | `aicek: …` |
+
+- **stdout** carries the result; **stderr** carries progress (pretty and TTY only), warnings and errors. Repo text (paths, symbols, messages, reasons, config values) goes through `sanitize()` in both modes, so it cannot inject escape codes or fake a line prefix. aicek's own text in plain mode is ASCII; the table of mappings is under [Rules for readers](#rules-for-readers-people-and-llms).
+- **Plain output is a contract**: the prefixes below are matched by tests and by agents reading logs, so they change only together with the tests.
+  - `verify`: `FAIL score=…`, `#n SEVERITY …`, `PROBE`, `NOT_CHECKED`, `SCORE`, `REPORT`, `NEXT`.
+  - `patch`: streamed as each finding is done: `fixed   #n RULE file:line (fp …)  <sha7> (edits|claude|opencode)`, `skip    …: reason`, `reject  …: reason`, dry run `edits   …` plus `   file:l:c-l:c -> "replacement"` lines and `task    … -> agent` plus `   | prompt` lines, then `verify  PASS|FAIL  score N  K selected finding(s) remain` and `dry run: nothing changed`.
+  - `reconfig`: `<id>  <support>/<n> (p %)`, indented summary and evidence, `not proposed: …  [id]`, `N dismissed (…)`, `stale dismissal: …`, `written: …`.
+  - `perturb`: the table columns `run variant verdict score report decision vs run 1`, then the three `…: yes|NO` lines.
+  - `probe --site`: `site  direction  injected`, the cell line, `  FAIL column: input (expected …, actual …)`. `config`: the YAML.
+- **Pretty layouts.**
+  - `patch`: a header (verdict badge, `score N (±d from M)`, `K applied · S skipped · R rejected`; a dry run shows ` DRY RUN ` and `K would be fixed`), one block per finding (`✓ #1 CHG-002 src/api.ts:5 (apiDispatch) · fp 235dabcd`, `│ commit 4caa379 aicek patch: fix #1 …`, `└ skipped needs an owner decision`), in a dry run the unified diff of each file (`+` green, `-` red, `@@` dim, indentation kept, never re-wrapped), then `rerun   PASS  score 4 · 0 of 4 selected findings remain`, `log`, and `next` (`git log -p -nK`, `aicek verify`, or the command that applies a dry run). Pretty output is rendered once the run is over (agent tasks announce themselves on stderr meanwhile); plain streams.
+  - `reconfig`: `N proposals · M not proposed · K dismissed`, then a block per proposal (`› id` bold, confidence dim, summary and underlined `file:line` evidence behind the gutter), near-miss lines dim with their id, dismissed and stale lines in the warn tone, `written`, and `next` (`--accept`, `--accept-all`).
+  - `perturb`: a verdict badge (the exit code's verdict), a dim header row, an aligned table (verdict PASS green / FAIL red, hashes dim, `✓` green / `✗` red), the three checks with `yes` green and `NO` red.
+  - `probe --site`: the owner's-table block of verify (`Probe policy one edit at file:line`, `✓ portal   × api`, failures behind the gutter). `config`: a title and the YAML with dimmed keys (plain is the bare YAML; `--json` and `--github-output` are unchanged byte for byte).
+- **The logo** is part of the interactive mode only (`ui/logo.ts`, 9 lines by 44 columns, ASCII, accent tone: bold cyan) with `aicek <version> · deterministic quality gate` dim under it. It is shown at the top of the start / progress screen when the terminal has at least 46 columns and 24 rows; otherwise the screen starts with the one-line `aicek  checking <target>` title. The results screen keeps its compact header so the findings stay visible. The logo is never printed by `verify`, `patch` or any other command, in plain mode, in a pipe or in CI. `test/fixtures/logo.txt` holds the artwork; a test compares the constant with it.
 
 ## Terminal output
 Implemented in `aicek/src/ui/`. Pipeline: `report.json` (Report) → `buildViewModel(report, opts)` → `VerifyViewModel` (pure; rich text as `Span[] = {text, tone?, bold?, repo?, tick?}`; no ANSI, no React) → `renderPretty` or `renderPlain`. Tone → colour lives in `theme.ts`, glyphs and their ASCII fallbacks in `glyphs.ts`, mode selection in `mode.ts`. The interactive Ink view consumes the same view model ([`ui`](#ui-interactive-mode)).
