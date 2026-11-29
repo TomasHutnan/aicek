@@ -94,6 +94,17 @@ describe("determinism with the UI hooks", () => {
   }, TIMEOUT);
 });
 
+describe("a failing listener", () => {
+  it("never aborts the run or changes the report", async () => {
+    rmSync(join(demo.repo, ".aicek"), { recursive: true, force: true });
+    const plain = await verify(opts());
+    rmSync(join(demo.repo, ".aicek"), { recursive: true, force: true });
+    const hooked = await verify({ ...opts(), onProgress: () => { throw new Error("boom"); } });
+    expect(hooked.reportSha).toBe(plain.reportSha);
+    expect(existsSync(join(demo.repo, ".aicek", "report.json"))).toBe(true);
+  }, TIMEOUT);
+});
+
 describe("cancellation", () => {
   it("an already aborted signal runs nothing and writes nothing", async () => {
     rmSync(join(demo.repo, ".aicek"), { recursive: true, force: true });

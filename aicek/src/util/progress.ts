@@ -22,7 +22,7 @@ const store = new AsyncLocalStorage<Scope>();
  * so a run produces the same report with or without a sink. Without a scope it does nothing at all.
  */
 export function progressScope<T>(sink: ((d: Detail) => void) | undefined, fn: () => T): T {
-  return sink ? store.run({ sink, prefix: "", counts: true }, fn) : fn();
+  return sink ? store.run({ sink, prefix: "", counts: true }, fn) : store.exit(fn);   // an unhooked run nested in a hooked one must not report to the outer sink
 }
 
 /** Labels (`head`, `base`) the details reported inside `fn`; no-op without a scope. */

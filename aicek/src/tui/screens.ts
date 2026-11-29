@@ -276,7 +276,7 @@ export function rulesBody(st: RulesPanelState, selected: number, expanded: Reado
   const lines: Line[] = [];
   if (st.mining) {
     lines.push([{ text: "Rules", bold: true }, muted("  mining proposals (deterministic, no LLM)")], []);
-    lines.push(stageRow(st.label, { status: "running", ...(st.progress?.detail !== undefined ? { detail: sanitize(st.progress.detail) } : {}), ...(st.progress?.current !== undefined ? { current: st.progress.current } : {}), ...(st.progress?.total !== undefined ? { total: st.progress.total } : {}) }, frame, width, 9));
+    lines.push(stageRow(sanitize(st.label), { status: "running", ...(st.progress?.detail !== undefined ? { detail: sanitize(st.progress.detail) } : {}), ...(st.progress?.current !== undefined ? { current: st.progress.current } : {}), ...(st.progress?.total !== undefined ? { total: st.progress.total } : {}) }, frame, width, 9));
     return { lines, focus: 0 };
   }
   if (!st.model) {
@@ -304,7 +304,7 @@ export function rulesBody(st: RulesPanelState, selected: number, expanded: Reado
     if (isSel) focus = lines.length;
     const marker: Span = isSel ? { text: `${GLYPHS.pointer} `, bold: true } : { text: "  " };
     const pct = it.confidence !== undefined ? `${Math.round(it.confidence * 100)}%`.padStart(4) : "";
-    const row: Line = [marker, ...(it.id ? [{ text: sanitize(it.id), bold: true, repo: true } as Span] : [muted("draft")]), ...(pct ? [muted(`  ${pct}`)] : []), ...(it.basis ? [muted(`  ${it.basis}`)] : [])];
+    const row: Line = [marker, ...(it.id ? [{ text: sanitize(it.id), bold: true, repo: true } as Span] : [muted("draft")]), ...(pct ? [muted(`  ${pct}`)] : []), ...(it.basis ? [muted(`  ${sanitize(it.basis)}`)] : [])];
     lines.push(row);
     const body = wrapSpans([{ text: sanitize(it.summary), repo: true }], Math.max(20, width - 6));
     const shown = expanded.has(i) ? body : body.slice(0, 1);

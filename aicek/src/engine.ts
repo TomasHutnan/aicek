@@ -472,16 +472,34 @@ async function worktreeExcludes(repoRoot: string, cfgPath: string): Promise<stri
 /** Steps 1–9: everything except writing the outputs. Deterministic for the same input. */
 export function buildReport(opts: VerifyOptions): Promise<BuiltReport> {
   const live = { stage: "snapshot" as Stage };
-  const sink = opts.onProgress ? (d: Detail): void => opts.onProgress!({ stage: live.stage, status: "update", ...d }) : undefined;
+  const emit = safeListener(opts.onProgress);
+  const sink = emit ? (d: Detail): void => emit({ stage: live.stage, status: "update", ...d }) : undefined;
   return cancelScope(opts.signal, () => progressScope(sink, () => buildReportScoped(opts, live)));
+}
+
+/** A progress listener that cannot hurt the run: a throw is dropped (one note on stderr, never in the report). */
+function safeListener(fn: VerifyOptions["onProgress"]): ((e: ProgressEvent) => void) | undefined {
+  if (!fn) return undefined;
+  let noted = false;
+  return (e) => {
+    try {
+      fn(e);
+    } catch (err) {
+      if (!noted) {
+        noted = true;
+        process.stderr.write(`aicek: progress listener threw (ignored): ${err instanceof Error ? err.message : String(err)}\n`);
+      }
+    }
+  };
 }
 
 /** Progress and cancellation hooks: observe and stop, never alter. */
 function tracker(opts: VerifyOptions, live?: { stage: Stage }): (stage: Stage, status: ProgressEvent["status"], detail?: string, current?: number, total?: number) => void {
+  const emit = safeListener(opts.onProgress);
   return (stage, status, detail, current, total) => {
     if (opts.signal?.aborted) throw new CancelledError();
     if (live && status === "start") live.stage = stage;
-    opts.onProgress?.({ stage, status, ...(detail !== undefined ? { detail } : {}), ...(current !== undefined ? { current } : {}), ...(total !== undefined ? { total } : {}) });
+    emit?.({ stage, status, ...(detail !== undefined ? { detail } : {}), ...(current !== undefined ? { current } : {}), ...(total !== undefined ? { total } : {}) });
   };
 }
 
