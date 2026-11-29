@@ -34,6 +34,8 @@ export interface Proposal {
 }
 
 export interface NotProposed {
+  /** `near-miss:<hex>` for mined near-misses (stable under moves and reformatting); absent for rejected drafts. */
+  id?: string;
   site: string;
   reason: string;
 }
@@ -43,6 +45,8 @@ export interface ProposalsFile {
   input: { mode: "tree" | "at"; ref: string; treeHash: string };
   proposals: Proposal[];
   notProposed: NotProposed[];
+  /** From `aicek.yml` reconfig.dismissed, sorted by id; `present` = the id was found in this run. */
+  dismissed: { id: string; reason: string; present: boolean }[];
 }
 
 export const EVIDENCE_CAP = 10;
