@@ -21,7 +21,8 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 - `--fail-on high`: overrides `gate.fail_on`.
 - `--approve <hash>`: approves a config change for GATE-001 (CI sets it when the PR has the review label).
 - `--approve-head`: the same, for the head config's hash. CI passes it only when the PR has the `aicek-approved` label.
-- `--no-tests`: do not run the repo's tests: coverage is not measured (cov = 100 % in CRAP, no COV-001) and the probe is skipped like `--no-probe`, with notChecked reason `CHG-003 skipped (--no-tests)`. `perturb` accepts and forwards it. The terminal header then reads `score 36  (base 0, +36) · coverage not measured`.
+- `--no-tests`: do not run the repo's tests: coverage is not measured (cov = 100 % in CRAP, no COV-001) and the probe is skipped like `--no-probe`, with notChecked reason `CHG-003 skipped (--no-tests)`. `perturb` accepts and forwards it. The terminal header then adds `coverage not measured` (plain: `coverage=not-measured`).
+- `--pretty` / `--plain` (global): force the terminal mode ([Terminal output](#terminal-output)). `--max-findings <n>`: print only the first n findings (default: all).
 - `--no-probe`: skips CHG-003 for a fast static-only run; each skipped experiment is listed in `notChecked`.
 - `--format text,sarif,md`: overrides `output.formats` (`text` = terminal view, `sarif` = `.aicek/report.sarif`, `md` = `.aicek/report.md`; `report.json` is always written; `html` is not implemented yet). `--json` prints `report.json`'s exact bytes to stdout instead of the terminal view. `--format md` **without** `text` prints the Markdown to stdout (the terminal view is not printed); with `text` the terminal view is printed and `report.md` is only written.
 - Errors (config, git, tool) print one line `aicek: …` to stderr and exit 2. `--verify` prints the shared report hash to stderr; on a mismatch it writes nothing and exits 2.
@@ -56,29 +57,86 @@ Global flags: `--config <path>` (default `aicek.yml`), `--json`, `--no-color`.
 2. The developer reviews the commits and opens the PR when satisfied.
 3. **CI reruns `./aicek verify base..head` and confirms**, uploads SARIF and comments on the PR. A PR that edits `aicek.yml` is held by GATE-001 until approved.
 
-## Terminal output (target)
-Patch B on the demo repo. Paths and numbers match [roadmap.md](roadmap.md#demo-setup) and [score.md](score.md); line numbers are the real ones from `demo/`.
+## Terminal output
+Implemented in `aicek/src/ui/`. Pipeline: `report.json` (Report) → `buildViewModel(report, opts)` → `VerifyViewModel` (pure; rich text as `Span[] = {text, tone?, bold?, repo?, tick?}`; no ANSI, no React) → `renderPretty` or `renderPlain`. Tone → colour lives in `theme.ts`, glyphs and their ASCII fallbacks in `glyphs.ts`, mode selection in `mode.ts`. An interactive Ink view may later consume the same view model; Ink is not a dependency now.
+
+### Modes
+- **pretty**: for people on a colour terminal. Glyphs, colour, prose wrapped at `min(columns || 100, 100)`.
+- **plain**: for pipes, CI logs, LLM agents. ASCII only (aicek's own text), stable line prefixes, one logical field per line, never wrapped, never reads the terminal width, never emits an escape code.
+- **Selection**: pretty iff stdout is a TTY, `NO_COLOR` is unset or empty and `TERM` is not `dumb`; otherwise plain. `--pretty` / `--plain` (global flags, mutually exclusive) override. `--pretty` on a pipe prints glyphs with colour unless `NO_COLOR` / `--no-color` is set; `--no-color` alone behaves like `NO_COLOR` (plain on a TTY, because that is the rule above).
+- Same report + same mode (+ width) → byte-identical stdout. stdout carries only the deterministic report; progress, warnings and usage errors go to stderr (exit 0/1 in plain mode: stderr empty except genuine warnings).
+- `--max-findings N` (opt-in, default all findings): prints the first N findings in report order, then `... +K more (x blocker, y high) in .aicek/report.json`.
+- Options object `TerminalOptions { mode, color, width, evidence, fix, notChecked, maxFindings? }` (plus `reportSha`, `reportPath`); the `output.terminal` config block, when it exists, only fills these fields.
+
+### Rules for readers (people and LLMs)
+- Line 1 is the verdict, score and counts (survives `head`); the last lines are `REPORT` and `NEXT` (survive `tail`).
+- `file:line` is always one whitespace-delimited token. The symbol is separate: `src/api.ts:4 (apiDispatch)`, never `path#symbol (path:4)`.
+- Short SHAs (7 hex) in the header; full ones stay in `report.json`. No timestamps, durations or absolute paths.
+- The probe result is printed once, in its own block; a finding's `cost` names only the edit sites.
+- Plain ASCII mapping of aicek's own text: `Σ`→`sum`, `×`→`*`, `¬`→`!`, `≡`→`==`, `→`→`->`, `…`→`...`, `·`→space. Repo-supplied text (paths, symbols, snippets) passes through unchanged and never gets glyphs added.
+
+### Pretty (Patch C on the demo repo)
 ```
-aicek verify main..patch-b            aicek.yml@a3f9  aicek 0.1.0
-FAIL   score 36  (base 0, +36)   2 blocker · 0 high · 0 medium · 0 low
+ FAIL  score 10 (+10 from 0) · 2 blocker   f562e1a..4a5cb70 · aicek.yml@6adb · aicek 0.2.0
 
-#1 BLOCKER  CHG-002 canDispatch  src/api.ts:5 (apiDispatch)             fp 7c1e…
-   handler does not use the shared canDispatch
-   why:  inline `!o.ready || o.hold` ≡ ¬canDispatch (src/orders/policy.ts:3)
-   cost: rule has 3 edit sites; probe after 1 edit: Portal PASS, API FAIL, Batch FAIL
-   fix:  if (!canDispatch(o)) return reject(o);
-#2 BLOCKER  CHG-002 canDispatch  src/batch.ts:5 (batchDispatch)   … same rule   fp 41ad…
+× #1 BLOCKER  CHG-002 canDispatch  src/api.ts:4 (apiDispatch) · fp 235d
+│ handler does not use the shared canDispatch
+│ why   no call path to canDispatch within 3 calls  src/orders/policy.ts:3
+│ cost  1 edit site
+└ fix   call canDispatch(…) instead of repeating its condition
 
-Probe canDispatch (one edit at src/orders/policy.ts:3)
-           Portal  API   Batch  sites needed
-           PASS    FAIL  FAIL   3
-   api  rejects a ready order without a label → expected rejected, got dispatched   tests/requirements/label.req.ts
+× #2 BLOCKER  DUP-002 canDispatch  src/api.ts:5 (apiDispatch) · fp 3a60
+│ condition copies canDispatch but already disagrees with it
+│ why   !Order.ready is equivalent to neither canDispatch nor ¬canDispatch; …  src/orders/policy.ts:3
+│ input { hold: true, ready: true } → src/api.ts:5 dispatches, canDispatch rejects
+│ proof confirmed by running .aicek/witness/3a607ec13b08.test.ts
+│ cost  2 edit sites
+└ fix   if (!canDispatch(o)) return reject(o);
 
-score = Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
-next:  ./aicek patch -B      or   ./aicek patch -n1
-report:   .aicek/report.json  sha256 9c2e…
-decision: 51f0…
+Probe canDispatch one edit at src/orders/policy.ts:3 · 1 site needed
+│ ✓ portal   × api   ✓ batch
+└ api  rejects a ready order without a label → expected rejected, got dispatched  tests/requirements/label.req.ts
+
+! Not checked (2)
+│ CHG-003 canDispatch: no single-site edit makes api pass; …  tests/requirements/label.req.ts
+└ CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests  tests/requirements/label.req.ts
+
+score   Σ CRAP(m) × (1 + dup(m)) × sites(m)   (aicek.yml → metrics.score)
+report  .aicek/report.json · sha256 0180… · decision 148c…
+next    aicek patch -B fix all blockers   aicek patch -n1 fix #1
 ```
+Colour roles (16-colour palette): verdict badge FAIL = black on red bold, PASS = black on green bold; blocker red bold, high red, medium yellow, low blue, info dim; rule ID bold; symbols and inline code cyan; the primary `file:line` underlined (nothing else inside the token); counterexample values yellow; `fix` label green, fix code cyan; labels, gutters, hashes and metadata dim; probe `✓` green, `×` red. Message and `why` prose is never coloured. Zero severity counts are omitted; a PASS without findings says `no findings`. The finding glyph is `×` for blocker and high, `!` for medium, `·` for low and info.
+
+### Plain (Patch C, piped)
+```
+FAIL score=10 base=0 delta=+10 blocker=2 high=0 medium=0 low=0 info=0 range=f562e1a..4a5cb70 config=aicek.yml@6adb version=0.2.0
+
+#1 BLOCKER CHG-002 canDispatch src/api.ts:4 (apiDispatch) fp=235d
+  msg: handler does not use the shared canDispatch
+  why: no call path to canDispatch within 3 calls src/orders/policy.ts:3
+  cost: 1 edit site
+  fix: call canDispatch(...) instead of repeating its condition
+
+#2 BLOCKER DUP-002 canDispatch src/api.ts:5 (apiDispatch) fp=3a60
+  msg: condition copies canDispatch but already disagrees with it
+  why: `!Order.ready` is equivalent to neither canDispatch nor !canDispatch; ... src/orders/policy.ts:3
+  input: { hold: true, ready: true } -> src/api.ts:5 dispatches, canDispatch rejects
+  proof: confirmed by running .aicek/witness/3a607ec13b08.test.ts
+  cost: 2 edit sites
+  fix: if (!canDispatch(o)) return reject(o);
+
+PROBE canDispatch edit=src/orders/policy.ts:3 sites_needed=1 portal=PASS api=FAIL batch=PASS
+  fail: api: rejects a ready order without a label -> expected rejected, got dispatched tests/requirements/label.req.ts
+
+NOT_CHECKED 2
+  - tests/requirements/label.req.ts CHG-003 canDispatch: no single-site edit makes api pass; ...
+  - tests/requirements/label.req.ts CHG-003 canDispatch: the minimal set applied together did not pass all requirement tests
+
+SCORE sum CRAP(m) * (1 + dup(m)) * sites(m) (aicek.yml -> metrics.score)
+REPORT .aicek/report.json sha256=0180... decision=148c...
+NEXT aicek patch -B | aicek patch -n1
+```
+(The real output is generated by `aicek/src/ui/`; the snapshots in `aicek/test/report/terminal-<name>.<pretty|plain>.txt` are the exact bytes. The `…` inside long messages above only shortens this page.)
 
 ## Output files
 - `.aicek/report.json`: canonical JSON (sorted keys, relative paths, no timestamps). The source for everything else; `patch` reads it.
