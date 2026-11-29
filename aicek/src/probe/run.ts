@@ -15,6 +15,7 @@ import { dirname, join, posix, relative, sep } from "node:path";
 import { ToolError } from "../errors.js";
 import { defaultCacheRoot } from "../source/snapshot.js";
 import type { ProbeFailure, ProbeOutcome, Snapshot } from "../types.js";
+import { trustedCacheDir } from "../util/cache-dir.js";
 import { run } from "../util/exec.js";
 import { byteCompare } from "../util/sort.js";
 
@@ -32,7 +33,9 @@ export class Workspace {
 
   static async open(snapshot: Snapshot, cacheRoot = defaultCacheRoot()): Promise<Workspace> {
     if (!/^[0-9a-f]{40,64}$/.test(snapshot.treeHash)) throw new ToolError(`unexpected tree hash: ${snapshot.treeHash}`);
-    const root = join(cacheRoot, snapshot.treeHash, `probe-${process.pid}-${randomBytes(6).toString("hex")}`);
+    const parent = trustedCacheDir(cacheRoot, snapshot.treeHash);
+    if (parent === null) throw new ToolError(`cache directory under ${cacheRoot} is not safe to use (not a private directory owned by this user)`);
+    const root = join(parent, `probe-${process.pid}-${randomBytes(6).toString("hex")}`);
     await mkdir(root, { recursive: true });
     return new Workspace(snapshot, root);
   }

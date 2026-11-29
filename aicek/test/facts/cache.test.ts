@@ -3,7 +3,7 @@
  * and a changed input changes the key (determinism.md "Facts cache").
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -136,4 +136,71 @@ describe("base coverage cache", () => {
     expect(await run()).toBe(cold);
     expect(readFileSync(files[0]!, "utf8")).toMatch(/^[0-9a-f]{64}\n/);
   }, 240_000);
+});
+
+describe("untrusted cache locations are ignored", () => {
+  const files = (dir: string): string[] => listFiles(dir);
+  let top: string;
+  let dir: string;
+  let fresh: string;
+  beforeAll(() => {
+    top = mkdtempSync(join(tmpdir(), "aicek-facts-unsafe-"));
+    dir = join(top, "src");
+    cpSync(fixtureDir("demo-a"), dir, { recursive: true });
+    fresh = JSON.stringify(extractFacts(dir, files(dir), { ref: "main", treeHash: TREE }));
+  });
+  afterAll(() => rmSync(top, { recursive: true, force: true }));
+  const extract = (root: string): string => JSON.stringify(extractFactsCached(dir, files(dir), { ref: "main", treeHash: TREE }, root));
+  const entryName = (): string => `facts-${factsCacheKey(dir, files(dir))}.json`;
+
+  it("a symlinked <treeHash> directory is neither read nor written through", () => {
+    const root = join(top, "r1");
+    const target = join(top, "elsewhere");
+    mkdirSync(root, { mode: 0o700 });
+    mkdirSync(target);
+    symlinkSync(target, join(root, TREE));
+    expect(extract(root)).toBe(fresh);
+    expect(readdirSync(target)).toEqual([]);
+  });
+
+  it("a symlinked entry is not followed", () => {
+    const root = join(top, "r2");
+    mkdirSync(join(root, TREE), { recursive: true, mode: 0o700 });
+    const decoy = join(top, "decoy.json");
+    writeFileSync(decoy, "decoy");
+    symlinkSync(decoy, join(root, TREE, entryName()));
+    expect(extract(root)).toBe(fresh);
+    expect(readFileSync(decoy, "utf8")).toBe("decoy");
+  });
+
+  it("a FIFO entry does not hang the run", () => {
+    const root = join(top, "r3");
+    mkdirSync(join(root, TREE), { recursive: true, mode: 0o700 });
+    execFileSync("mkfifo", [join(root, TREE, entryName())]);
+    expect(extract(root)).toBe(fresh);
+  });
+
+  it("a cache root others can write to is not used", () => {
+    const root = join(top, "r4");
+    mkdirSync(root, { mode: 0o700 });
+    chmodSync(root, 0o777);
+    expect(extract(root)).toBe(fresh);
+    expect(readdirSync(root)).toEqual([]);
+  });
+
+  it("verify gives the same report when the cache directory is untrusted", async () => {
+    const demo = makeDemo();
+    try {
+      const cacheRoot = join(demo.tmp, "aicek");
+      const go = async (): Promise<string> =>
+        reportText((await buildReport({ repoRoot: demo.repo, target: { mode: "diff", base: "main", head: "patch-b" }, tests: false, cacheRoot })).report);
+      const trusted = await go();
+      chmodSync(cacheRoot, 0o777);
+      for (const f of factsFiles(cacheRoot)) rmSync(f);
+      expect(await go()).toBe(trusted);
+      expect(factsFiles(cacheRoot)).toEqual([]);
+    } finally {
+      demo.cleanup();
+    }
+  }, 120_000);
 });

@@ -81,7 +81,7 @@ export async function materialize(repoRoot: string, ref: string, opts: Materiali
 export async function materializeWithFiles(repoRoot: string, ref: string, opts: MaterializeOptions = {}): Promise<MaterializedSnapshot> {
   const root = resolve(repoRoot);
   const cacheRoot = resolve(opts.cacheRoot ?? defaultCacheRoot());
-  await mkdir(cacheRoot, { recursive: true });
+  await mkdir(cacheRoot, { recursive: true, mode: 0o700 });
 
   if (ref === "worktree" || ref === WORKTREE_REF) {
     const { entries, skipped } = await worktreeEntries(root, opts.excludeDirs ?? []);

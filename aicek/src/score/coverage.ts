@@ -21,12 +21,13 @@
  * makes that visible.
  */
 import { randomBytes } from "node:crypto";
-import { cp, lstat, mkdir, readFile, realpath, rm } from "node:fs/promises";
+import { cp, lstat, readFile, realpath, rm } from "node:fs/promises";
 import { join, posix } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
 import { ConfigError, ToolError } from "../errors.js";
 import { defaultCacheRoot } from "../source/snapshot.js";
 import type { Snapshot } from "../types.js";
+import { trustedCacheDir } from "../util/cache-dir.js";
 import { isForbiddenCommand, run, splitCommand } from "../util/exec.js";
 import { coverageCacheEntry, readCoverageEntry, writeCoverageEntry } from "./coverage-cache.js";
 import { lcovHash, parseLcov, type LcovData } from "./lcov.js";
@@ -92,8 +93,8 @@ export async function runCoverage(
 async function runUncached(
   snapshot: Snapshot, cmd: string, args: string[], lcovRel: string, side: CoverageSide, cacheRoot: string, timeoutMs: number | undefined,
 ): Promise<CoverageResult> {
-  const parent = join(cacheRoot, snapshot.treeHash);
-  await mkdir(parent, { recursive: true });
+  const parent = trustedCacheDir(cacheRoot, snapshot.treeHash);
+  if (parent === null) throw new ToolError(`cache directory under ${cacheRoot} is not safe to use (not a private directory owned by this user)`);
   const dir = join(parent, `coverage-${side}-${process.pid}-${randomBytes(6).toString("hex")}`);
   try {
     // verbatimSymlinks: copy link targets as written (node_modules stays a link to the repo install).

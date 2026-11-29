@@ -15,12 +15,13 @@
  * run with a fresh extraction). A failing cache (read-only disk, no space) never fails verify: the facts are simply not stored.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ts } from "ts-morph";
 import type { Facts } from "../types.js";
+import { readCacheFile, trustedCacheDir } from "../util/cache-dir.js";
 import { TOOL_VERSION } from "../version.js";
 import { extractFacts, type SnapshotMeta } from "./extract.js";
 
@@ -89,13 +90,16 @@ function isFacts(v: unknown, treeHash: string): v is Facts {
 
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
 
-function entryPath(cacheRoot: string, treeHash: string, key: string): string {
-  return join(cacheRoot, treeHash, `facts-${key}.json`);
+/** The entry path under a verified directory, or null when the directory can't be trusted (cache.ts then neither reads nor writes). */
+function entryPath(cacheRoot: string, treeHash: string, key: string): string | null {
+  const dir = trustedCacheDir(cacheRoot, treeHash);
+  return dir === null ? null : join(dir, `facts-${key}.json`);
 }
 
 function readEntry(path: string, key: string, meta: SnapshotMeta): Facts | null {
   try {
-    const text = readFileSync(path, "utf8");
+    const text = readCacheFile(path);
+    if (text === null) return null;
     const nl = text.indexOf("\n");
     if (nl !== 64) return null;
     const body = text.slice(nl + 1);
@@ -111,7 +115,6 @@ function readEntry(path: string, key: string, meta: SnapshotMeta): Facts | null 
 function writeEntry(path: string, key: string, facts: Facts): void {
   const tmp = `${path}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
-    mkdirSync(join(path, ".."), { recursive: true });
     const body = JSON.stringify({ key, facts: { ...facts, snapshot: { ref: "", treeHash: facts.snapshot.treeHash } } });
     writeFileSync(tmp, `${sha(body)}\n${body}`, { flag: "wx" });
     renameSync(tmp, path);
@@ -126,6 +129,7 @@ export function extractFactsCached(dir: string, files: string[], meta: SnapshotM
   const key = /^[0-9a-f]{40,64}$/.test(meta.treeHash) ? factsCacheKey(dir, files) : null;
   if (key === null) return extractFacts(dir, files, meta);
   const path = entryPath(cacheRoot, meta.treeHash, key);
+  if (path === null) return extractFacts(dir, files, meta);
   const hit = readEntry(path, key, meta);
   if (hit) return hit;
   const facts = extractFacts(dir, files, meta);

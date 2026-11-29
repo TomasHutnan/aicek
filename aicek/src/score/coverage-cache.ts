@@ -11,9 +11,10 @@
  * `lcovHash`, otherwise the entry is ignored.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AicekConfig } from "../config/schema.js";
+import { readCacheFile, trustedCacheDir } from "../util/cache-dir.js";
 import { TOOL_VERSION } from "../version.js";
 import { lcovCanonical, lcovHash, type LcovBranch, type LcovData, type LcovFile, type LcovFunction } from "./lcov.js";
 
@@ -49,7 +50,8 @@ export async function coverageCacheEntry(
   const pkgs = await installedPackages(snapshotDir);
   if (pkgs === null) return null;
   const key = sha(JSON.stringify([FORMAT, TOOL_VERSION, process.version, pkgs, cov.command, cov.lcov])).slice(0, 32);
-  return { path: join(cacheRoot, treeHash, `coverage-${key}.json`), key };
+  const dir = trustedCacheDir(cacheRoot, treeHash);
+  return dir === null ? null : { path: join(dir, `coverage-${key}.json`), key };
 }
 
 type Canon = ReturnType<typeof lcovCanonical> & Array<{ path: string; lines: [number, number][]; functions: [number, number | null, string, number][]; branches: [number, string, string, number | null][] }>;
@@ -68,7 +70,8 @@ function rebuild(canon: Canon): LcovData {
 
 export async function readCoverageEntry(e: CoverageCacheEntry): Promise<CoverageResult | null> {
   try {
-    const text = await readFile(e.path, "utf8");
+    const text = readCacheFile(e.path);
+    if (text === null) return null;
     if (text.indexOf("\n") !== 64) return null;
     const body = text.slice(65);
     if (sha(body) !== text.slice(0, 64)) return null;
@@ -86,7 +89,6 @@ export async function writeCoverageEntry(e: CoverageCacheEntry, r: CoverageResul
   if (!r.lcov || r.lcovHash === null || r.lcovPath === null) return;
   const tmp = `${e.path}.tmp-${process.pid}-${randomBytes(6).toString("hex")}`;
   try {
-    await mkdir(join(e.path, ".."), { recursive: true });
     const body = JSON.stringify({ key: e.key, lcovPath: r.lcovPath, lcovHash: r.lcovHash, notes: r.notes, lcov: lcovCanonical(r.lcov) });
     await writeFile(tmp, `${sha(body)}\n${body}`, { flag: "wx" });
     await rename(tmp, e.path);
