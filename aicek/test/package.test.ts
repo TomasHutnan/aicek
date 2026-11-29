@@ -41,6 +41,8 @@ describe("demo repo generation", () => {
     expect(pkg.devDependencies["ai-cek"]).toBe(`file:${tgz}`);
     expect(pkg.scripts["gate"]).toBe("aicek verify");
     expect(pkg.scripts["gate:ui"]).toBe("aicek ui");
+    expect(pkg.scripts["aicek"]).toBe("aicek");
+    expect(readFileSync(join(target, ".npmrc"), "utf8")).toBe("allow-remote=root\n");
     const readme = readFileSync(join(target, "README.md"), "utf8");
     expect(readme).toContain(`aicek ${version}`);
     expect(readme).not.toMatch(/\{\{|<!-- row:/);

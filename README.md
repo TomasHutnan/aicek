@@ -15,6 +15,7 @@ Needs Node 22 or later and git.
 
 ```bash
 git clone https://github.com/TomasHutnan/aicek-demo && cd aicek-demo
+git fetch -q origin '+refs/heads/*:refs/heads/*' --update-head-ok   # local copies of the demo PR branches
 npm ci
 npm run aicek -- verify main..patch-b     # FAIL, score 36: the handlers copy the rule instead of calling canDispatch
 npm run aicek -- ui main..patch-b         # the same, as an interactive terminal view
@@ -58,6 +59,7 @@ Flags, exit codes and output: [knowledge-base/cli.md](knowledge-base/cli.md).
 2. Install aicek in one of these ways. Each release has the tarball `ai-cek-<version>.tgz` and the image `ghcr.io/tomashutnan/aicek:<version>`. The npm package is `ai-cek`, the command is `aicek`.
    ```bash
    # as a devDependency, from a GitHub release
+   echo "allow-remote=root" >> .npmrc   # npm 12 refuses tarball URLs by default; this allows direct ones only
    npm install --save-dev https://github.com/TomasHutnan/telit-4-ae/releases/download/v<version>/ai-cek-<version>.tgz
    npm pkg set scripts.aicek=aicek
    npm run aicek -- verify main..HEAD

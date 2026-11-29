@@ -20,6 +20,7 @@ Needs Node 22 or later and git.
 
 ```bash
 git clone https://github.com/TomasHutnan/aicek-demo && cd aicek-demo
+git fetch -q origin '+refs/heads/*:refs/heads/*' --update-head-ok   # local copies of the demo PR branches
 npm ci
 npm run aicek -- verify main..patch-b     # score 36, exit 1, with evidence and the owner's table
 npm run aicek -- ui main..patch-b         # the same in an interactive terminal view

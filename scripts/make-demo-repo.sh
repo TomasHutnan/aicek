@@ -59,6 +59,9 @@ pkg.devDependencies = Object.fromEntries(Object.entries({ ...pkg.devDependencies
 pkg.scripts = { ...pkg.scripts, aicek: "aicek", gate: "aicek verify", "gate:ui": "aicek ui" };
 fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + "\n");
 ' "$target/package.json" "$spec"
+# npm 12 refuses dependencies from tarball URLs by default (allow-remote=none); "root" allows them for direct
+# dependencies only, i.e. ai-cek. Older npm ignores the key.
+printf 'allow-remote=root\n' > "$target/.npmrc"
 if [[ $skip_lock -eq 0 ]]; then
   (cd "$target" && npm install --package-lock-only --ignore-scripts --no-audit --no-fund --loglevel=error)
 fi
