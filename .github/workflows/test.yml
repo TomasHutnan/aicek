@@ -1,0 +1,51 @@
+# aicek's own checks on every PR and on main: typecheck, architecture lint, build, the full vitest suite.
+# The aicek gate (aicek.yml workflow) judges the change; this job proves aicek itself still works.
+# Runs the PR's code with a read-only token and no secrets (plain pull_request, not pull_request_target).
+# Actions are pinned by commit SHA.
+name: test
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - name: Git identity for the temp repos the tests create
+        run: |
+          git config --global user.name "aicek-ci"
+          git config --global user.email "aicek-ci@users.noreply.github.com"
+          git config --global init.defaultBranch main
+
+      - name: Install
+        run: |
+          npm ci --prefix aicek
+          npm ci --prefix demo/base
+
+      - name: Typecheck, architecture lint, build
+        working-directory: aicek
+        run: |
+          npm run typecheck
+          npm run lint:arch
+          npm run build
+
+      - name: Test suite
+        working-directory: aicek
+        run: npx --no-install vitest run
