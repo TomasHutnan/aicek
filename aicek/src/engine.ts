@@ -572,7 +572,7 @@ async function buildReportScoped(opts: VerifyOptions, live: { stage: Stage }): P
       continue;
     }
     try {
-      findings.push(...(await runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff, covHead.lcov)));
+      findings.push(...(await withDetailPrefix(planned.instance.id, () => runRule(entry, planned, config, baseFacts, head, input.base?.dir, input.diff, covHead.lcov), { counts: false })));
     } catch (e) {
       // A rule that can't run on this input is declared, not guessed: no findings, verdict unaffected.
       if (!(e instanceof NotCheckedError)) throw e;
@@ -582,7 +582,7 @@ async function buildReportScoped(opts: VerifyOptions, live: { stage: Stage }): P
     if (entry.scope === "state" && baseSide) {
       // The same rule on base alone, for only_new: base plays both sides, so nothing in it is "changed".
       try {
-        baseFindings.push(...(await runRule(entry, planned, config, baseFacts, baseSide, baseSide.dir, [])));
+        baseFindings.push(...(await withDetailPrefix(`${planned.instance.id} base`, () => runRule(entry, planned, config, baseFacts, baseSide, baseSide.dir, []), { counts: false })));
       } catch (e) {
         if (!(e instanceof NotCheckedError)) throw e;
         notChecked.push({ site: planned.source, reason: `at base: ${e.message}` });

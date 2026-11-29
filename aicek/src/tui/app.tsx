@@ -199,15 +199,15 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
     else if (input === "a") {
       if (!it) flash("nothing selected", "warn");
       else if (it.kind !== "proposal") flash(it.kind === "near-miss" ? "a near-miss is not a proposal: d dismisses it" : "only a proposal can be accepted", "warn");
-      else setPrompt({ kind: "accept", id: it.id });
+      else (setStatus(null), setPrompt({ kind: "accept", id: it.id }));
     } else if (input === "d") {
       if (!it) flash("nothing selected", "warn");
       else if (it.kind === "dismissed" || it.kind === "stale") flash(`${it.id} is already dismissed (reason in aicek.yml; remove the entry there to undo)`, "warn");
       else if (it.id === "") flash("a rejected draft has no id and cannot be dismissed", "warn");
-      else setPrompt({ kind: "dismiss", id: it.id, text: "" });
+      else (setStatus(null), setPrompt({ kind: "dismiss", id: it.id, text: "" }));
     } else if (input === "D") {
       if (!rd?.canDraft) flash(rd?.draftHint ?? "reconfig is not available in this session", "warn");
-      else setPrompt({ kind: "draft", text: "" });
+      else (setStatus(null), setPrompt({ kind: "draft", text: "" }));
     } else return false;
     return true;
   };
@@ -250,8 +250,13 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
         setPrompt(null);
         if (prompt.kind === "dismiss") runRules(`dismissing ${prompt.id}`, (run) => rd.dismiss(prompt.id, text, run));
         else runRules("drafting with the LLM (network)", (run) => rd.draft(text, run));
-      } else if (key.backspace || key.delete) setPrompt({ ...prompt, text: prompt.text.slice(0, -1) });
-      else if (input && !key.ctrl && !key.meta && !key.tab) setPrompt({ ...prompt, text: prompt.text + input.replace(/[\u0000-\u001f\u007f-\u009f]/g, "") });
+      } else if (key.backspace || key.delete) {
+        setStatus(null);
+        setPrompt({ ...prompt, text: prompt.text.slice(0, -1) });
+      } else if (input && !key.ctrl && !key.meta && !key.tab) {
+        setStatus(null);
+        setPrompt({ ...prompt, text: prompt.text + input.replace(/[\u0000-\u001f\u007f-\u009f]/g, "") });
+      }
       return;
     }
     if (ctrlC || (mode === "list" && input === "q")) return finish(verdictCode(outcome));
@@ -387,7 +392,7 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
           {SPINNER[Math.floor(tick / 2) % SPINNER.length]} {busyLabel}
         </Text>
       ) : prompt ? (
-        <LineView line={promptLine(prompt)} color={opts.color} />
+        <LineView line={promptLine(prompt, status?.tone === "warn" ? status.text : undefined)} color={opts.color} />
       ) : status ? (
         <LineView line={[{ text: status.text, ...(status.tone !== "muted" ? { tone: status.tone } : { tone: "muted" as const }) }]} color={opts.color} />
       ) : (
@@ -399,8 +404,9 @@ export function App({ opts, onDone }: { opts: UiOptions; onDone: (r: UiResult) =
 }
 
 /** The one-line prompt under the Rules panel. */
-function promptLine(p: Prompt): Line {
-  if (p.kind === "accept") return [{ text: `Accept ${sanitize(p.id)} into aicek.yml? `, bold: true }, { text: "y/n", tone: "code" }, muted("  GATE-001 will hold this change until a human approves it")];
-  if (p.kind === "dismiss") return [{ text: `Dismiss ${sanitize(p.id)}, reason: `, bold: true }, { text: p.text }, { text: "▏", tone: "code" }];
-  return [{ text: "Draft a rule (LLM, network), describe it: ", bold: true }, { text: p.text }, { text: "▏", tone: "code" }];
+function promptLine(p: Prompt, warn?: string): Line {
+  if (p.kind === "accept") return [{ text: `Accept ${sanitize(p.id)} into aicek.yml? `, bold: true }, { text: "y/n", tone: "code" }, muted("  (a human approves it afterwards: GATE-001)")];
+  const w: Span[] = warn ? [{ text: `  ${warn}`, tone: "warn" }] : [];
+  if (p.kind === "dismiss") return [{ text: `Dismiss ${sanitize(p.id)}, reason: `, bold: true }, { text: p.text }, { text: "▏", tone: "code" }, ...w];
+  return [{ text: "Draft a rule (LLM, network), describe it: ", bold: true }, { text: p.text }, { text: "▏", tone: "code" }, ...w];
 }

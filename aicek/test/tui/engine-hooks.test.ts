@@ -54,9 +54,43 @@ describe("determinism with the UI hooks", () => {
     const order = [...new Set(started)];
     expect(order).toEqual(STAGES.filter((s) => order.includes(s)));
     expect(order).toEqual(expect.arrayContaining(["snapshot", "facts", "rules", "probe", "score", "write"]));
-    expect(events.every((e) => Object.keys(e).every((k) => ["stage", "status", "detail"].includes(k)))).toBe(true);
+    expect(events.every((e) => Object.keys(e).every((k) => ["stage", "status", "detail", "current", "total"].includes(k)))).toBe(true);
     expect(events.find((e) => e.stage === "rules" && e.detail)?.detail).toMatch(/^[A-Z]+-\d+$|^[\w-]+$/);
     expect(leftovers()).toEqual([]);
+  }, TIMEOUT);
+
+  it("emits detail events at the real loop points (facts per file, rules, coverage, probe sites) and done counts", async () => {
+    rmSync(join(demo.repo, ".aicek"), { recursive: true, force: true });
+    const events: ProgressEvent[] = [];
+    await verify({ ...opts(), onProgress: (e) => void events.push(e) });
+    const of = (stage: string, status: string) => events.filter((e) => e.stage === stage && e.status === status);
+
+    const facts = of("facts", "update");
+    expect(facts.length).toBeGreaterThan(2);
+    expect(facts.every((e) => /^(head|base) \S+\.tsx?$/.test(e.detail ?? "") && e.current! >= 1 && e.current! <= e.total!)).toBe(true);
+    expect(facts.some((e) => e.detail!.startsWith("base "))).toBe(true);
+    expect(facts.some((e) => e.detail!.startsWith("head "))).toBe(true);
+    expect(of("facts", "done")[0]!.detail).toMatch(/^\d+ files$/);
+    expect(of("snapshot", "done")[0]!.detail).toMatch(/^\d+ files$/);
+
+    const rules = of("rules", "update");
+    expect(rules.length).toBeGreaterThan(0);
+    const perRule = rules.filter((e) => e.current !== undefined);
+    expect(perRule.map((e) => e.current)).toEqual(perRule.map((_, i) => i + 1));   // nested loops add detail, not counts
+    expect(perRule.every((e) => /^[A-Z]+-\d+$|^[\w-]+$/.test(e.detail ?? ""))).toBe(true);
+    expect(of("rules", "done")[0]!.detail).toBe(`${perRule.length} rules`);
+
+    expect(of("coverage", "update").some((e) => /^(head|base) /.test(e.detail ?? ""))).toBe(true);
+    const probe = of("probe", "update");
+    expect(probe.some((e) => e.current !== undefined && e.total !== undefined && /\.tsx?:\d+/.test(e.detail ?? ""))).toBe(true);
+    // every update belongs to the stage that was running
+    const order = ["snapshot", "coverage", "facts", "rules", "probe", "witness", "score", "write"];
+    let max = 0;
+    for (const e of events) {
+      const i = order.indexOf(e.stage);
+      expect(i).toBeGreaterThanOrEqual(max);
+      max = i;
+    }
   }, TIMEOUT);
 });
 

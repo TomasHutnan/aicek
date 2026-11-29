@@ -238,9 +238,9 @@ export function stageRow(label: string, st: StageState | undefined, frame: strin
   return [...head, ...mid, ...(st.detail && room > 1 ? detailSpans(st.detail, room) : [])];
 }
 
-/** `head src/a.ts` gets a dim `head` and a path-styled file; other details (rule ids, commands) a plain tone. */
+/** `head src/a.ts` or `DUP-002 diff coverage of src/a.ts` gets a dim leading label and a path-styled file; other details (rule ids, commands) a plain tone. */
 function detailSpans(detail: string, room: number): Span[] {
-  const side = /^(head|base) (.+)$/.exec(detail);
+  const side = /^(head|base|[A-Z]+-\d+(?: base)?) (.+)$/.exec(detail);
   const prefix = side ? `${side[1]} ` : "";
   const rest = truncateStart(side ? side[2]! : detail, Math.max(1, room - prefix.length));
   const pathLike = /[/.]/.test(rest);

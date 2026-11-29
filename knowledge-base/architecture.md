@@ -201,6 +201,29 @@ The report records the tree hash, so `patch -nX` can refuse a stale report, and 
 
 Shared helpers already in place: `ConfigError` / `ToolError` (exit 2), `canonicalJson` / `canonicalHash` / `writeCanonical` (RFC 8785 + sha256), `byteCompare` / `compareFindings`, `run()` (fixed env, local bins, refuses npx), `splitCommand()` (POSIX-style, no shell), `loadConfig()`, `usedByEntries()`, `policySeverity()`.
 
+### Progress events (interactive mode only)
+Observation, never input: `VerifyOptions.onProgress` / `signal` (`engine.ts`), detail reporting in `util/progress.ts`. No stage reads anything back, no event carries a clock value; the report is byte-identical with and without the hooks (tested on the demo).
+
+```ts
+interface ProgressEvent {
+  stage: "snapshot" | "coverage" | "facts" | "rules" | "probe" | "witness" | "score" | "write";
+  status: "start" | "update" | "done";   // update: a loop point inside the running stage
+  detail?: string;                        // repo-derived text: the UI sanitises it. On `done`: the stage's count ("412 files")
+  current?: number; total?: number;       // i of n, when the loop knows n
+}
+```
+Loop points (`reportDetail({detail, current, total})` from an AsyncLocalStorage scope, like `cancelScope`; a no-op without a listener; the engine labels nested work with `withDetailPrefix`):
+| Stage | detail | counts |
+| :--- | :--- | :--- |
+| snapshot | none while running; done: `N files` | none |
+| coverage | `head <command>` / `base <command>` (the repo's test command; its output is not streamed, so no test counts) | none |
+| facts | `head <file>` / `base <file>`, one per parsed file; done: `N files` | file i of n |
+| rules | `<rule id>`; nested per-file or analyser work adds `<rule id> diff coverage of <file>`, `<rule id> ast-grep running` | rule i of n (nested loops add detail, not counts) |
+| probe | `sanity run of <tests>`, then `<file:line>… (<tests>)` per site, then `confirming k sites together`; done: `N policies` | site i of n |
+| witness | the witness file; done: `N witnesses` | witness i of n |
+| score, write | done only: `N findings` | none |
+The TUI throttles (one 50 ms timer, at most 20 repaints a second), not the engine. A facts cache hit is not reported yet (the cache is on `feat/speed`).
+
 ## Dependencies
 Pin exact versions (no `^`), commit the lockfile, install with `npm ci`. `aicek/package.json` sets `"type": "module"` (execa is ESM-only).
 Versions checked on 2026-11-28; the compatibility notes were tested in a scratch install.
