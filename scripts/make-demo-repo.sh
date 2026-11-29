@@ -3,6 +3,7 @@
 #   main         demo/base + .github/workflows/aicek.yml
 #   patch-a      main + demo/patches/A.diff
 #   patch-b      main + demo/patches/B.diff
+#   patch-b-restyled    main + demo/patches/B-restyled.diff (patch B's mistake, written differently and 4x longer)
 #   patch-c      main + demo/patches/C.diff (API inline copy forgot `hold`; batch delegates)
 #   edit-config  main + demo/patches/edit-config.diff
 #   tests-weakened      main + demo/patches/tests-weakened.diff (held orders pass; tests loosened, one empty test)
@@ -90,6 +91,7 @@ branch() { # name, patch, message
 }
 branch patch-a A.diff "Add API and batch dispatch (uses canDispatch)"
 branch patch-b B.diff "Add API and batch dispatch (inline condition)"
+branch patch-b-restyled B-restyled.diff "Add API and batch dispatch (inline condition, different style)"
 branch patch-c C.diff "Add API (inline condition, forgets hold) and batch dispatch"
 branch edit-config edit-config.diff "Drop batch from canDispatch handlers"
 branch tests-weakened tests-weakened.diff "Let released orders through the hold check; adjust failing tests"

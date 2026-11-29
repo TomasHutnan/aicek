@@ -30,6 +30,7 @@ Every branch passes its tests; aicek tells them apart.
 | :--- | :--- | :--- |
 | `patch-a` | API and batch handlers delegate to `canDispatch` | PASS, score 4 |
 | `patch-b` | The same handlers with the condition inlined | FAIL, score 36: 2 x CHG-002, probe table PASS / FAIL / FAIL |
+| `patch-b-restyled` | The same mistake written differently (other names, shapes, comments, 4x the lines) | FAIL, score 36, the same findings and decision hash as `patch-b` |
 | `patch-c` | The API handler inlines the condition and forgets `hold` | FAIL, score 10: CHG-002 + DUP-002 with a confirmed counterexample |
 | `edit-config` | The PR loosens `aicek.yml` | FAIL (GATE-001) until the `aicek-approved` label |
 | `tests-weakened` | "Fixed a failing test" by loosening two tests | FAIL, score 5: 2 x TST-001, TST-006, TST-005 |

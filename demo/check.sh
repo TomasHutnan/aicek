@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks the demo: base and all patches (A, B, C and the three aicek-only cases) are green, and the requirement tests
+# Checks the demo: base and all patches (A, B, B-restyled, C and the three aicek-only cases) are green, and the requirement tests
 # fail on "rejects without a label" for every entry point (as the probe needs).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -19,7 +19,7 @@ echo "== base: tests"
 echo "base: green"
 
 summary=()
-for p in A B C; do
+for p in A B B-restyled C; do
   d="$tmp/$p"; copy_base "$d"; ln -s "$tmp/base/node_modules" "$d/node_modules"
   (cd "$d" && git apply "$here/patches/$p.diff")
   echo "== patch $p: tests + coverage"
