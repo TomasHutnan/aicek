@@ -14,6 +14,8 @@ The tests pass and CI stays green, but every future change now has to touch more
 
 ## See it
 
+Explore curated PRs in this demo repository: https://github.com/TomasHutnan/aicek-demo/pulls
+
 The demo app has one owned rule, `canDispatch`. The portal, API and batch handlers must decide through it. Both patches below add the API and batch handlers, and **both pass every test**.
 
 **Patch A** delegates to `canDispatch`: PASS, score 4.
